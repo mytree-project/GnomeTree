@@ -1,4 +1,5 @@
 """Bounded generation layout, independent of GTK and persistence."""
+
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
@@ -39,9 +40,9 @@ def layout(graph, center, width, height, page=0, earlier=frozenset()):
     while queue:
         pid = queue.popleft()
         for delta in (-1, 1, 0):
-            options = sorted(p for p,step in graph.get(pid, ()) if step == delta)
+            options = sorted(p for p, step in graph.get(pid, ()) if step == delta)
             if pid == center and options:
-                offset = page * max(1,columns - 1) % len(options)
+                offset = page * max(1, columns - 1) % len(options)
                 options = options[offset:] + options[:offset]
                 # A new center can share children with the old one. Reveal its hidden neighbors first.
                 options.sort(key=earlier.__contains__)
@@ -57,11 +58,11 @@ def layout(graph, center, width, height, page=0, earlier=frozenset()):
                     queue.append(other)
     for level, ids in levels.items():
         for i, pid in enumerate(ids):
-            out.nodes[pid] = ((i - (len(ids)-1)/2)*198, level*134)
+            out.nodes[pid] = ((i - (len(ids) - 1) / 2) * 198, level * 134)
     for pid in out.nodes:
         for other, delta in graph.get(pid, ()):
             if other not in out.nodes:
                 out.hidden.add(pid)
             elif pid < other:
-                out.edges.append((pid,other,delta))
+                out.edges.append((pid, other, delta))
     return out

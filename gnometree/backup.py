@@ -1,4 +1,5 @@
 """Consistent snapshots and validated, staged whole-directory restores."""
+
 import hashlib
 import os
 import shutil
@@ -20,7 +21,7 @@ def outside(store, location):
 
 
 def backup(store, destination):
-    destination = outside(store,destination)
+    destination = outside(store, destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         tmp = Path(temp)
         db = sqlite3.connect(tmp / "archive.sqlite")
@@ -31,20 +32,21 @@ def backup(store, destination):
             db.close()
         with ZipFile(tmp / "archive.zip", "w", ZIP_DEFLATED) as z:
             z.write(tmp / "archive.sqlite", "archive.sqlite")
-            for digest, in hashes:
-                z.write(managed_path(store.root,digest), f"media/{digest}")
-        os.replace(tmp / "archive.zip",destination)
+            for (digest,) in hashes:
+                z.write(managed_path(store.root, digest), f"media/{digest}")
+        os.replace(tmp / "archive.zip", destination)
 
 
 def restore(store, source):
-    source = outside(store,source)
+    source = outside(store, source)
     with tempfile.TemporaryDirectory(dir=store.root.parent) as temp:
         stage = Path(temp) / "restored"
         (stage / "media").mkdir(parents=True)
         with ZipFile(source) as z:
+
             def unpack(member, path):
                 with z.open(member) as src, path.open("xb") as dst:
-                    shutil.copyfileobj(src,dst)
+                    shutil.copyfileobj(src, dst)
 
             unpack("archive.sqlite", stage / "archive.sqlite")
             check = sqlite3.connect(stage / "archive.sqlite")
@@ -53,26 +55,36 @@ def restore(store, source):
                 version = check.execute("PRAGMA user_version").fetchone()[0]
                 if not 1 <= version <= len(MIGRATIONS):
                     raise ValueError("Nieobsługiwana wersja kopii zapasowej.")
+
                 def schema(conn):
-                    return {tuple(r) for r in conn.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
+                    return {
+                        tuple(r)
+                        for r in conn.execute(
+                            "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+                        )
+                    }
+
                 expected = sqlite3.connect(":memory:")
                 try:
-                    migrate(expected,version)
+                    migrate(expected, version)
                     if schema(check) != schema(expected):
                         raise ValueError("Schemat kopii nie odpowiada archiwum GnomeTree.")
                 finally:
                     expected.close()
-                if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or check.execute("PRAGMA foreign_key_check").fetchone():
+                if (
+                    check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+                    or check.execute("PRAGMA foreign_key_check").fetchone()
+                ):
                     raise ValueError("Kopia zawiera niespójne dane.")
                 check.row_factory = sqlite3.Row
                 for row in check.execute("SELECT * FROM genealogical_date"):
                     GeneDate.from_row(row)
                 migrate(check)
-                for digest, in check.execute("SELECT digest FROM media"):
-                    path = managed_path(stage,digest)
-                    unpack("media/" + digest,path)
+                for (digest,) in check.execute("SELECT digest FROM media"):
+                    path = managed_path(stage, digest)
+                    unpack("media/" + digest, path)
                     with path.open("rb") as f:
-                        if hashlib.file_digest(f,"sha256").hexdigest() != digest:
+                        if hashlib.file_digest(f, "sha256").hexdigest() != digest:
                             raise ValueError("Suma kontrolna pliku nie zgadza się z kopią.")
             finally:
                 check.close()
@@ -93,4 +105,3 @@ def restore(store, source):
             store.connect()
             raise
         shutil.rmtree(store.previous)
-

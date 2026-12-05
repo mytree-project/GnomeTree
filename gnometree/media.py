@@ -15,8 +15,13 @@ def managed_path(root, digest):
 def file_type(header):
     if header.startswith(b"%PDF-"):
         return "pdf"
-    if (header.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\0", b"MM\0*", b"BM"))
-            or header[:4] == b"RIFF" and header[8:12] == b"WEBP"):
+    if (
+        header.startswith(
+            (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\0", b"MM\0*", b"BM")
+        )
+        or header[:4] == b"RIFF"
+        and header[8:12] == b"WEBP"
+    ):
         return "image"
     raise ValueError("Wybierz obraz PNG, JPEG, GIF, TIFF, BMP, WebP lub dokument PDF.")
 
@@ -43,8 +48,10 @@ class Library:
                     if not path.exists():
                         stage.replace(path)
                         self.s.on_rollback(lambda: path.unlink(missing_ok=True))
-                    self.s.db.execute("INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
-                                      (source.name,digest,kind))
+                    self.s.db.execute(
+                        "INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
+                        (source.name, digest, kind),
+                    )
                     return self.s.one("SELECT id FROM media WHERE digest=?", (digest,))[0]
             finally:
                 stage.unlink(missing_ok=True)
@@ -56,43 +63,61 @@ class Library:
         return managed_path(self.s.root, self.item(mid)["digest"])
 
     def items(self, query="", kind=None, unassigned=False):
-        rows = self.s.rows("SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "
-                           "AND NOT EXISTS(SELECT 1 FROM event_media WHERE media_id=m.id) AS unused "
-                           "FROM media m ORDER BY id DESC")
-        return [r for r in rows if query.casefold() in r["name"].casefold()
-                and (not kind or r["type"] == kind) and (not unassigned or r["unused"])]
+        rows = self.s.rows(
+            "SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "
+            "AND NOT EXISTS(SELECT 1 FROM event_media WHERE media_id=m.id) AS unused "
+            "FROM media m ORDER BY id DESC"
+        )
+        return [
+            r
+            for r in rows
+            if query.casefold() in r["name"].casefold()
+            and (not kind or r["type"] == kind)
+            and (not unassigned or r["unused"])
+        ]
 
     def assign(self, mid, entity, target, add=True):
-        if entity not in ("person","event"):
+        if entity not in ("person", "event"):
             raise ValueError("Nieznany rodzaj powiązania.")
         table, col = entity + "_media", entity + "_id"
-        sql = (f"INSERT OR IGNORE INTO {table}(media_id,{col}) VALUES(?,?)" if add else
-               f"DELETE FROM {table} WHERE media_id=? AND {col}=?")
-        self.s.db.execute(sql, (mid,target))
+        sql = (
+            f"INSERT OR IGNORE INTO {table}(media_id,{col}) VALUES(?,?)"
+            if add
+            else f"DELETE FROM {table} WHERE media_id=? AND {col}=?"
+        )
+        self.s.db.execute(sql, (mid, target))
 
     def portrait(self, pid, mid):
         with self.s.atomic():
             if mid is not None:
                 if self.item(mid)["type"] != "image":
                     raise ValueError("Zdjęcie profilowe musi być obrazem.")
-                self.assign(mid,"person",pid)
-            self.s.db.execute("UPDATE person SET portrait=? WHERE id=?", (mid,pid))
+                self.assign(mid, "person", pid)
+            self.s.db.execute("UPDATE person SET portrait=? WHERE id=?", (mid, pid))
 
     def annotate(self, mid, pid, rect, aid=None):
         if self.item(mid)["type"] != "image":
             raise ValueError("Oznaczenia są dostępne na obrazach.")
         with self.s.atomic():
-            self.assign(mid,"person",pid)
+            self.assign(mid, "person", pid)
             if aid is None:
-                return self.s.db.execute("INSERT INTO annotation(media_id,person_id,x,y,w,h) VALUES(?,?,?,?,?,?)",
-                                         (mid,pid,*rect)).lastrowid
-            self.s.db.execute("UPDATE annotation SET person_id=?,x=?,y=?,w=?,h=? WHERE media_id=? AND id=?",
-                              (pid,*rect,mid,aid))
+                return self.s.db.execute(
+                    "INSERT INTO annotation(media_id,person_id,x,y,w,h) VALUES(?,?,?,?,?,?)",
+                    (mid, pid, *rect),
+                ).lastrowid
+            self.s.db.execute(
+                "UPDATE annotation SET person_id=?,x=?,y=?,w=?,h=? WHERE media_id=? AND id=?",
+                (pid, *rect, mid, aid),
+            )
             return aid
 
     def remove(self, mid):
         path = self.path(mid)
+
+        def remove_unreferenced_file():
+            if not self.s.one("SELECT 1 FROM media WHERE digest=?", (path.name,)):
+                path.unlink(missing_ok=True)
+
         with self.s.atomic():
             self.s.db.execute("DELETE FROM media WHERE id=?", (mid,))
-        path.unlink(missing_ok=True)
-
+            self.s.after_commit(remove_unreferenced_file)

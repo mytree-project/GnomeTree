@@ -1,4 +1,5 @@
 """Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
+
 import sys
 import tempfile
 import time
@@ -10,28 +11,30 @@ from gnometree.family import Family
 
 try:
     import gi
-    gi.require_version("Gtk","4.0")
-    gi.require_version("Adw","1")
-    gi.require_version("Poppler","0.18")
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    gi.require_version("Poppler", "0.18")
     import cairo
 except (ValueError, ImportError):
     DISPLAY = False
 else:
     from gnometree.ui.forms import EventForm
+    from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog
-    from gnometree.ui.widgets import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.window import Window
+
     Adw.init()
     DISPLAY = Gdk.Display.get_default() is not None
 
 
-def pump(duration=.06):
+def pump(duration=0.06):
     context = GLib.MainContext.default()
-    end = time.monotonic()+duration
-    while time.monotonic()<end:
+    end = time.monotonic() + duration
+    while time.monotonic() < end:
         while context.pending():
             context.iteration(False)
-        time.sleep(.002)
+        time.sleep(0.002)
 
 
 def descendants(w):
@@ -42,31 +45,32 @@ def descendants(w):
         child = child.get_next_sibling()
 
 
-def click(w,title):
+def click(w, title):
     for child in descendants(w):
-        if isinstance(child,Gtk.Button) and child.get_label()==title:
+        if isinstance(child, Gtk.Button) and child.get_label() == title:
             child.emit("clicked")
             pump()
             return
     raise AssertionError(f"Brak przycisku {title}")
 
 
-@unittest.skipUnless(DISPLAY,"Wymaga GTK 4, libadwaita, Popplera i wyświetlacza")
+@unittest.skipUnless(DISPLAY, "Wymaga GTK 4, libadwaita, Popplera i wyświetlacza")
 class Desktop(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        Gtk.Settings.get_default().set_property("gtk-enable-animations",False)
-        cls.app = Adw.Application(application_id="io.github.saulgajda.GnomeTree.Test",
-                                  flags=Gio.ApplicationFlags.NON_UNIQUE)
+        Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
+        cls.app = Adw.Application(
+            application_id="io.github.saulgajda.GnomeTree.Test", flags=Gio.ApplicationFlags.NON_UNIQUE
+        )
         cls.app.register(None)
 
     def setUp(self):
         self.errors = []
         self.old_hook = sys.excepthook
-        sys.excepthook = lambda typ,value,tb:self.errors.append(value)
+        sys.excepthook = lambda typ, value, tb: self.errors.append(value)
         self.temp = tempfile.TemporaryDirectory()
-        self.s = Family(Path(self.temp.name)/"data")
-        self.w = Window(self.app,self.s)
+        self.s = Family(Path(self.temp.name) / "data")
+        self.w = Window(self.app, self.s)
         self.w.present()
         pump()
 
@@ -76,39 +80,39 @@ class Desktop(unittest.TestCase):
         sys.excepthook = self.old_hook
         self.s.close()
         self.temp.cleanup()
-        self.assertEqual(self.errors,[])
+        self.assertEqual(self.errors, [])
 
     def test_first_person_edit_modal_and_cancel(self):
         self.assertTrue(self.w.get_mapped())
         self.assertTrue(self.w.empty.get_mapped())
-        self.assertEqual(self.w.view,"tree")
-        click(self.w.empty,"Dodaj pierwszą osobę")
+        self.assertEqual(self.w.view, "tree")
+        click(self.w.empty, "Dodaj pierwszą osobę")
         dialog = self.w.get_visible_dialog()
-        self.assertIsInstance(dialog,Adw.Dialog)
-        fields = [x for x in descendants(dialog) if isinstance(x,Gtk.Entry)]
+        self.assertIsInstance(dialog, Adw.Dialog)
+        fields = [x for x in descendants(dialog) if isinstance(x, Gtk.Entry)]
         fields[0].set_text("Helena")
         fields[1].set_text("Próbna")
-        click(dialog,"Zapisz")
+        click(dialog, "Zapisz")
         self.assertFalse(self.w.empty.get_visible())
-        self.assertEqual(set(self.w.canvas.scene.nodes),{self.s.home})
+        self.assertEqual(set(self.w.canvas.scene.nodes), {self.s.home})
         self.assertTrue(self.w.details.get_mapped())
-        click(self.w.details,"Edytuj")
+        click(self.w.details, "Edytuj")
         dialog = self.w.get_visible_dialog()
-        next(x for x in descendants(dialog) if isinstance(x,Gtk.Entry)).set_text("Anulowana")
-        click(dialog,"Anuluj")
-        self.assertEqual(self.s.person(self.s.home)["given"],"Helena")
+        next(x for x in descendants(dialog) if isinstance(x, Gtk.Entry)).set_text("Anulowana")
+        click(dialog, "Anuluj")
+        self.assertEqual(self.s.person(self.s.home)["given"], "Helena")
         form = self.w.person_form(self.s.home)
         form.given.set_text("Ewa")
         form.dates["birth"].mode.set_selected(1)
         form.dates["birth"].fields[0][0].set_text("1890")
         form.dates["birth"].fields[0][1].set_text("2")
         form.dates["birth"].fields[0][2].set_text("30")
-        click(form.dialog,"Zapisz")
+        click(form.dialog, "Zapisz")
         self.assertTrue(form.error.get_visible())
-        self.assertEqual(self.s.person(self.s.home)["given"],"Helena")
+        self.assertEqual(self.s.person(self.s.home)["given"], "Helena")
         form.dates["birth"].fields[0][2].set_text("")
-        click(form.dialog,"Zapisz")
-        self.assertEqual(self.w.canvas.card(self.s.home)[:2],("Ewa Próbna",["ur. luty 1890"]))
+        click(form.dialog, "Zapisz")
+        self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
 
     def test_tree_marker_click_panel_and_people(self):
         populate(self.s)
@@ -116,107 +120,113 @@ class Desktop(unittest.TestCase):
         pump()
         canvas = self.w.canvas
         home = self.s.home
-        pid = next(p for p in canvas.scene.hidden if p!=home)
-        x,y = canvas.scene.nodes[pid]
-        canvas.hit(canvas.click,1,canvas.ox+x*canvas.scale,canvas.oy+(y+53)*canvas.scale)
+        pid = next(p for p in canvas.scene.hidden if p != home)
+        x, y = canvas.scene.nodes[pid]
+        canvas.hit(canvas.click, 1, canvas.ox + x * canvas.scale, canvas.oy + (y + 53) * canvas.scale)
         pump()
-        self.assertEqual(self.w.nav.center,pid)
-        self.assertEqual(self.s.home,home)
+        self.assertEqual(self.w.nav.center, pid)
+        self.assertEqual(self.s.home, home)
         self.assertIsNone(self.w.nav.detail)
         self.w.inspect(home)
         pump()
         before = canvas.scene
         parent = self.s.relatives(home)["Rodzice"][0]
         from gnometree.family import name
-        click(self.w.details,name(self.s.person(parent)))
-        self.assertEqual(self.w.nav.detail,parent)
-        self.assertIs(canvas.scene,before)
-        self.assertEqual(self.w.nav.center,pid)
-        if parent==pid:
+
+        click(self.w.details, name(self.s.person(parent)))
+        self.assertEqual(self.w.nav.detail, parent)
+        self.assertIs(canvas.scene, before)
+        self.assertEqual(self.w.nav.center, pid)
+        if parent == pid:
             self.w.inspect(home)
             parent = home
-        click(self.w.details,"Pokaż na drzewie")
-        self.assertEqual(self.w.nav.center,parent)
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual(self.w.nav.center, parent)
         self.w.stack.set_visible_child_name("people")
         self.w.query.set_text("1900")
         self.w.people_refresh()
-        self.assertEqual(self.w.people_list.get_row_at_index(0).person_id,home)
+        self.assertEqual(self.w.people_list.get_row_at_index(0).person_id, home)
 
     def test_existing_relation_and_shared_event_form(self):
-        a,b = self.s.save_person("Jan"),self.s.save_person("Anna")
+        a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
         self.w.changed(a)
-        form = self.w.person_form(relation=(a,"spouse"))
-        click(form.dialog,"Wybierz istniejącą osobę")
-        click(self.w.get_visible_dialog(),"Anna")
-        self.assertEqual(len(self.s.people()),2)
-        self.assertEqual(self.s.relatives(a)["Małżonkowie"],[b])
-        f = EventForm(self.w,a).open()
+        form = self.w.person_form(relation=(a, "spouse"))
+        click(form.dialog, "Wybierz istniejącą osobę")
+        click(self.w.get_visible_dialog(), "Anna")
+        self.assertEqual(len(self.s.people()), 2)
+        self.assertEqual(self.s.relatives(a)["Małżonkowie"], [b])
+        f = EventForm(self.w, a).open()
         f.title.set_text("Podróż")
         f.description.get_buffer().set_text("Wspólny wyjazd do Krakowa.")
-        click(f.dialog,"Dodaj uczestnika")
-        click(self.w.get_visible_dialog(),"Anna")
-        click(f.dialog,"Zapisz")
+        click(f.dialog, "Dodaj uczestnika")
+        click(self.w.get_visible_dialog(), "Anna")
+        click(f.dialog, "Zapisz")
         eid = self.s.one("SELECT id FROM event WHERE title='Podróż'")[0]
-        self.assertEqual(set(self.s.participants(eid)),{a,b})
+        self.assertEqual(set(self.s.participants(eid)), {a, b})
         details = self.w.event_detail(eid)
-        click(details.dialog,"Anna")
-        self.assertEqual(self.w.nav.detail,b)
-        self.assertEqual(self.w.nav.center,a)
+        click(details.dialog, "Anna")
+        self.assertEqual(self.w.nav.detail, b)
+        self.assertEqual(self.w.nav.center, a)
 
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
         self.w.changed()
         self.w.stack.set_visible_child_name("media")
-        path = Path(self.temp.name)/"rodzina.png"
-        with cairo.ImageSurface(cairo.FORMAT_ARGB32,200,100) as surface:
+        path = Path(self.temp.name) / "rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 100) as surface:
             cr = cairo.Context(surface)
-            cr.set_source_rgb(.5,.2,.3)
+            cr.set_source_rgb(0.5, 0.2, 0.3)
             cr.paint()
             surface.write_to_png(str(path))
         mid = self.w.import_validated(str(path))
         path.unlink()
-        d = MediaDialog(self.w,mid).open()
+        d = MediaDialog(self.w, mid).open()
         pump()
         v = d.preview
-        x,y,w,h = v.bounds
+        x, y, w, h = v.bounds
         d.mode(True)
-        v.begin(None,x+.1*w,y+.1*h)
-        v.end(None,.3*w,.4*h)
+        v.begin(None, x + 0.1 * w, y + 0.1 * h)
+        v.end(None, 0.3 * w, 0.4 * h)
         pump()
-        click(self.w.get_visible_dialog(),"Teresa")
-        rect = self.s.one("SELECT * FROM annotation WHERE media_id=?",(mid,))
-        for key,n in (("x",.1),("y",.1),("w",.3),("h",.4)):
-            self.assertAlmostEqual(rect[key],n)
-        v.begin(None,x+.2*w,y+.2*h)
-        v.hit(None,1,x+.2*w,y+.2*h)
+        click(self.w.get_visible_dialog(), "Teresa")
+        rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
+        for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
+            self.assertAlmostEqual(rect[key], n)
+        v.begin(None, x + 0.2 * w, y + 0.2 * h)
+        v.hit(None, 1, x + 0.2 * w, y + 0.2 * h)
         pump()
-        self.assertEqual(self.w.nav.detail,pid)
-        self.assertEqual(self.w.view,"tree")
-        doc = Path(self.temp.name)/"akt.pdf"
-        with cairo.PDFSurface(str(doc),200,100) as surface:
+        self.assertEqual(self.w.nav.detail, pid)
+        self.assertEqual(self.w.view, "tree")
+        doc = Path(self.temp.name) / "akt.pdf"
+        with cairo.PDFSurface(str(doc), 200, 100) as surface:
             cr = cairo.Context(surface)
             for _ in range(2):
                 cr.show_text("Przyklad")
                 cr.show_page()
         pdf = self.w.import_validated(str(doc))
-        eid = self.s.vital(pid,"birth")["id"]
-        self.w.lib.assign(pdf,"event",eid)
+        eid = self.s.vital(pid, "birth")["id"]
+        self.w.lib.assign(pdf, "event", eid)
         details = self.w.event_detail(eid)
-        click(details.dialog,"akt.pdf")
+        click(details.dialog, "akt.pdf")
         d = self.w.get_visible_dialog()
-        self.assertEqual(d.get_title(),"akt.pdf")
-        self.assertTrue(any(isinstance(w,Gtk.Label) and w.get_label()=="1 / 2" for w in descendants(d)))
+        self.assertEqual(d.get_title(), "akt.pdf")
+        self.assertTrue(
+            any(isinstance(w, Gtk.Label) and w.get_label() == "1 / 2" for w in descendants(d))
+        )
         d.close()
 
     def test_themes_and_new_relative_on_tree(self):
         a = self.s.save_person("Barbara")
         self.w.changed()
-        f = self.w.person_form(relation=(a,"mother"))
+        f = self.w.person_form(relation=(a, "mother"))
         f.given.set_text("Alicja")
-        click(f.dialog,"Zapisz")
+        click(f.dialog, "Zapisz")
         parent = self.s.relatives(a)["Rodzice"][0]
-        self.assertIn(parent,self.w.canvas.scene.nodes)
-        for scheme in (Adw.ColorScheme.FORCE_DARK,Adw.ColorScheme.FORCE_LIGHT,Adw.ColorScheme.DEFAULT):
+        self.assertIn(parent, self.w.canvas.scene.nodes)
+        for scheme in (
+            Adw.ColorScheme.FORCE_DARK,
+            Adw.ColorScheme.FORCE_LIGHT,
+            Adw.ColorScheme.DEFAULT,
+        ):
             Adw.StyleManager.get_default().set_color_scheme(scheme)
             pump()
-

@@ -16,7 +16,7 @@ def migrate(connection, target=len(MIGRATIONS)):
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if not 0 <= version <= target <= len(MIGRATIONS):
         raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
-    for number, name in enumerate(MIGRATIONS[version:target], version+1):
+    for number, name in enumerate(MIGRATIONS[version:target], version + 1):
         script = Path(__file__).with_name(name).read_text()
         connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
 
@@ -34,6 +34,7 @@ class Database:
             self.lock.close()
             raise ValueError("To archiwum jest otwarte w innej instancji aplikacji.") from None
         self.rollback_actions = []
+        self.commit_actions = []
         self.previous = self.root.with_name(self.root.name + ".restore-old")
         if self.previous.exists() and not self.root.exists():
             self.previous.rename(self.root)
@@ -63,6 +64,8 @@ class Database:
         self.db.execute(f"SAVEPOINT {savepoint}")
         actions = []
         self.rollback_actions.append(actions)
+        committed = []
+        self.commit_actions.append(committed)
         try:
             yield
             self.db.execute(f"RELEASE {savepoint}")
@@ -74,10 +77,18 @@ class Database:
                 undo()
             raise
         else:
-            if len(self.rollback_actions)>1:
+            if len(self.rollback_actions) > 1:
                 self.rollback_actions[-2].extend(actions)
+                self.commit_actions[-2].extend(committed)
+            else:
+                for action in committed:
+                    action()
         finally:
             self.rollback_actions.pop()
+            self.commit_actions.pop()
+
+    def after_commit(self, fn):
+        self.commit_actions[-1].append(fn)
 
     def on_rollback(self, fn):
         """Undo an accompanying filesystem change if the encompassing edit fails."""
@@ -88,4 +99,3 @@ class Database:
 
     def one(self, sql, args=()):
         return self.db.execute(sql, args).fetchone()
-

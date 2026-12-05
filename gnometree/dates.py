@@ -1,10 +1,17 @@
 """Genealogical precision is retained through storage, display and ordering."""
+
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date
 
-KINDS = {"unknown": "Nieznana", "exact": "Dokładna lub częściowa", "before": "Przed",
-         "after": "Po", "about": "Około", "between": "Między"}
+KINDS = {
+    "unknown": "Nieznana",
+    "exact": "Dokładna lub częściowa",
+    "before": "Przed",
+    "after": "Po",
+    "about": "Około",
+    "between": "Między",
+}
 MONTHS = {
     "exact": "styczeń luty marzec kwiecień maj czerwiec lipiec sierpień wrzesień październik listopad grudzień",
     "about": "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada grudnia",
@@ -23,7 +30,9 @@ class Point:
         if self.day is not None and self.month is None:
             raise ValueError("Podaj miesiąc, aby zapisać dzień.")
         try:
-            date(self.year, 1 if self.month is None else self.month, 1 if self.day is None else self.day)
+            date(
+                self.year, 1 if self.month is None else self.month, 1 if self.day is None else self.day
+            )
         except (ValueError, TypeError):
             raise ValueError("Sprawdź rok, miesiąc i liczbę dni w miesiącu.") from None
 
@@ -46,8 +55,11 @@ class GeneDate:
     end: Point | None = None
 
     def __post_init__(self):
-        if (self.kind not in KINDS or (self.kind == "unknown") != (self.start is None)
-                or (self.kind == "between") != (self.end is not None)):
+        if (
+            self.kind not in KINDS
+            or (self.kind == "unknown") != (self.start is None)
+            or (self.kind == "between") != (self.end is not None)
+        ):
             raise ValueError("Uzupełnij pola wybranego rodzaju daty.")
         if self.end and self.end.bound(True) < self.start.bound():
             raise ValueError("Koniec przedziału poprzedza początek.")
@@ -62,11 +74,16 @@ class GeneDate:
 
     def sort_key(self):
         order = ["before", "about", "exact", "between", "after", "unknown"]
-        return (self.start is None, self.start.bound() if self.start else date.max, order.index(self.kind))
+        return (
+            self.start is None,
+            self.start.bound() if self.start else date.max,
+            order.index(self.kind),
+        )
 
     def fields(self):
         def parts(p):
             return (p.year, p.month, p.day) if p else (None, None, None)
+
         return (self.kind, *parts(self.start), *parts(self.end))
 
     @classmethod
@@ -74,5 +91,5 @@ class GeneDate:
         def point(prefix):
             y, m, d = (row[prefix + key] for key in ("year", "month", "day"))
             return Point(y, m, d) if y is not None else None
-        return cls(row["kind"], point(""), point("end_"))
 
+        return cls(row["kind"], point(""), point("end_"))

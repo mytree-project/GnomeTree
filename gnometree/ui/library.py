@@ -1,281 +1,367 @@
-import gi
-
-gi.require_version("Poppler","0.18")
-from gi.repository import Poppler
-
 from ..family import name
-from .widgets import (Dialog, Gdk, GdkPixbuf, GLib, Gtk, Pango, box, button, choose,
-                      choose_file, choose_person, clear, combo, confirm, label, scroll, section)
+from .gtk import Gdk, GdkPixbuf, GLib, Gtk, Pango, Poppler
+from .widgets import (
+    Dialog,
+    box,
+    button,
+    choose,
+    choose_file,
+    choose_person,
+    clear,
+    combo,
+    confirm,
+    label,
+    scroll,
+    section,
+)
 
 
 class MediaPage(Gtk.Box):
-    def __init__(self,win):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+    def __init__(self, win):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.win = win
-        bar = box(False,8,14)
-        self.query = Gtk.SearchEntry(placeholder_text="Szukaj w bibliotece…",hexpand=True)
-        self.kind = combo(["Wszystkie typy","Obrazy","PDF"])
+        bar = box(False, 8, 14)
+        self.query = Gtk.SearchEntry(placeholder_text="Szukaj w bibliotece…", hexpand=True)
+        self.kind = combo(["Wszystkie typy", "Obrazy", "PDF"])
         self.unused = Gtk.ToggleButton(label="Nieprzypisane")
-        for w in (self.query,self.kind,self.unused,button("Importuj",self.import_file,"suggested-action")):
+        for w in (
+            self.query,
+            self.kind,
+            self.unused,
+            button("Importuj", self.import_file, "suggested-action"),
+        ):
             bar.append(w)
         self.append(bar)
-        self.cards = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,
-                                 valign=Gtk.Align.START,min_children_per_line=1,max_children_per_line=6)
+        self.cards = Gtk.FlowBox(
+            selection_mode=Gtk.SelectionMode.NONE,
+            homogeneous=True,
+            valign=Gtk.Align.START,
+            min_children_per_line=1,
+            max_children_per_line=6,
+        )
         self.cards.set_margin_start(14)
         self.cards.set_margin_end(14)
-        self.empty = label("Brak mediów","title-3")
+        self.empty = label("Brak mediów", "title-3")
         self.empty.set_halign(Gtk.Align.CENTER)
         self.append(self.empty)
         self.append(scroll(self.cards))
-        self.query.connect("search-changed",self.refresh)
-        self.kind.connect("notify::selected",self.refresh)
-        self.unused.connect("toggled",self.refresh)
+        self.query.connect("search-changed", self.refresh)
+        self.kind.connect("notify::selected", self.refresh)
+        self.unused.connect("toggled", self.refresh)
 
     def import_file(self):
         def imported(path):
             mid = self.win.import_validated(path)
             self.win.changed()
             self.win.medium(mid)
-        choose_file(self.win,"Importuj obraz lub PDF",imported)
 
-    def refresh(self,*args):
+        choose_file(self.win, "Importuj obraz lub PDF", imported)
+
+    def refresh(self, *args):
         while self.cards.get_first_child():
             self.cards.remove(self.cards.get_first_child())
-        items = self.win.lib.items(self.query.get_text(),[None,"image","pdf"][self.kind.get_selected()],
-                                   self.unused.get_active())
+        items = self.win.lib.items(
+            self.query.get_text(),
+            [None, "image", "pdf"][self.kind.get_selected()],
+            self.unused.get_active(),
+        )
         self.unused.set_label(f"Nieprzypisane ({len(self.win.lib.items(unassigned=True))})")
         self.empty.set_visible(not items)
         for item in items:
             mid = item["id"]
-            body = box(spacing=6,margin=8)
+            body = box(spacing=6, margin=8)
             image = None
-            if item["type"]=="image":
+            if item["type"] == "image":
                 try:
-                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(self.win.lib.path(mid)),150,92,True)
+                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(self.win.lib.path(mid)), 150, 92, True
+                    )
                     image = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pix))
                 except GLib.Error:
                     pass
             if image is None:
-                image = Gtk.Image.new_from_icon_name("x-office-document-symbolic" if item["type"]=="pdf" else "image-missing-symbolic")
+                image = Gtk.Image.new_from_icon_name(
+                    "x-office-document-symbolic" if item["type"] == "pdf" else "image-missing-symbolic"
+                )
                 image.set_pixel_size(42)
-            image.set_size_request(110,92)
+            image.set_size_request(110, 92)
             body.append(image)
-            w = label(item["name"],"heading")
+            w = label(item["name"], "heading")
             w.set_max_width_chars(20)
             w.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             body.append(w)
-            body.append(label("Dokument PDF" if item["type"]=="pdf" else "Obraz","dim-label"))
-            tile = Gtk.Button(child=body,tooltip_text=item["name"])
+            body.append(label("Dokument PDF" if item["type"] == "pdf" else "Obraz", "dim-label"))
+            tile = Gtk.Button(child=body, tooltip_text=item["name"])
             tile.add_css_class("card")
-            tile.connect("clicked",lambda _w,k=mid:self.win.medium(k))
-            self.cards.insert(tile,-1)
+            tile.connect("clicked", lambda _w, k=mid: self.win.medium(k))
+            self.cards.insert(tile, -1)
 
 
 class Preview(Gtk.DrawingArea):
-    def __init__(self,dialog,item,path):
-        super().__init__(height_request=295,hexpand=True)
+    def __init__(self, dialog, item, path):
+        super().__init__(height_request=295, hexpand=True)
         self.d = dialog
         self.pic = self.pdf = None
         self.page = 0
-        if item["type"]=="image":
-            self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path),1600,1200,True)
+        if item["type"] == "image":
+            self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 1600, 1200, True)
         else:
-            self.pdf = Poppler.Document.new_from_file(path.as_uri(),None)
+            self.pdf = Poppler.Document.new_from_file(path.as_uri(), None)
         self.mode = False
         self.edit_id = None
         self.draft = None
-        self.bounds = (0,0,1,1)
+        self.bounds = (0, 0, 1, 1)
         self.set_draw_func(self.draw)
         drag = Gtk.GestureDrag(button=1)
-        drag.connect("drag-begin",self.begin)
-        drag.connect("drag-update",self.update)
-        drag.connect("drag-end",self.end)
+        drag.connect("drag-begin", self.begin)
+        drag.connect("drag-update", self.update)
+        drag.connect("drag-end", self.end)
         self.add_controller(drag)
         click = Gtk.GestureClick(button=1)
-        click.connect("released",self.hit)
+        click.connect("released", self.hit)
         self.add_controller(click)
 
-    def draw(self,_w,cr,w,h):
-        cr.set_source_rgb(.19,.21,.20)
+    def draw(self, _w, cr, w, h):
+        cr.set_source_rgb(0.19, 0.21, 0.20)
         cr.paint()
         page = self.pdf.get_page(self.page) if self.pdf else None
-        iw,ih = page.get_size() if page else (self.pic.get_width(),self.pic.get_height())
-        scale = min(w/iw,h/ih)
-        ww,hh = iw*scale,ih*scale
-        x,y = (w-ww)/2,(h-hh)/2
-        self.bounds = x,y,ww,hh
+        iw, ih = page.get_size() if page else (self.pic.get_width(), self.pic.get_height())
+        scale = min(w / iw, h / ih)
+        ww, hh = iw * scale, ih * scale
+        x, y = (w - ww) / 2, (h - hh) / 2
+        self.bounds = x, y, ww, hh
         cr.save()
-        cr.translate(x,y)
-        cr.scale(scale,scale)
+        cr.translate(x, y)
+        cr.scale(scale, scale)
         if page:
-            cr.set_source_rgb(1,1,1)
-            cr.rectangle(0,0,iw,ih)
+            cr.set_source_rgb(1, 1, 1)
+            cr.rectangle(0, 0, iw, ih)
             cr.fill()
             page.render(cr)
         else:
-            Gdk.cairo_set_source_pixbuf(cr,self.pic,0,0)
+            Gdk.cairo_set_source_pixbuf(cr, self.pic, 0, 0)
             cr.paint()
         cr.restore()
-        for rect in [tuple(a[k] for k in ("x","y","w","h")) for a in self.d.annotations] + ([self.draft] if self.draft else []):
-            left,t,rw,rh = rect
-            cr.rectangle(x+left*ww,y+t*hh,rw*ww,rh*hh)
-            cr.set_source_rgba(.15,.80,.52,.16)
+        for rect in [tuple(a[k] for k in ("x", "y", "w", "h")) for a in self.d.annotations] + (
+            [self.draft] if self.draft else []
+        ):
+            left, t, rw, rh = rect
+            cr.rectangle(x + left * ww, y + t * hh, rw * ww, rh * hh)
+            cr.set_source_rgba(0.15, 0.80, 0.52, 0.16)
             cr.fill_preserve()
-            cr.set_source_rgb(.42,1,.65)
+            cr.set_source_rgb(0.42, 1, 0.65)
             cr.set_line_width(2)
             cr.stroke()
 
-    def normalized(self,px,py):
-        x,y,w,h = self.bounds
-        return (px-x)/w,(py-y)/h
+    def normalized(self, px, py):
+        x, y, w, h = self.bounds
+        return (px - x) / w, (py - y) / h
 
-    def begin(self,_g,x,y):
-        self.origin = (x,y)
-        nx,ny = self.normalized(x,y)
-        self.started = self.mode and 0<=nx<=1 and 0<=ny<=1
+    def begin(self, _g, x, y):
+        self.origin = (x, y)
+        nx, ny = self.normalized(x, y)
+        self.started = self.mode and 0 <= nx <= 1 and 0 <= ny <= 1
 
-    def update(self,_g,dx,dy):
+    def update(self, _g, dx, dy):
         if not self.started:
             return
-        x,y = self.origin
-        ax,ay = self.normalized(x,y)
-        bx,by = self.normalized(x+dx,y+dy)
-        bx,by = max(0,min(1,bx)),max(0,min(1,by))
-        self.draft = min(ax,bx),min(ay,by),abs(ax-bx),abs(ay-by)
+        x, y = self.origin
+        ax, ay = self.normalized(x, y)
+        bx, by = self.normalized(x + dx, y + dy)
+        bx, by = max(0, min(1, bx)), max(0, min(1, by))
+        self.draft = min(ax, bx), min(ay, by), abs(ax - bx), abs(ay - by)
         self.queue_draw()
 
-    def end(self,g,dx,dy):
+    def end(self, g, dx, dy):
         if not self.started:
             return
-        self.update(g,dx,dy)
-        rect, aid = self.draft,self.edit_id
+        self.update(g, dx, dy)
+        rect, aid = self.draft, self.edit_id
         self.draft = None
-        if rect and abs(dx)>3 and abs(dy)>3:
+        if rect and abs(dx) > 3 and abs(dy) > 3:
+
             def picked(pid):
-                self.d.win.lib.annotate(self.d.mid,pid,rect,aid)
+                self.d.win.lib.annotate(self.d.mid, pid, rect, aid)
                 self.d.refresh()
                 self.d.win.changed()
+
             self.d.mode(False)
-            choose_person(self.d.win,picked)
+            choose_person(self.d.win, picked)
         self.queue_draw()
 
-    def hit(self,_g,_n,x,y):
-        if self.mode or getattr(self,"started",False):
+    def hit(self, _g, _n, x, y):
+        if self.mode or getattr(self, "started", False):
             return
-        nx,ny = self.normalized(x,y)
+        nx, ny = self.normalized(x, y)
         for a in self.d.annotations:
-            if a["x"]<=nx<=a["x"]+a["w"] and a["y"]<=ny<=a["y"]+a["h"]:
+            if a["x"] <= nx <= a["x"] + a["w"] and a["y"] <= ny <= a["y"] + a["h"]:
                 self.d.profile(a["person_id"])
                 return
 
 
 class MediaDialog(Dialog):
-    def __init__(self,win,mid):
+    def __init__(self, win, mid):
         self.mid = mid
         self.item = win.lib.item(mid)
-        super().__init__(win,self.item["name"],650,700,"Zamknij")
+        super().__init__(win, self.item["name"], 650, 700, "Zamknij")
         self.s = win.store
         self.annotations = []
-        self.preview = Preview(self,self.item,win.lib.path(mid))
+        self.preview = Preview(self, self.item, win.lib.path(mid))
         self.body.append(self.preview)
         bar = box(False)
         self.body.append(bar)
         if self.preview.pdf:
             self.page_label = label("")
-            bar.append(button("Poprzednia strona",lambda:self.turn(-1),"flat","go-previous-symbolic"))
+            bar.append(
+                button("Poprzednia strona", lambda: self.turn(-1), "flat", "go-previous-symbolic")
+            )
             bar.append(self.page_label)
-            bar.append(button("Następna strona",lambda:self.turn(1),"flat","go-next-symbolic"))
+            bar.append(button("Następna strona", lambda: self.turn(1), "flat", "go-next-symbolic"))
             self.turn(0)
         else:
-            self.tag_btn = button("Zaznacz osobę na zdjęciu",lambda:self.mode(not self.preview.mode))
+            self.tag_btn = button("Zaznacz osobę na zdjęciu", lambda: self.mode(not self.preview.mode))
             bar.append(self.tag_btn)
         self.links = box()
         self.body.append(self.links)
         self.refresh()
 
-    def turn(self,delta):
+    def turn(self, delta):
         n = self.preview.pdf.get_n_pages()
-        self.preview.page = max(0,min(n-1,self.preview.page+delta))
-        self.page_label.set_label(f"{self.preview.page+1} / {n}")
+        self.preview.page = max(0, min(n - 1, self.preview.page + delta))
+        self.page_label.set_label(f"{self.preview.page + 1} / {n}")
         self.preview.queue_draw()
 
-    def mode(self,on,aid=None):
+    def mode(self, on, aid=None):
         self.preview.mode = on
         self.preview.edit_id = aid
         self.preview.set_cursor_from_name("crosshair" if on else "default")
-        self.tag_btn.set_label("Przeciągnij prostokąt na zdjęciu · Anuluj" if on else "Zaznacz osobę na zdjęciu")
+        self.tag_btn.set_label(
+            "Przeciągnij prostokąt na zdjęciu · Anuluj" if on else "Zaznacz osobę na zdjęciu"
+        )
         if on:
             self.preview.grab_focus()
             ancestor = self.preview.get_ancestor(Gtk.ScrolledWindow)
             if ancestor:
                 ancestor.get_vadjustment().set_value(0)
 
-    def profile(self,pid):
+    def profile(self, pid):
         self.close()
         self.win.open_profile(pid)
 
     def refresh(self):
         clear(self.links)
-        self.annotations = self.s.rows("SELECT * FROM annotation WHERE media_id=? ORDER BY id DESC",(self.mid,))
+        self.annotations = self.s.rows(
+            "SELECT * FROM annotation WHERE media_id=? ORDER BY id DESC", (self.mid,)
+        )
         self.preview.queue_draw()
         for a in self.annotations:
             aid = a["id"]
             row = box(False)
-            row.append(button(name(self.s.person(a["person_id"])),lambda p=a["person_id"]:self.profile(p),"flat"))
-            row.append(button("Zmień oznaczenie",lambda k=aid:self.mode(True,k),"flat","document-edit-symbolic"))
-            row.append(button("Usuń oznaczenie",lambda k=aid:self.remove_tag(k),"flat","edit-delete-symbolic"))
+            row.append(
+                button(
+                    name(self.s.person(a["person_id"])),
+                    lambda p=a["person_id"]: self.profile(p),
+                    "flat",
+                )
+            )
+            row.append(
+                button(
+                    "Zmień oznaczenie",
+                    lambda k=aid: self.mode(True, k),
+                    "flat",
+                    "document-edit-symbolic",
+                )
+            )
+            row.append(
+                button(
+                    "Usuń oznaczenie", lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
+                )
+            )
             self.links.append(row)
-        for entity,title,add_title in (("person","Powiązane osoby","Przypisz do osoby"),
-                                        ("event","Powiązane wydarzenia","Przypisz do wydarzenia")):
-            section(self.links,title)
-            col = entity+"_id"
-            for target, in self.s.rows(f"SELECT {col} FROM {entity}_media WHERE media_id=?",(self.mid,)):
+        for entity, title, add_title in (
+            ("person", "Powiązane osoby", "Przypisz do osoby"),
+            ("event", "Powiązane wydarzenia", "Przypisz do wydarzenia"),
+        ):
+            section(self.links, title)
+            col = entity + "_id"
+            for (target,) in self.s.rows(
+                f"SELECT {col} FROM {entity}_media WHERE media_id=?", (self.mid,)
+            ):
                 row = box(False)
-                caption = name(self.s.person(target)) if entity=="person" else self.win.event_caption(target)
-                def view(k=target,t=entity):
-                    if t=="person":
+                caption = (
+                    name(self.s.person(target))
+                    if entity == "person"
+                    else self.win.event_caption(target)
+                )
+
+                def view(k=target, t=entity):
+                    if t == "person":
                         self.profile(k)
                     else:
                         self.close()
                         self.win.event_detail(k)
-                row.append(button(caption,view,"flat"))
-                row.append(button("Odłącz powiązanie",lambda t=entity,k=target:self.detach(t,k),"flat","list-remove-symbolic"))
-                self.links.append(row)
-            self.links.append(button(add_title,lambda e=entity:self.add_link(e)))
-        self.links.append(button("Usuń medium",self.delete,"destructive-action"))
 
-    def remove_tag(self,aid):
-        self.s.db.execute("DELETE FROM annotation WHERE id=? AND media_id=?",(aid,self.mid))
+                row.append(button(caption, view, "flat"))
+                row.append(
+                    button(
+                        "Odłącz powiązanie",
+                        lambda t=entity, k=target: self.detach(t, k),
+                        "flat",
+                        "list-remove-symbolic",
+                    )
+                )
+                self.links.append(row)
+            self.links.append(button(add_title, lambda e=entity: self.add_link(e)))
+        self.links.append(button("Usuń medium", self.delete, "destructive-action"))
+
+    def remove_tag(self, aid):
+        self.s.db.execute("DELETE FROM annotation WHERE id=? AND media_id=?", (aid, self.mid))
         self.refresh()
 
-    def add_link(self,entity):
+    def add_link(self, entity):
         def picked(k):
-            self.win.lib.assign(self.mid,entity,k)
+            self.win.lib.assign(self.mid, entity, k)
             self.refresh()
             self.win.changed()
-        if entity=="person":
-            choose_person(self.win,picked)
-        else:
-            choose(self.win,"Wybierz wydarzenie",self.win.find_events,picked)
 
-    def detach(self,entity,target):
+        if entity == "person":
+            choose_person(self.win, picked)
+        else:
+            choose(self.win, "Wybierz wydarzenie", self.win.find_events, picked)
+
+    def detach(self, entity, target):
         def apply():
-            self.win.lib.assign(self.mid,entity,target,False)
+            self.win.lib.assign(self.mid, entity, target, False)
             self.refresh()
             self.win.changed()
-        if entity=="person":
-            confirm(self.win,"Odłączyć osobę?","Odłączenie usuwa również jej oznaczenia i użycie tego zdjęcia jako profilowego.","Odłącz",apply)
+
+        if entity == "person":
+            confirm(
+                self.win,
+                "Odłączyć osobę?",
+                "Odłączenie usuwa również jej oznaczenia i użycie tego zdjęcia jako profilowego.",
+                "Odłącz",
+                apply,
+            )
         else:
             apply()
 
     def delete(self):
-        counts = [self.s.one(f"SELECT count(*) FROM {table} WHERE media_id=?",(self.mid,))[0]
-                  for table in ("person_media","event_media","annotation")]
+        counts = [
+            self.s.one(f"SELECT count(*) FROM {table} WHERE media_id=?", (self.mid,))[0]
+            for table in ("person_media", "event_media", "annotation")
+        ]
+
         def apply():
             self.win.lib.remove(self.mid)
             self.close()
             self.win.changed()
-        confirm(self.win,"Usunąć medium z archiwum?",
-                f"Osoby: {counts[0]}. Wydarzenia: {counts[1]}. Oznaczenia: {counts[2]}. "
-                "Usunięte zostaną te powiązania i kopia pliku w bibliotece.","Usuń",apply)
 
+        confirm(
+            self.win,
+            "Usunąć medium z archiwum?",
+            f"Osoby: {counts[0]}. Wydarzenia: {counts[1]}. Oznaczenia: {counts[2]}. "
+            "Usunięte zostaną te powiązania i kopia pliku w bibliotece.",
+            "Usuń",
+            apply,
+        )
