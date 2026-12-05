@@ -41,6 +41,7 @@ class Family(Database):
         with self.atomic():
             if pid is None:
                 pid = self.db.execute("INSERT INTO person DEFAULT VALUES").lastrowid
+                self.save_event("birth", {pid: "subject"})
             self.db.execute("UPDATE person SET given=?,surname=?,notes=? WHERE id=?",
                             (given.strip(), surname.strip(), notes, pid))
             if self.home is None:
@@ -88,14 +89,11 @@ class Family(Database):
 
     def graph(self):
         graph = defaultdict(set)
-        children = defaultdict(set)
         for r in self.rows("SELECT * FROM relationship"):
             a, b = r["a"], r["b"]
             step = 1 if r["kind"] == "parent" else 0
             graph[a].add((b,step))
             graph[b].add((a,-step))
-            if step:
-                children[a].add(b)
         for a,b in self.rows("SELECT a,b FROM spouses"):
             graph[a].add((b,0))
         # Siblings with known parents can be reached through their parent.

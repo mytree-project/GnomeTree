@@ -1,0 +1,11 @@
+.tree-tools {
+  background-color: @window_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.14);
+  border-radius: 16px;
+  padding: 3px;
+  box-shadow: 0 2px 6px alpha(black, 0.1);
+}
+.details { background-color: @window_bg_color; }
+.person-link { color: @accent_color; }
+textview { border-radius: 8px; }
+

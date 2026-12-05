@@ -1,0 +1,232 @@
+import math
+
+import cairo
+from gi.repository import PangoCairo
+
+from ..dates import GeneDate
+from ..family import ACTIONS, name
+from ..tree import layout
+from .widgets import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango, box, button
+
+
+def rounded(cr,x,y,w,h,r):
+    cr.new_sub_path()
+    for cx,cy,a in ((x+w-r,y+r,-90),(x+w-r,y+h-r,0),(x+r,y+h-r,90),(x+r,y+r,180)):
+        cr.arc(cx,cy,r,math.radians(a),math.radians(a+90))
+    cr.close_path()
+
+
+def ink(cr,hex_color):
+    cr.set_source_rgb(*(int(hex_color[i:i+2],16)/255 for i in (0,2,4)))
+
+
+def lettering(cr,text,x,y,width,size,color,bold=False):
+    p = PangoCairo.create_layout(cr)
+    p.set_text(text,-1)
+    p.set_width(int(width*Pango.SCALE))
+    p.set_ellipsize(Pango.EllipsizeMode.END)
+    font = Pango.FontDescription.from_string("Cantarell Bold" if bold else "Cantarell")
+    font.set_absolute_size(size*Pango.SCALE)
+    p.set_font_description(font)
+    ink(cr,color)
+    cr.move_to(x,y)
+    PangoCairo.show_layout(cr,p)
+
+
+class TreeCanvas(Gtk.DrawingArea):
+    def __init__(self,win):
+        super().__init__(hexpand=True,vexpand=True,focusable=True)
+        self.win = win
+        self.graph = {}
+        self.zoom = 1.0
+        self.pan = (0,0)
+        self.cards = {}
+        self.scene = None
+        self.viewport = None
+        self.set_draw_func(self.draw)
+        self.click = Gtk.GestureClick(button=0)
+        self.click.connect("released",self.hit)
+        self.add_controller(self.click)
+        self.drag = Gtk.GestureDrag(button=1)
+        self.drag.connect("drag-begin",self.drag_begin)
+        self.drag.connect("drag-update",self.drag_move)
+        self.add_controller(self.drag)
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel.connect("scroll",self.scroll)
+        self.add_controller(wheel)
+        self.set_has_tooltip(True)
+        self.connect("query-tooltip",self.tooltip)
+        Adw.StyleManager.get_default().connect("notify::dark",lambda *_:self.queue_draw())
+        self.pop = None
+
+    def reload(self):
+        self.graph = self.win.store.graph()
+        self.cards.clear()
+        self.viewport = None
+        self.queue_draw()
+
+    def fit(self):
+        self.zoom = 1
+        self.pan = (0,0)
+        self.viewport = None
+        self.queue_draw()
+
+    def scale_by(self,step):
+        self.zoom = max(.35,min(3,self.zoom*step))
+        self.queue_draw()
+
+    def scroll(self,_c,_dx,dy):
+        self.scale_by(1.13 if dy<0 else 1/1.13)
+        return True
+
+    def drag_begin(self,*args):
+        self.origin = self.pan
+        self.moved = False
+
+    def drag_move(self,_g,dx,dy):
+        if abs(dx)+abs(dy)>4:
+            self.moved = True
+            self.pan = (self.origin[0]+dx,self.origin[1]+dy)
+            self.queue_draw()
+
+    def card(self,pid):
+        if pid not in self.cards:
+            s = self.win.store
+            p = s.person(pid)
+            lines = []
+            for key,sign in (("birth","ur."),("death","zm.")):
+                v = s.vital(pid,key)
+                if v and v["year"]:
+                    lines.append(sign+" "+str(GeneDate.from_row(v)))
+            avatar = None
+            if p["portrait"]:
+                try:
+                    avatar = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(self.win.lib.path(p["portrait"])),42,42,True)
+                except GLib.Error:
+                    pass
+            self.cards[pid] = name(p),lines,avatar
+        return self.cards[pid]
+
+    def draw(self,_area,cr,w,h):
+        dark = Adw.StyleManager.get_default().get_dark()
+        bg,card,line,fg,sub,accent,avatarbg = (
+            ("202622","2e3831","607367","f0f5ef","b4c6b8","8bd7aa","40584a") if dark else
+            ("f3f6f1","ffffff","a3b6a8","203d2c","54695c","297551","e0ede2"))
+        ink(cr,bg)
+        cr.paint()
+        ink(cr,"354039" if dark else "d6e0d6")
+        for x in range(10,w,22):
+            for y in range(10,h,22):
+                cr.rectangle(x,y,1.3,1.3)
+        cr.fill()
+        nav = self.win.nav
+        key = (w,h,nav.center,nav.page)
+        if key!=self.viewport:
+            self.scene = layout(self.graph,nav.center,w,h,nav.page)
+            self.viewport = key
+        scene = self.scene
+        if not scene.nodes:
+            return
+        xs,ys = zip(*scene.nodes.values())
+        fit = min(1,(w-32)/max(1,max(xs)-min(xs)+186),(h-38)/max(1,max(ys)-min(ys)+108))
+        self.scale = max(.1,fit)*self.zoom
+        self.ox = w/2+self.pan[0]-(min(xs)+max(xs))/2*self.scale
+        self.oy = h/2+self.pan[1]-(min(ys)+max(ys))/2*self.scale
+        cr.translate(self.ox,self.oy)
+        cr.scale(self.scale,self.scale)
+        for a,b,delta in scene.edges:
+            x,y = scene.nodes[a]
+            xx,yy = scene.nodes[b]
+            ink(cr,line)
+            cr.set_line_width(1.8)
+            cr.set_dash([] if delta else [5,4])
+            if y!=yy:
+                mid = (y+yy)/2
+                cr.move_to(x,y)
+                cr.curve_to(x,mid,xx,mid,xx,yy)
+            else:
+                # Arc above the generation so links also reach nonadjacent relatives.
+                cr.move_to(x,y-38)
+                cr.curve_to(x,y-66,xx,yy-66,xx,yy-38)
+            cr.stroke()
+        cr.set_dash([])
+        for pid,(x,y) in scene.nodes.items():
+            text,dates,pic = self.card(pid)
+            if pid in scene.hidden:
+                ink(cr,accent)
+                cr.move_to(x,y+36)
+                cr.line_to(x,y+51)
+                cr.stroke()
+                rounded(cr,x-3,y+50,6,6,1.6)
+                cr.fill()
+            rounded(cr,x-90,y-38,180,76,11)
+            ink(cr,card)
+            cr.fill_preserve()
+            ink(cr,accent if pid==nav.center or pid==nav.detail else line)
+            cr.set_line_width(2.4 if pid==nav.center else 1)
+            cr.stroke()
+            cr.save()
+            cr.arc(x-64,y,18,0,2*math.pi)
+            ink(cr,avatarbg)
+            cr.fill_preserve()
+            cr.clip()
+            if pic:
+                scale = max(36/pic.get_width(),36/pic.get_height())
+                cr.translate(x-64-pic.get_width()*scale/2,y-pic.get_height()*scale/2)
+                cr.scale(scale,scale)
+                Gdk.cairo_set_source_pixbuf(cr,pic,0,0)
+                cr.paint()
+            else:
+                initials = "".join(word[0].upper() for word in text.split()[:2])
+                lettering(cr,initials,x-77,y-10,32,14,accent,True)
+            cr.restore()
+            top = y-(10 if not dates else 20 if len(dates)==1 else 28)
+            lettering(cr,text,x-38,top,122,14,fg,True)
+            for i,dt in enumerate(dates):
+                lettering(cr,dt,x-38,top+22+15*i,122,11,sub)
+
+    def target(self,sx,sy):
+        if not self.scene or not self.scene.nodes:
+            return None,None
+        xx,yy = (sx-self.ox)/self.scale,(sy-self.oy)/self.scale
+        for pid,(x,y) in self.scene.nodes.items():
+            if pid in self.scene.hidden and abs(xx-x)<15 and abs(yy-y-53)<13:
+                return pid,"more"
+            if abs(xx-x)<=90 and abs(yy-y)<=38:
+                return pid,"card"
+        return None,None
+
+    def tooltip(self,_w,x,y,_keyboard,t):
+        pid,kind = self.target(x,y)
+        if pid:
+            title,dates,_pic = self.card(pid)
+            t.set_text("Pokaż dalsze powiązania" if kind=="more" else "\n".join([title,*dates,"Prawy przycisk myszy · relacje rodzinne"]))
+        return bool(pid)
+
+    def hit(self,g,_n,x,y):
+        if getattr(self,"moved",False) and g.get_current_button()==1:
+            return
+        pid,kind = self.target(x,y)
+        if not pid:
+            return
+        if kind=="more":
+            self.win.focus_person(pid,True)
+        elif g.get_current_button()==3:
+            if self.pop:
+                self.pop.unparent()
+            self.pop = Gtk.Popover()
+            self.pop.set_parent(self)
+            rect = Gdk.Rectangle()
+            rect.x, rect.y, rect.width, rect.height = int(x),int(y),1,1
+            self.pop.set_pointing_to(rect)
+            menu = box(spacing=0,margin=3)
+            def act(action):
+                self.pop.popdown()
+                self.win.person_form(relation=(pid,action))
+            for key,title in ACTIONS.items():
+                menu.append(button(title,lambda k=key:act(k),"flat"))
+            self.pop.set_child(menu)
+            self.pop.popup()
+        else:
+            self.win.inspect(pid)
+

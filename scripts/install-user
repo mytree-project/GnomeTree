@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+prefix=${XDG_DATA_HOME:-"$HOME/.local/share"}
+dest="$prefix/gnometree-app"
+mkdir -p "$dest" "$HOME/.local/bin" "$prefix/applications" "$prefix/icons/hicolor/scalable/apps"
+cp -R gnometree "$dest/"
+cat > "$HOME/.local/bin/gnometree" <<'LAUNCH'
+#!/bin/sh
+cd "${XDG_DATA_HOME:-"$HOME/.local/share"}/gnometree-app"
+exec /usr/bin/python3 -m gnometree "$@"
+LAUNCH
+chmod +x "$HOME/.local/bin/gnometree"
+# Desktop launchers may inherit a PATH without ~/.local/bin.
+desktop="$prefix/applications/io.github.saulgajda.GnomeTree.desktop"
+while IFS= read -r line; do
+    case "$line" in
+        Exec=*) printf 'Exec="%s/.local/bin/gnometree"\n' "$HOME" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < data/io.github.saulgajda.GnomeTree.desktop > "$desktop"
+cp data/*.svg "$prefix/icons/hicolor/scalable/apps/"
+echo "Zainstalowano GnomeTree w menu aplikacji."
