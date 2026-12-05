@@ -161,15 +161,19 @@ class Family(Database):
                 a, b = (other, pid) if group == "Rodzice" else (pid, other)
                 self.db.execute("DELETE FROM relationship WHERE kind='parent' AND a=? AND b=?", (a, b))
 
-    def graph(self):
+    def spouse_pairs(self):
+        return set(map(tuple, self.rows("SELECT DISTINCT a,b FROM spouses WHERE a<b")))
+
+    def graph(self, spouses=None):
         graph = defaultdict(set)
         for r in self.rows("SELECT * FROM relationship"):
             a, b = r["a"], r["b"]
             step = 1 if r["kind"] == "parent" else 0
             graph[a].add((b, step))
             graph[b].add((a, -step))
-        for a, b in self.rows("SELECT a,b FROM spouses"):
+        for a, b in self.spouse_pairs() if spouses is None else spouses:
             graph[a].add((b, 0))
+            graph[b].add((a, 0))
         # Siblings with known parents can be reached through their parent.
         # Avoid materializing all pairs of children of a prolific parent.
         return graph

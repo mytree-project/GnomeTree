@@ -63,7 +63,8 @@ class TreeCanvas(Gtk.DrawingArea):
         self.pop = None
 
     def reload(self):
-        self.graph = self.win.store.graph()
+        self.spouses = self.win.store.spouse_pairs()
+        self.graph = self.win.store.graph(self.spouses)
         self.home = self.win.store.home
         self.cards.clear()
         self.viewport = None
@@ -130,7 +131,7 @@ class TreeCanvas(Gtk.DrawingArea):
         nav = self.win.nav
         key = (w, h, nav.center, nav.page)
         if key != self.viewport:
-            self.scene = layout(self.graph, nav.center, w, h - 48, nav.page, nav.earlier)
+            self.scene = layout(self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses)
             self.viewport = key
         scene = self.scene
         if not scene.nodes:
@@ -144,20 +145,14 @@ class TreeCanvas(Gtk.DrawingArea):
         self.oy = (h - 42) / 2 + self.pan[1] - (min(ys) + max(ys)) / 2 * self.scale
         cr.translate(self.ox, self.oy)
         cr.scale(self.scale, self.scale)
-        for a, b, delta in scene.edges:
-            x, y = scene.nodes[a]
-            xx, yy = scene.nodes[b]
-            ink(cr, line)
-            cr.set_line_width(1.8)
-            cr.set_dash([] if delta else [5, 4])
-            if y != yy:
-                mid = (y + yy) / 2
-                cr.move_to(x, y)
-                cr.curve_to(x, mid, xx, mid, xx, yy)
-            else:
-                # Arc above the generation so links also reach nonadjacent relatives.
-                cr.move_to(x, y - 38)
-                cr.curve_to(x, y - 66, xx, yy - 66, xx, yy - 38)
+        ink(cr, line)
+        cr.set_line_width(1.8)
+        for paths, dash in ((scene.solid, []), (scene.siblings, [5, 4])):
+            cr.set_dash(dash)
+            for start, *rest in paths:
+                cr.move_to(*start)
+                for point in rest:
+                    cr.line_to(*point)
             cr.stroke()
         cr.set_dash([])
         for pid, (x, y) in scene.nodes.items():

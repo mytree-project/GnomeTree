@@ -41,7 +41,7 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 
 ### Czytanie drzewa
 
-Przodkowie są wyżej, a potomkowie niżej. Linie przerywane łączą osoby w tym samym pokoleniu. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
+Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące karty małżonków. Od jej środka odchodzi wspólna linia do ich dzieci, z osobnym odgałęzieniem do każdego dziecka. Linia przerywana oznacza jawnie zapisane rodzeństwo. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
 
 **Centrum** jest pokazane w nagłówku. Drzewo dobiera liczbę pokoleń i kart do rozmiaru okna. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
 
