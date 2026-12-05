@@ -111,7 +111,7 @@ class EventDetails(Dialog):
     def __init__(self,win,eid):
         s = win.store
         e = s.event(eid)
-        super().__init__(win,e["title"] or TYPES[e["type"]],490,540)
+        super().__init__(win,e["title"] or TYPES[e["type"]],490,540,"Zamknij")
         self.body.append(label(str(GeneDate.from_row(e)) or "Data nieznana","title-3",True))
         if e["place"]:
             self.body.append(label(e["place"],wrap=True))

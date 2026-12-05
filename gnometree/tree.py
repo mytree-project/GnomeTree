@@ -8,13 +8,15 @@ class Navigation:
     center: int | None
     detail: int | None = None
     page: int = 0
+    earlier: frozenset = frozenset()
 
     def inspect(self, pid):
         self.detail = pid
 
-    def focus(self, pid, more=False):
+    def focus(self, pid, more=False, visible=()):
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
+        self.earlier = frozenset(visible) if more else frozenset()
 
 
 @dataclass
@@ -24,7 +26,7 @@ class Layout:
     hidden: set = field(default_factory=set)
 
 
-def layout(graph, center, width, height, page=0):
+def layout(graph, center, width, height, page=0, earlier=frozenset()):
     out = Layout()
     if center is None:
         return out
@@ -41,6 +43,8 @@ def layout(graph, center, width, height, page=0):
             if pid == center and options:
                 offset = page * max(1,columns - 1) % len(options)
                 options = options[offset:] + options[:offset]
+                # A new center can share children with the old one. Reveal its hidden neighbors first.
+                options.sort(key=earlier.__contains__)
             level = generation[pid] + delta
             if abs(level) > depth:
                 continue

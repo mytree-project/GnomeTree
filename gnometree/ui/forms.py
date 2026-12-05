@@ -1,6 +1,6 @@
 from ..dates import GeneDate
-from ..family import ACTIONS, TYPES, name
-from .widgets import (DateInput, Dialog, Gtk, box, button, choose, choose_file, choose_person,
+from ..family import ACTIONS, RELATIVE_SEX, SEX, TYPES, name
+from .widgets import (DateInput, Dialog, box, button, choose, choose_file, choose_person,
                       clear, combo, contents, entry, label, multiline, section)
 
 
@@ -14,6 +14,10 @@ class PersonForm(Dialog):
             self.body.append(button("Wybierz istniejącą osobę", self.existing))
         self.given = entry(self.body,"Imię lub imiona",p["given"] if pid else "")
         self.surname = entry(self.body,"Nazwisko",p["surname"] if pid else "")
+        default_sex = RELATIVE_SEX.get(relation[1],"unknown") if relation else "unknown"
+        self.body.append(label("Płeć","caption-heading"))
+        self.sex = combo(SEX.values(),list(SEX).index(p["sex"] if pid else default_sex))
+        self.body.append(self.sex)
         self.dates, self.places = {}, {}
         for kind, title in (("birth","Narodziny"),("death","Śmierć")):
             section(self.body,title)
@@ -23,7 +27,7 @@ class PersonForm(Dialog):
         self.notes = multiline(self.body,"Notatki",p["notes"] if pid else "")
         section(self.body,"Zdjęcie profilowe")
         self.portrait = p["portrait"] if pid else None
-        self.portrait_label = label("")
+        self.portrait_label = label("", wrap=True)
         self.body.append(self.portrait_label)
         controls = box(False)
         controls.append(button("Z biblioteki",self.pick_image))
@@ -92,7 +96,7 @@ class PersonForm(Dialog):
     def submit(self):
         dates = {kind:w.value() for kind,w in self.dates.items()}
         with self.s.atomic():
-            pid = self.s.save_person(self.given.get_text(),self.surname.get_text(),contents(self.notes),self.pid)
+            pid = self.s.save_person(self.given.get_text(),self.surname.get_text(),contents(self.notes),self.pid,list(SEX)[self.sex.get_selected()])
             for kind, date in dates.items():
                 self.s.set_vital(pid,kind,date,self.places[kind].get_text())
             if self.relation:

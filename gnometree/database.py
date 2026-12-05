@@ -9,6 +9,18 @@ def data_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
 
 
+MIGRATIONS = ("schema.sql", "002-person-sex.sql")
+
+
+def migrate(connection, target=len(MIGRATIONS)):
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if not 0 <= version <= target <= len(MIGRATIONS):
+        raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
+    for number, name in enumerate(MIGRATIONS[version:target], version+1):
+        script = Path(__file__).with_name(name).read_text()
+        connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
+
+
 class Database:
     """One writer process per archive. Nested actions share a single transaction."""
 
@@ -21,7 +33,7 @@ class Database:
         except BlockingIOError:
             self.lock.close()
             raise ValueError("To archiwum jest otwarte w innej instancji aplikacji.") from None
-        self.depth = 0
+        self.rollback_actions = []
         self.previous = self.root.with_name(self.root.name + ".restore-old")
         if self.previous.exists() and not self.root.exists():
             self.previous.rename(self.root)
@@ -38,12 +50,7 @@ class Database:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA trusted_schema=OFF")
-        version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        migrations = [Path(__file__).with_name("schema.sql")]
-        if version > len(migrations):
-            raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
-        for number, script in enumerate(migrations[version:], version + 1):
-            self.db.executescript(f"BEGIN IMMEDIATE;\n{script.read_text()}\nPRAGMA user_version={number}; COMMIT;")
+        migrate(self.db)
 
     def close(self):
         if hasattr(self, "db"):
@@ -52,17 +59,29 @@ class Database:
 
     @contextmanager
     def atomic(self):
-        savepoint = f"op{self.depth}"
+        savepoint = f"op{len(self.rollback_actions)}"
         self.db.execute(f"SAVEPOINT {savepoint}")
-        self.depth += 1
+        actions = []
+        self.rollback_actions.append(actions)
         try:
             yield
-        except BaseException:
-            self.db.execute(f"ROLLBACK TO {savepoint}")
-            raise
-        finally:
             self.db.execute(f"RELEASE {savepoint}")
-            self.depth -= 1
+        except BaseException:
+            if self.db.in_transaction:
+                self.db.execute(f"ROLLBACK TO {savepoint}")
+                self.db.execute(f"RELEASE {savepoint}")
+            for undo in reversed(actions):
+                undo()
+            raise
+        else:
+            if len(self.rollback_actions)>1:
+                self.rollback_actions[-2].extend(actions)
+        finally:
+            self.rollback_actions.pop()
+
+    def on_rollback(self, fn):
+        """Undo an accompanying filesystem change if the encompassing edit fails."""
+        self.rollback_actions[-1].append(fn)
 
     def rows(self, sql, args=()):
         return list(self.db.execute(sql, args))

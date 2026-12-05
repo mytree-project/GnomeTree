@@ -1,6 +1,8 @@
 import math
 
-import cairo
+import gi
+
+gi.require_version("PangoCairo","1.0")
 from gi.repository import PangoCairo
 
 from ..dates import GeneDate
@@ -61,6 +63,7 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def reload(self):
         self.graph = self.win.store.graph()
+        self.home = self.win.store.home
         self.cards.clear()
         self.viewport = None
         self.queue_draw()
@@ -122,16 +125,16 @@ class TreeCanvas(Gtk.DrawingArea):
         nav = self.win.nav
         key = (w,h,nav.center,nav.page)
         if key!=self.viewport:
-            self.scene = layout(self.graph,nav.center,w,h,nav.page)
+            self.scene = layout(self.graph,nav.center,w,h-48,nav.page,nav.earlier)
             self.viewport = key
         scene = self.scene
         if not scene.nodes:
             return
         xs,ys = zip(*scene.nodes.values())
-        fit = min(1,(w-32)/max(1,max(xs)-min(xs)+186),(h-38)/max(1,max(ys)-min(ys)+108))
+        fit = min(1,(w-32)/max(1,max(xs)-min(xs)+186),(h-80)/max(1,max(ys)-min(ys)+116))
         self.scale = max(.1,fit)*self.zoom
         self.ox = w/2+self.pan[0]-(min(xs)+max(xs))/2*self.scale
-        self.oy = h/2+self.pan[1]-(min(ys)+max(ys))/2*self.scale
+        self.oy = (h-42)/2+self.pan[1]-(min(ys)+max(ys))/2*self.scale
         cr.translate(self.ox,self.oy)
         cr.scale(self.scale,self.scale)
         for a,b,delta in scene.edges:
@@ -180,10 +183,22 @@ class TreeCanvas(Gtk.DrawingArea):
                 initials = "".join(word[0].upper() for word in text.split()[:2])
                 lettering(cr,initials,x-77,y-10,32,14,accent,True)
             cr.restore()
-            top = y-(10 if not dates else 20 if len(dates)==1 else 28)
-            lettering(cr,text,x-38,top,122,14,fg,True)
+            title_top = y-30 if dates else y-9
+            lettering(cr,text,x-39,title_top,125,13,fg,True)
             for i,dt in enumerate(dates):
-                lettering(cr,dt,x-38,top+22+15*i,122,11,sub)
+                lettering(cr,dt,x-39,title_top+21+15*i,125,11,sub)
+            if pid==self.home:
+                # A small house under the portrait identifies the persistent starting person.
+                ink(cr,accent)
+                cr.move_to(x-70,y+24)
+                cr.line_to(x-64,y+19)
+                cr.line_to(x-58,y+24)
+                cr.line_to(x-60,y+24)
+                cr.line_to(x-60,y+30)
+                cr.line_to(x-68,y+30)
+                cr.line_to(x-68,y+24)
+                cr.close_path()
+                cr.fill()
 
     def target(self,sx,sy):
         if not self.scene or not self.scene.nodes:

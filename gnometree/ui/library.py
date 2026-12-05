@@ -52,7 +52,7 @@ class MediaPage(Gtk.Box):
             if item["type"]=="image":
                 try:
                     pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(self.win.lib.path(mid)),150,92,True)
-                    image = Gtk.Picture.new_for_pixbuf(pix)
+                    image = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pix))
                 except GLib.Error:
                     pass
             if image is None:
@@ -117,8 +117,8 @@ class Preview(Gtk.DrawingArea):
             cr.paint()
         cr.restore()
         for rect in [tuple(a[k] for k in ("x","y","w","h")) for a in self.d.annotations] + ([self.draft] if self.draft else []):
-            l,t,rw,rh = rect
-            cr.rectangle(x+l*ww,y+t*hh,rw*ww,rh*hh)
+            left,t,rw,rh = rect
+            cr.rectangle(x+left*ww,y+t*hh,rw*ww,rh*hh)
             cr.set_source_rgba(.15,.80,.52,.16)
             cr.fill_preserve()
             cr.set_source_rgb(.42,1,.65)
@@ -173,7 +173,7 @@ class MediaDialog(Dialog):
     def __init__(self,win,mid):
         self.mid = mid
         self.item = win.lib.item(mid)
-        super().__init__(win,self.item["name"],650,700)
+        super().__init__(win,self.item["name"],650,700,"Zamknij")
         self.s = win.store
         self.annotations = []
         self.preview = Preview(self,self.item,win.lib.path(mid))

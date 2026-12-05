@@ -7,6 +7,8 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from .database import MIGRATIONS, migrate
+from .dates import GeneDate
 from .media import managed_path
 
 
@@ -48,14 +50,24 @@ def restore(store, source):
             check = sqlite3.connect(stage / "archive.sqlite")
             try:
                 check.execute("PRAGMA trusted_schema=OFF")
-                if check.execute("PRAGMA user_version").fetchone()[0] != store.one("PRAGMA user_version")[0]:
+                version = check.execute("PRAGMA user_version").fetchone()[0]
+                if not 1 <= version <= len(MIGRATIONS):
                     raise ValueError("Nieobsługiwana wersja kopii zapasowej.")
                 def schema(conn):
                     return {tuple(r) for r in conn.execute("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")}
-                if schema(check) != schema(store.db):
-                    raise ValueError("Schemat kopii nie odpowiada archiwum GnomeTree.")
+                expected = sqlite3.connect(":memory:")
+                try:
+                    migrate(expected,version)
+                    if schema(check) != schema(expected):
+                        raise ValueError("Schemat kopii nie odpowiada archiwum GnomeTree.")
+                finally:
+                    expected.close()
                 if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or check.execute("PRAGMA foreign_key_check").fetchone():
                     raise ValueError("Kopia zawiera niespójne dane.")
+                check.row_factory = sqlite3.Row
+                for row in check.execute("SELECT * FROM genealogical_date"):
+                    GeneDate.from_row(row)
+                migrate(check)
                 for digest, in check.execute("SELECT digest FROM media"):
                     path = managed_path(stage,digest)
                     unpack("media/" + digest,path)

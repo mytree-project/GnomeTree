@@ -9,7 +9,7 @@ from .canvas import TreeCanvas, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
 from .library import MediaDialog, MediaPage, Poppler
-from .widgets import (Adw, ERRORS, Gdk, GdkPixbuf, Gio, Gtk, Pango, box, button, choose_file,
+from .widgets import (Adw, ERRORS, GdkPixbuf, Gio, Gtk, Pango, box, button, choose_file,
                       clear, confirm, label, scroll)
 
 
@@ -142,6 +142,8 @@ class Window(Adw.ApplicationWindow):
         self.people_list.connect("row-activated",lambda _w,row:self.inspect(row.person_id))
         container = box(margin=16)
         container.append(self.people_list)
+        self.more_people = button("Pokaż więcej osób",lambda:self.people_refresh(self.people_limit+100))
+        container.append(self.more_people)
         page.append(scroll(container))
         return page
 
@@ -153,9 +155,12 @@ class Window(Adw.ApplicationWindow):
                 dates.append(prefix+" "+str(GeneDate.from_row(row)))
         return " · ".join([name(p),*dates])
 
-    def people_refresh(self):
+    def people_refresh(self,limit=100):
         clear(self.people_list)
-        for p in self.store.people(self.query.get_text()):
+        self.people_limit = limit
+        matches = self.store.people(self.query.get_text())
+        self.more_people.set_visible(len(matches)>limit)
+        for p in matches[:limit]:
             row = Adw.ActionRow(title=name(p),activatable=True)
             row.set_use_markup(False)
             caption = self.person_caption(p).partition(" · ")[2]
@@ -216,7 +221,7 @@ class Window(Adw.ApplicationWindow):
         self.inspect(pid)
 
     def focus_person(self,pid,more=False):
-        self.nav.focus(pid,more)
+        self.nav.focus(pid,more,self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
         self.canvas.fit()
         self.tree_heading()

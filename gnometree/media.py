@@ -42,6 +42,7 @@ class Library:
                 with self.s.atomic():
                     if not path.exists():
                         stage.replace(path)
+                        self.s.on_rollback(lambda: path.unlink(missing_ok=True))
                     self.s.db.execute("INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
                                       (source.name,digest,kind))
                     return self.s.one("SELECT id FROM media WHERE digest=?", (digest,))[0]

@@ -16,7 +16,7 @@ def main():
     gettext.textdomain("gnometree")
     os.umask(0o077)
     try:
-        from .ui.widgets import Adw, Gdk, Gio, Gtk
+        from .ui.widgets import Adw, Gdk, Gtk
         from .ui.window import Window
     except (ImportError,ValueError) as exc:
         parser.exit(1,f"Zainstaluj zależności GTK według README.md. {exc}\n")
@@ -25,8 +25,9 @@ def main():
     tmp = tempfile.TemporaryDirectory(prefix="gnometree-demo-") if args.demo else None
     store = None
     app = Adw.Application(application_id="io.github.saulgajda.GnomeTree" + (".Demo" if args.demo else ""))
+    failed = False
     def activate(application):
-        nonlocal store
+        nonlocal store, failed
         if application.get_active_window():
             application.get_active_window().present()
             return
@@ -41,11 +42,12 @@ def main():
             window.present()
         except Exception as exc:
             print(f"Nie można otworzyć archiwum GnomeTree: {exc}",file=sys.stderr)
+            failed = True
             application.quit()
-            raise
     app.connect("activate",activate)
     try:
-        return app.run([sys.argv[0]])
+        result = app.run([sys.argv[0]])
+        return 1 if failed else result
     finally:
         if store:
             store.close()

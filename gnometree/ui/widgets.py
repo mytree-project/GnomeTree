@@ -8,10 +8,10 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_foreign("cairo")
-from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Gdk as Gdk, GdkPixbuf as GdkPixbuf, Gio as Gio
 
 from ..dates import GeneDate, KINDS, Point
-from ..family import name
 
 _ = gettext.gettext
 ERRORS = (ValueError, OSError, sqlite3.Error, BadZipFile, KeyError, GLib.Error, RuntimeError, EOFError)
@@ -85,13 +85,13 @@ def section(parent,title):
 
 
 class Dialog:
-    def __init__(self, win, title, width=500, height=610):
+    def __init__(self, win, title, width=500, height=610, dismiss="Anuluj"):
         self.win = win
         self.dialog = Adw.Dialog(title=_(title),content_width=width,content_height=height)
         frame = Adw.ToolbarView()
         self.dialog.set_child(frame)
         self.header = Adw.HeaderBar(show_end_title_buttons=False,show_start_title_buttons=False)
-        self.header.pack_start(button("Anuluj", self.close,"flat"))
+        self.header.pack_start(button(dismiss, self.close,"flat"))
         frame.add_top_bar(self.header)
         self.body = box(margin=18,spacing=8)
         frame.set_content(scroll(self.body))
@@ -129,18 +129,18 @@ def choose(win, title, lookup, picked):
         d.close()
         picked(key)
 
-    def refresh(*_args):
+    def refresh(*_args, limit=80):
         clear(results)
         items = lookup(search.get_text())
-        for key, desc in items[:80]:
+        for key, desc in items[:limit]:
             w = button(desc,lambda k=key:select(k),"flat")
             w.get_child().set_xalign(0)
             w.get_child().set_ellipsize(Pango.EllipsizeMode.END)
             results.append(w)
         if not items:
             results.append(label("Brak wyników","dim-label"))
-        elif len(items)>80:
-            results.append(label("Wpisz więcej znaków, aby zawęzić wyniki.","dim-label",True))
+        elif len(items)>limit:
+            results.append(button("Pokaż więcej",lambda:refresh(limit=limit+80)))
     search.connect("search-changed",refresh)
     refresh()
     d.open()

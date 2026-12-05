@@ -10,6 +10,10 @@ ACTIONS = {"father": "Dodaj ojca", "mother": "Dodaj matkę", "brother": "Dodaj b
            "spouse": "Dodaj małżonka"}
 
 
+SEX = {"unknown": "Nieokreślona", "female": "Kobieta", "male": "Mężczyzna"}
+RELATIVE_SEX = {"father":"male","mother":"female","brother":"male","sister":"female","son":"male","daughter":"female"}
+
+
 def name(person):
     return " ".join(filter(None, (person["given"], person["surname"]))) or f"Osoba {person['id']}"
 
@@ -28,7 +32,17 @@ class Family(Database):
     def people(self, query=""):
         dates = defaultdict(list)
         for row in self.rows("SELECT * FROM vitals"):
-            dates[row["person_id"]].append(str(GeneDate.from_row(row)))
+            dt = GeneDate.from_row(row)
+            values = dates[row["person_id"]]
+            values.append(str(dt))
+            for point in (dt.start, dt.end):
+                if point:
+                    parts = [str(point.year)]
+                    if point.month:
+                        parts.append(f"{point.month:02}")
+                    if point.day:
+                        parts.append(f"{point.day:02}")
+                    values.extend(("-".join(parts), ".".join(reversed(parts))))
         words = query.casefold().split()
         result = []
         for p in self.rows("SELECT * FROM person ORDER BY surname,given,id"):
@@ -37,13 +51,15 @@ class Family(Database):
                 result.append(p)
         return result
 
-    def save_person(self, given="", surname="", notes="", pid=None):
+    def save_person(self, given="", surname="", notes="", pid=None, sex=None):
         with self.atomic():
             if pid is None:
                 pid = self.db.execute("INSERT INTO person DEFAULT VALUES").lastrowid
                 self.save_event("birth", {pid: "subject"})
             self.db.execute("UPDATE person SET given=?,surname=?,notes=? WHERE id=?",
                             (given.strip(), surname.strip(), notes, pid))
+            if sex is not None:
+                self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex,pid))
             if self.home is None:
                 self.set_home(pid)
         return pid
@@ -60,6 +76,14 @@ class Family(Database):
         if anchor == other or action not in ACTIONS:
             raise ValueError("Wybierz dwie różne osoby i prawidłowy rodzaj relacji.")
         with self.atomic():
+            sex = RELATIVE_SEX.get(action)
+            if sex:
+                current = self.person(other)
+                if current is None:
+                    raise ValueError("Wybrana osoba nie istnieje.")
+                if current["sex"] not in (sex,"unknown"):
+                    raise ValueError("Wybrana relacja nie zgadza się z płcią zapisaną w profilu.")
+                self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex,other))
             if action == "spouse":
                 if not self.one("SELECT 1 FROM spouses WHERE a=? AND b=?", (anchor, other)):
                     self.save_event("marriage", {anchor: "spouse", other: "spouse"})
@@ -115,9 +139,14 @@ class Family(Database):
             raise ValueError("Wskaż jedną osobę, której dotyczy wydarzenie.")
         if "spouse" in roles and (kind != "marriage" or roles.count("spouse") > 2):
             raise ValueError("W małżeństwie można wskazać najwyżej dwoje małżonków.")
-        if kind == "custom" and not (title.strip() or description.strip()):
-            raise ValueError("Wpisz nazwę lub opis wydarzenia.")
+        if kind == "custom" and not description.strip():
+            raise ValueError("Wpisz opis wydarzenia własnego.")
         with self.atomic():
+            if eid is None and kind == "marriage" and roles.count("spouse") == 2:
+                pair = [p for p, role in people.items() if role == "spouse"]
+                previous = self.one("SELECT event_id FROM spouses WHERE a=? AND b=?", pair)
+                if previous:
+                    raise ValueError("To małżeństwo jest już na linii życia. Otwórz je i wybierz „Edytuj wydarzenie”.")
             if kind in ("birth","death"):
                 for pid, role in people.items():
                     if role == "subject" and self.one("SELECT 1 FROM vitals WHERE person_id=? AND type=? AND id<>?",
