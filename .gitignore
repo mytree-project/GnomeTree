@@ -26,3 +26,10 @@ secrets*
 *.webp
 *.tif*
 *.gif
+.ruff_cache/
+*.bak
+*.ged
+*.gedcom
+*.backup
+*.p12
+.netrc

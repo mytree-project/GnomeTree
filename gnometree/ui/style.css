@@ -8,4 +8,3 @@
 .details { background-color: @window_bg_color; }
 .person-link { color: @accent_color; }
 textview { border-radius: 8px; }
-

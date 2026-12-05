@@ -1,0 +1,101 @@
+# GnomeTree
+
+GnomeTree jest lokalnym archiwum genealogicznym dla Linuksa. Interaktywne drzewo, kartoteka osób i biblioteka zdjęć oraz dokumentów korzystają z jednej bazy SQLite. Aplikacja używa polskiego interfejsu GTK 4 i libadwaita oraz ustawionego w GNOME jasnego lub ciemnego motywu. Do prowadzenia archiwum wystarcza konto użytkownika na komputerze.
+
+## Uruchomienie
+
+Potrzebne są Python 3.11 lub nowszy, PyGObject, GTK 4, libadwaita **1.5 lub nowsza**, Pycairo z integracją GI oraz Poppler GLib. Odpowiednie wersje tych bibliotek są dostępne m.in. w Ubuntu 24.04 i Debianie 13. Użyj systemowego interpretera Python, który widzi pakiety GI dystrybucji.
+
+Wykonaj poniższe polecenia w katalogu źródeł.
+
+```sh
+./scripts/install-deps
+/usr/bin/python3 -m gnometree
+```
+
+Skrypt instaluje zależności pakietami systemowymi przez APT lub DNF i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Samo GnomeTree pracuje offline. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
+
+Instalacja wpisu menu GNOME dla bieżącego użytkownika jest opcjonalna.
+
+```sh
+./scripts/install-user
+```
+
+Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje ikonę, wpis menu i polecenie `~/.local/bin/gnometree`. Domyślna wartość `XDG_DATA_HOME` to `~/.local/share`. Ponowne wykonanie skryptu aktualizuje kod aplikacji. Zmienna instalatora `BINDIR` pozwala wybrać katalog polecenia.
+
+### Obejrzenie fikcyjnej rodziny
+
+```sh
+/usr/bin/python3 -m gnometree --demo
+```
+
+Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Zmiany w demonstracji wygasają po zamknięciu aplikacji. Polecenie **Utwórz kopię zapasową** pozwala je zachować.
+
+## Pierwsze wpisy
+
+1. W widoku **Drzewo** wybierz **Dodaj pierwszą osobę**. Możesz zacząć od samego nazwiska. Pola są opcjonalne. Profil bez danych osobowych jest identyfikowany numerem.
+2. Kliknij kartę prawym przyciskiem myszy i wybierz np. **Dodaj matkę**. Wpisz dane lub użyj **Wybierz istniejącą osobę**. Zapis osoby i relacji odbywa się w jednej transakcji. Przycisk **Dodaj osobę** w nagłówku tworzy także osoby niepowiązane.
+3. Kliknij kartę lewym przyciskiem, aby otworzyć profil po prawej. Przycisk **Edytuj** otwiera formularz w obrębie głównego okna. Można w nim również zmienić zdjęcie i powiązania rodzinne. **Anuluj** odrzuca zmiany formularza.
+4. W zakładce **Osoby** szukaj po imieniu, nazwisku, dacie lub roku urodzenia i śmierci. Wyszukiwarka przyjmuje m.in. `maj 1850`, `1850-05` i `12.05.1850`. Te same kryteria działają w selektorach osób.
+5. W profilu wybierz **Dodaj wydarzenie**. Przy wspólnym wydarzeniu dodaj pozostałe osoby w sekcji **Uczestnicy**. Kliknij wpis na linii życia, aby zobaczyć uczestników i dokumenty lub zmienić jego dane.
+
+### Czytanie drzewa
+
+Przodkowie są wyżej, a potomkowie niżej. Linie przerywane łączą osoby w tym samym pokoleniu. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
+
+**Centrum** jest pokazane w nagłówku. Drzewo dobiera liczbę pokoleń i kart do rozmiaru okna. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
+
+Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. Na dolnym pasku są także przyciski dopasowania i powrotu do osoby wyróżnionej. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
+
+Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. W sekcji relacji profilu występują rodzice, małżonkowie i dzieci. Rodzeństwo można dodać także przy nieznanych rodzicach.
+
+### Wydarzenia i daty
+
+Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Wspólne małżeństwo można uzupełnić, otwierając wpis z linii życia dowolnego małżonka. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
+
+Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około** lub **Między**. W znanej dacie wymagany jest tylko rok. Przy przedziale każda granica ma własną precyzję. Na przykład „między majem 1850 a 1860” zachowuje miesiąc na pierwszej granicy i sam rok na drugiej. Reguły sortowania opisuje [dokumentacja techniczna](docs/architektura.md).
+
+### Fotografie i dokumenty
+
+- W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.
+- Otwórz miniaturę, aby powiązać materiał z osobami lub wydarzeniami. PDF można przeglądać strona po stronie. Z filtra **Nieprzypisane** można przypisać lub usunąć materiał.
+- W podglądzie zdjęcia wybierz **Zaznacz osobę na zdjęciu**, przeciągnij prostokąt i wybierz osobę. Kliknięcie wewnątrz oznaczenia otwiera jej profil. Ikona ołówka pozwala narysować prostokąt ponownie i wybrać osobę. Kosz przy oznaczeniu usuwa zaznaczenie.
+- **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
+
+## Przechowywanie i przenoszenie danych
+
+Właściwe archiwum znajduje się w `$XDG_DATA_HOME/gnometree/`. Zawiera `archive.sqlite` i katalog `media/`. Identyczne bajtowo pliki mają jedną kopię, nawet po wielokrotnym zaimportowaniu. Importowany oryginał pozostaje własnością użytkownika. Jednocześnie archiwum otwiera jeden proces.
+
+W menu głównego okna wybierz **Utwórz kopię zapasową**. Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Zawiera również oznaczenia, uczestników, zdjęcia profilowe i wybór osoby wyróżnionej. Kopię przechowuj jak prywatne dokumenty rodzinne.
+
+Na drugim komputerze zainstaluj GnomeTree, wybierz **Przywróć kopię zapasową** i wskaż plik. Przywracanie zastępuje całe bieżące archiwum po potwierdzeniu. Jeżeli chcesz je zachować, najpierw wykonaj jego kopię. Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przed podmianą katalogu.
+
+## Testy
+
+Testy logiki i zapisu danych uruchamia moduł `unittest`.
+
+```sh
+/usr/bin/python3 -m unittest -v tests.test_archive
+```
+
+W sesji graficznej można sprawdzić również natywne okna i formularze.
+
+```sh
+/usr/bin/python3 -m unittest discover -v
+```
+
+Na maszynie bez monitora można użyć `xvfb`, `xauth` i `dbus-run-session`.
+
+```sh
+GTK_A11Y=none GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- /usr/bin/python3 -m unittest discover -v
+```
+
+Testy korzystają z katalogów tymczasowych. Bez wymaganych bibliotek graficznych lub wyświetlacza moduł testów GTK zgłasza pominięcie.
+
+## Zakres MVP
+
+Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import, przywracanie i generowanie miniaturek działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
+
+Do ręcznego sprawdzenia na komputerze docelowym pozostają integracja z menu i selektorem plików GNOME, działanie pod Waylandem przy skalowaniu ułamkowym oraz wydajność na własnej kolekcji skanów. Kierunki dalszego rozwoju obejmują wymianę GEDCOM, źródła i cytowania, eksport drzewa oraz usprawnianie układu rozbudowanych rodzin.
+
+[Architektura i model danych](docs/architektura.md) · [Licencja MIT](LICENSE)

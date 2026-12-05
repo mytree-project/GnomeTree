@@ -18,7 +18,7 @@ def main():
     gettext.textdomain("gnometree")
     os.umask(0o077)
     try:
-        from .ui.gtk import Adw, Gdk, Gtk
+        from .ui.gtk import Adw, Gdk, Gio, Gtk
         from .ui.window import Window
     except (ImportError, ValueError) as exc:
         parser.exit(1, f"Zainstaluj zależności GTK według README.md. {exc}\n")
@@ -29,6 +29,10 @@ def main():
     app = Adw.Application(
         application_id="io.github.saulgajda.GnomeTree" + (".Demo" if args.demo else "")
     )
+    quit_action = Gio.SimpleAction.new("quit", None)
+    quit_action.connect("activate", lambda *_: app.quit())
+    app.add_action(quit_action)
+    app.set_accels_for_action("app.quit", ["<Primary>q"])
     failed = False
 
     def activate(application):
