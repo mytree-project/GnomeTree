@@ -215,9 +215,12 @@ class Family(Database):
         if kind == "custom" and not description.strip():
             raise ValueError("Wpisz opis wydarzenia własnego.")
         with self.atomic():
-            if eid is None and kind == "marriage" and roles.count("spouse") == 2:
+            if kind == "marriage" and roles.count("spouse") == 2:
                 pair = [p for p, role in people.items() if role == "spouse"]
-                previous = self.one("SELECT event_id FROM spouses WHERE a=? AND b=?", pair)
+                previous = self.one(
+                    "SELECT event_id FROM spouses WHERE a=? AND b=? AND event_id IS NOT ?",
+                    (*pair, eid),
+                )
                 if previous:
                     raise ValueError(
                         "To małżeństwo jest już na linii życia. Otwórz je i wybierz „Edytuj wydarzenie”."

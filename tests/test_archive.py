@@ -325,6 +325,18 @@ class Archive(unittest.TestCase):
             self.s.save_event("marriage", {a: "spouse", b: "spouse"}, place="Poznań")
         self.assertEqual(len(self.s.rows("SELECT id FROM event WHERE type='marriage'")), 1)
 
+    def test_edit_marriage_rejects_an_existing_pair_without_changing_either_event(self):
+        a, b, c = self.person(), self.person(), self.person()
+        ab = {a: "spouse", b: "spouse"}
+        ac = {a: "spouse", c: "spouse"}
+        first = self.s.save_event("marriage", ab)
+        second = self.s.save_event("marriage", ac)
+        self.s.save_event("marriage", ab, place="Poznań", eid=first)
+        with self.assertRaises(ValueError):
+            self.s.save_event("marriage", {b: "spouse", a: "spouse"}, eid=second)
+        self.assertEqual(self.s.participants(first), ab)
+        self.assertEqual(self.s.participants(second), ac)
+
     def test_demo_requires_empty_data(self):
         self.person()
         with self.assertRaises(ValueError):
