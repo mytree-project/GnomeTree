@@ -1,0 +1,64 @@
+# Architektura GnomeTree
+
+Punktem wejścia jest `python3 -m gnometree`. Proces aplikacji otwiera jedno lokalne archiwum. Komponenty domenowe korzystają wyłącznie z biblioteki standardowej Pythona. Zależności GTK, Cairo i Poppler skupia warstwa prezentacji.
+
+| Moduł | Odpowiedzialność |
+| --- | --- |
+| `database.py`, pliki SQL | Lokalizacja XDG, blokada procesu, połączenie SQLite, transakcje, migracje |
+| `family.py` | Profile, walidacja relacji, współdzielone wydarzenia, wyszukiwanie i budowa linii życia |
+| `dates.py` | Typy wartości `Point` i `GeneDate`, precyzja, odmiana nazw miesięcy i sortowanie |
+| `tree.py` | Stan centrum i panelu, ograniczenie liczby węzłów, współrzędne kart i zbiór znaczników |
+| `media.py`, `backup.py` | Kopiowanie i identyfikacja plików, powiązania, prostokąty oraz przenoszenie archiwum |
+| `ui/` | Okno libadwaita, formularze modalne, rysowanie GTK/Cairo i obsługa myszy, widoki biblioteki oraz profili |
+| `demo.py` | Generator fikcyjnego drzewa używany przez tryb demonstracyjny i testy |
+
+## Model relacyjny
+
+Schemat początkowy zawiera [schema.sql](../gnometree/schema.sql). Druga migracja dodaje opcjonalną informację o płci, wykorzystywaną m.in. w operacjach dodawania matki, ojca i rodzeństwa. [Migracja 2](../gnometree/002-person-sex.sql)
+
+| Tabela lub widok | Zawartość |
+| --- | --- |
+| `person` | Imiona i nazwisko, notatki, opcjonalne zdjęcie profilowe, płeć |
+| `settings` | Jeden rekord z kluczem obcym do osoby wyróżnionej |
+| `relationship` | Skierowana relacja rodzica z dzieckiem lub uporządkowana para jawnie podanego rodzeństwa |
+| `event` | Typ, opcjonalna nazwa, miejsce i opis wydarzenia |
+| `event_participant` | Para wydarzenie–osoba z rolą osoby głównej, małżonka lub uczestnika |
+| `genealogical_date` | Jeden wiersz na wydarzenie, rodzaj daty i wartości obu granic |
+| `spouses`, `vitals` | Widoki małżonków oraz narodzin i śmierci danej osoby |
+| `media` | Nazwa z importu, rodzaj pliku i unikalny skrót SHA-256 będący nazwą zarządzanej kopii |
+| `person_media`, `event_media` | Powiązania wiele do wielu |
+| `annotation` | Prostokąt o współrzędnych względnych oraz klucz do przypisania medium–osoba |
+
+Dodanie małżonka tworzy wspólny wpis małżeństwa. Obie osoby w tym wpisie mają rolę małżonka. Pozostałe osoby mogą być zwykłymi uczestnikami. Zmiana wspólnego wpisu jest widoczna u wszystkich uczestników. Ponowny wybór już połączonego małżonka jest idempotentny. MVP modeluje jedno małżeństwo dla danej pary, z możliwością posiadania innych małżonków. Usunięcie osoby usuwa jej uczestnictwa, a wpis pozostaje u pozostałych uczestników. Wydarzenia osierocone po usunięciu osoby są usuwane w tej samej transakcji.
+
+Narodziny dziecka na osi rodzica pochodzą z zapytania łączącego rodzicielstwo z wpisem narodzin dziecka. Każda nowa osoba otrzymuje wpis narodzin o nieznanej dacie. Wpis śmierci pojawia się po wprowadzeniu danych lub zarejestrowaniu wydarzenia. Role pozwalają przypisać do cudzego wydarzenia narodzin także dodatkowego uczestnika.
+
+Rodzeństwo o znanym wspólnym rodzicu można odnaleźć przez tego rodzica. Użytkownik może również zapisać samo stwierdzenie pokrewieństwa rodzeństwa. Aplikacja nie zakłada wtedy, których rodziców osoby mają wspólnych. Klucze złożone chronią przed duplikatami. Wyzwalacz SQLite korzysta z rekurencyjnego zapytania sprawdzającego, czy nowy rodzic jest już potomkiem dziecka.
+
+## Daty i porządek na osi czasu
+
+Wartości nieznane są zapisane jako SQL `NULL`. Daty znane składają się z roku, opcjonalnego miesiąca i opcjonalnego dnia. Python sprawdza kalendarz gregoriański wraz z latami przestępnymi. Przedział jest błędny, gdy najpóźniejszy możliwy dzień drugiej granicy poprzedza najwcześniejszy możliwy dzień pierwszej. Zapis nie rozstrzyga nakładających się zakresów częściowych.
+
+Sortowanie jest porządkiem prezentacji. Datą odniesienia jest pierwsza granica. Do porównania brakujący miesiąc lub dzień przyjmuje najwcześniejszą możliwą wartość. Przy tej samej wartości kolejność to **przed**, **około**, **dokładna lub częściowa**, **między**, **po**. Ostateczne remisy rozstrzyga identyfikator wpisu. Daty nieznane trafiają na koniec. Przybliżonej dacie aplikacja nie przypisuje arbitralnego marginesu lat. Wyświetlanie zawsze korzysta z pierwotnej precyzji.
+
+## Renderowanie i nawigacja
+
+Baza przechowuje trwały wybór osoby wyróżnionej. Stan `Navigation` przechowuje osobno tymczasowe centrum i otwarty profil. Odczyt profilu lub kliknięcie osoby w panelu nie zmienia centrum. Otwarcie lub zamknięcie panelu wpływa na przestrzeń dostępną dla drzewa.
+
+Funkcja `layout` przyjmuje graf sąsiedztwa, centrum i rozmiar obszaru. Przechodzi wszerz, odkładając rodziców powyżej, a dzieci poniżej osoby. Dopuszcza od 2 do 7 kart na poziom oraz od 1 do 4 pokoleń w każdą stronę, zależnie od okna. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa.
+
+Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Zwraca jeden identyfikator znacznika na właściciela z ukrytymi powiązaniami. Warstwa Cairo rysuje mały kwadrat i linię, a obsługa myszy obejmuje większy obszar. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
+
+## Trwałość zapisu
+
+Wersję schematu wskazuje `PRAGMA user_version`. Przy uruchomieniu wykonywane są kolejne skrypty migracji, każdy w transakcji z aktualizacją numeru wersji. Nowszy, nierozpoznawany format wymaga aktualizacji aplikacji. Kolejną migrację dopisuje się do listy `MIGRATIONS`. Włączone klucze obce odpowiadają m.in. za odpięcie oznaczeń i zdjęcia profilowego podczas usuwania przypisań.
+
+Zagnieżdżone operacje używają punktów zapisu SQLite. Błąd przy tworzeniu osoby wraz z relacją wycofuje cały formularz. Import kopiuje plik do tymczasowej lokalizacji w katalogu mediów, liczy SHA-256 i przenosi gotową kopię pod jej docelową nazwę. Wycofanie importu usuwa nowo utworzony plik. Usunięcie fizycznej kopii medium jest odkładane do zatwierdzenia transakcji.
+
+Kopia korzysta z SQLite Backup API. Archiwum zawiera zarejestrowane pliki wskazane w migawce. Blokada procesu obejmuje zapis, kopię i przywracanie. Przywracanie wypakowuje tylko bazę i oczekiwane pliki o poprawnych nazwach w osobnym katalogu. Sprawdza schemat dla wersji kopii, `integrity_check`, klucze obce, daty i skróty plików, po czym stosuje migracje. Podmiana katalogów następuje po sprawdzeniu. Poprzedni katalog pozwala odzyskać dane, jeżeli proces zakończy się między przemianowaniem starego katalogu i ustawieniem nowego.
+
+W razie nagłego zatrzymania procesu podczas importu lub usuwania na dysku może pozostać niepowiązany plik roboczy. Spójna kopia zapasowa obejmuje pliki zarejestrowane w bazie. Archiwa i kopie są lokalnymi plikami bez szyfrowania aplikacyjnego.
+
+## Dalszy rozwój
+
+Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i walidacji dat. Osobne encje źródeł i cytowań mogą wskazywać współdzielone wydarzenia i media. Zmiany układu, eksport drzewa oraz przyszłe testy przycinania można oprzeć na wyniku `layout` bez zależności od okna GTK.

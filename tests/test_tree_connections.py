@@ -1,0 +1,74 @@
+import unittest
+from collections import defaultdict
+
+from gnometree.tree import layout
+
+
+class Connections(unittest.TestCase):
+    def test_shared_bus_only_for_children_of_both_spouses(self):
+        graph = defaultdict(set)
+        for parent, child in ((1, 3), (2, 3), (1, 4), (2, 4), (1, 5)):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        graph[1].add((2, 0))
+        graph[2].add((1, 0))
+        scene = layout(graph, 1, 1200, 600, spouses={(1, 2)})
+        left, right = sorted((scene.nodes[1][0], scene.nodes[2][0]))
+        self.assertIn([(left + 90, 0), (right - 90, 0)], scene.solid)
+        mid = (left + right) / 2
+        bus = next(end[1] for start, end in scene.solid if start == (mid, 0))
+        for child in (3, 4):
+            x, y = scene.nodes[child]
+            self.assertIn([(x, bus), (x, y - 38)], scene.solid)
+        x, _ = scene.nodes[5]
+        self.assertFalse(any(
+            start[1] == end[1] == bus and min(start[0], end[0]) <= min(x, mid)
+            and max(start[0], end[0]) >= max(x, mid)
+            for start, end in scene.solid
+        ))
+        self.assertFalse(scene.siblings)
+
+    def test_central_couple_orders_both_families_through_grandparents(self):
+        graph = defaultdict(set)
+        spouses = {(2, 20), (3, 19), (4, 18), (5, 17), (6, 16), (7, 15)}
+        for wife, husband in spouses:
+            graph[wife].add((husband, 0))
+            graph[husband].add((wife, 0))
+        for child, parents in {
+            20: (18, 4), 2: (19, 3), 18: (16, 6), 4: (17, 5),
+            19: (15, 7), 11: (18, 4), 10: (19, 3),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+        sexes = {p: sex for wife, husband in spouses for p, sex in ((wife, "female"), (husband, "male"))}
+
+        for center in (2, 20):
+            with self.subTest(center=center):
+                scene = layout(graph, center, 1400, 900, spouses=spouses, sexes=sexes)
+                for row in ((11, 20, 2, 10), (18, 4, 19, 3), (16, 6, 17, 5, 15, 7)):
+                    xs = [scene.nodes[p][0] for p in row]
+                    self.assertEqual(xs, sorted(xs))
+                self.assertEqual(scene.nodes[2][0], -scene.nodes[20][0])
+                self.assertLess(scene.nodes[5][0], 0)
+                self.assertGreater(scene.nodes[15][0], 0)
+
+    def test_narrow_view_shows_both_families_and_can_reveal_siblings(self):
+        graph = {
+            1: {(2, 0), (3, 0), (4, -1), (5, -1)},
+            2: {(1, 0), (6, -1), (7, -1)},
+            3: {(1, 0)},
+            4: {(1, 1)}, 5: {(1, 1)}, 6: {(2, 1)}, 7: {(2, 1)},
+        }
+        spouse = {(1, 2)}
+        scene = layout(graph, 1, 400, 600, spouses=spouse)
+        self.assertEqual(set(scene.nodes), {1, 2, 4, 6})
+        self.assertIn(1, scene.hidden)
+        revealed = layout(graph, 1, 400, 600, page=1, earlier=scene.nodes, spouses=spouse)
+        self.assertIn(3, revealed.nodes)
+
+    def test_siblings_keep_distinct_style(self):
+        graph = {1: {(2, 0)}, 2: {(1, 0)}}
+        scene = layout(graph, 1, 800, 600)
+        self.assertFalse(scene.solid)
+        self.assertEqual(len(scene.siblings), 1)
