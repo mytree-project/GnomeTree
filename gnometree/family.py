@@ -120,18 +120,35 @@ class Family(Database):
                 )
 
     def relatives(self, pid):
+        parents = self.rows(
+            "SELECT p.id FROM relationship r JOIN person p ON p.id=r.a "
+            "WHERE r.kind='parent' AND r.b=? "
+            "ORDER BY CASE "
+            "WHEN r.role='father' THEN 0 WHEN r.role='mother' THEN 1 "
+            "WHEN p.sex='male' THEN 0 WHEN p.sex='female' THEN 1 ELSE 2 END, p.id",
+            (pid,),
+        )
+        spouses = self.rows(
+            "SELECT s.b AS person_id, d.* FROM spouses s "
+            "LEFT JOIN genealogical_date d ON d.event_id=s.event_id WHERE s.a=?",
+            (pid,),
+        )
+        children = self.rows(
+            "SELECT r.b AS person_id, v.kind, v.year, v.month, v.day, "
+            "v.end_year, v.end_month, v.end_day FROM relationship r "
+            "LEFT JOIN vitals v ON v.person_id=r.b AND v.type='birth' "
+            "WHERE r.kind='parent' AND r.a=?",
+            (pid,),
+        )
+
+        def date_key(row):
+            when = GeneDate.from_row(row) if row["kind"] is not None else GeneDate()
+            return when.sort_key(), row["person_id"]
+
         return {
-            "Rodzice": [
-                r[0]
-                for r in self.rows("SELECT a FROM relationship WHERE kind='parent' AND b=?", (pid,))
-            ],
-            "Małżonkowie": [
-                r[0] for r in self.rows("SELECT DISTINCT b FROM spouses WHERE a=?", (pid,))
-            ],
-            "Dzieci": [
-                r[0]
-                for r in self.rows("SELECT b FROM relationship WHERE kind='parent' AND a=?", (pid,))
-            ],
+            "Rodzice": [row["id"] for row in parents],
+            "Małżonkowie": list(dict.fromkeys(row["person_id"] for row in sorted(spouses, key=date_key))),
+            "Dzieci": [row["person_id"] for row in sorted(children, key=date_key)],
         }
 
     def editable_relations(self, pid):

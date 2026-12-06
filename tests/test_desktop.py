@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
+from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family
 
@@ -167,6 +168,43 @@ class Desktop(unittest.TestCase):
         click(details.dialog, "Anna")
         self.assertEqual(self.w.nav.detail, b)
         self.assertEqual(self.w.nav.center, a)
+
+    def test_profile_orders_relatives_by_role_and_date(self):
+        pid = self.s.save_person("Osoba")
+        mother = self.s.save_person("Matka")
+        father = self.s.save_person("Ojciec", sex="male")
+        self.s.relate(pid, "mother", mother)
+        self.s.relate(father, "son", pid)
+
+        for given, when in (
+            ("Bez daty ślubu", GeneDate()),
+            ("Późniejsze małżeństwo", GeneDate("exact", Point(1952))),
+            ("Wcześniejsze małżeństwo", GeneDate("about", Point(1950))),
+        ):
+            spouse = self.s.save_person(given)
+            self.s.save_event("marriage", {pid: "spouse", spouse: "spouse"}, when)
+
+        for given, when in (
+            ("Bez daty narodzin", GeneDate()),
+            ("Młodsze dziecko", GeneDate("exact", Point(1955, 6))),
+            ("Starsze dziecko", GeneDate("exact", Point(1955, 2))),
+        ):
+            child = self.s.save_person(given)
+            self.s.relate(pid, "daughter", child)
+            self.s.set_vital(child, "birth", when, "")
+
+        self.w.changed(pid)
+        self.w.inspect(pid)
+        profile = self.w.details.scroller.get_child().get_child()
+        links = [
+            w.get_child().get_label() for w in descendants(profile)
+            if w.get_parent() == profile and w.has_css_class("person-link")
+        ]
+        self.assertEqual(links, [
+            "Ojciec", "Matka",
+            "Wcześniejsze małżeństwo", "Późniejsze małżeństwo", "Bez daty ślubu",
+            "Starsze dziecko", "Młodsze dziecko", "Bez daty narodzin",
+        ])
 
     def test_select_profile_photo_from_file(self):
         pid = self.s.save_person("Teresa")
