@@ -2,7 +2,7 @@
 
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from itertools import combinations
+from itertools import combinations, zip_longest
 
 COLUMN_SPACING = 218
 
@@ -31,60 +31,140 @@ class Layout:
     hidden: set = field(default_factory=set)
 
 
-def layout(graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset()):
+def layout(
+    graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
+    sexes=None, names=None,
+):
     out = Layout()
     if center is None:
         return out
+    sexes = sexes or {}
+    names = names or {}
     columns = max(2, min(7, int(width // 193)))
     depth = max(1, min(4, int(height // 215)))
-    levels = defaultdict(list)
-    levels[0].append(center)
-    generation = {center: 0}
-    queue = deque([center])
+
+    def person_key(pid):
+        return names.get(pid, ("", "")), pid
+
+    def sex_key(pid):
+        return {"male": 0, "female": 2}.get(sexes.get(pid), 1)
+
+    def neighbors(pid, delta):
+        options = sorted((p for p, step in graph.get(pid, ()) if step == delta), key=person_key)
+        if pid == center and options:
+            stride = 1 if delta == 0 else columns - 1
+            offset = page * stride % len(options)
+            options = options[offset:] + options[:offset]
+            # A new center can share children with the old one. Reveal its hidden neighbors first.
+            options.sort(key=earlier.__contains__)
+        return options
+
+    peers = neighbors(center, 0)
+    # While paging a two-card row, a sibling must be able to take the partner's slot.
+    if columns == 2 and (page or earlier):
+        peers = peers[:1]
+    partner = next((p for p in peers if tuple(sorted((center, p))) in spouses), None)
+    central = [center]
+    if partner is not None:
+        central.append(partner)
+        central.sort(key=lambda pid: (sex_key(pid), person_key(pid)))
+
+    levels = defaultdict(list, {0: central.copy()})
+    generation = dict.fromkeys(central, 0)
+    discovered_by = {}
+    branch = {pid: i for i, pid in enumerate(central)}
+    queue = deque([center] if partner is None else [center, partner])
+
+    def discover(other, pid, level):
+        generation[other] = level
+        levels[level].append(other)
+        discovered_by[other] = pid
+        branch[other] = branch[pid]
+        queue.append(other)
+
+    if partner is not None:
+        # Give both sides space for their parents when the row can only fit a few cards.
+        for parents in zip_longest(*(neighbors(pid, -1) for pid in central)):
+            for parent, child in zip(parents, central):
+                if parent is not None and parent not in generation and len(levels[-1]) < columns:
+                    discover(parent, child, -1)
+
     while queue:
         pid = queue.popleft()
         for delta in (-1, 1, 0):
-            options = sorted(p for p, step in graph.get(pid, ()) if step == delta)
-            if pid == center and options:
-                offset = page * max(1, columns - 1) % len(options)
-                options = options[offset:] + options[:offset]
-                # A new center can share children with the old one. Reveal its hidden neighbors first.
-                options.sort(key=earlier.__contains__)
             level = generation[pid] + delta
             if abs(level) > depth:
                 continue
-            for other in options:
+            for other in neighbors(pid, delta):
                 if len(levels[level]) >= columns:
                     break
                 if other not in generation:
-                    generation[other] = level
-                    levels[level].append(other)
-                    queue.append(other)
-    for level, ids in sorted(levels.items()):
-        for i, pid in enumerate(order_row(ids, spouses)):
-            out.nodes[pid] = ((i - (len(ids) - 1) / 2) * COLUMN_SPACING, level * 156)
+                    discover(other, pid, level)
+
+    def spouse_blocks(ids):
+        blocks = []
+        for pid in sorted(ids, key=person_key):
+            joined = [
+                block for block in blocks if any(tuple(sorted((pid, p))) in spouses for p in block)
+            ]
+            for block in joined:
+                blocks.remove(block)
+            members = [pid, *(p for block in joined for p in block)]
+            blocks.append(sorted(members, key=lambda p: (sex_key(p), person_key(p))))
+        return blocks
+
+    # Keep the selected pair centered even when the visible branches differ in size.
+    sides = [[], []]
+    for block in spouse_blocks(set(levels[0]) - set(central)):
+        side = branch[block[0]]
+        for i, pid in enumerate(central):
+            if any(tuple(sorted((pid, p))) in spouses for p in block):
+                side = 1 - i if len(central) == 2 else int(sex_key(pid) != 2)
+                break
+        sides[side].extend(block)
+    row = sides[0] + central + sides[1]
+    origin = len(sides[0]) + (len(central) - 1) / 2
+    for i, pid in enumerate(row):
+        out.nodes[pid] = ((i - origin) * COLUMN_SPACING, 0)
+
+    for direction in (-1, 1):
+        for distance in range(1, depth + 1):
+            level = distance * direction
+
+            def block_key(block):
+                # Follow connections toward the center. A spouse or sibling with no direct
+                # connection to that row can use the relative through whom it was reached.
+                anchors = {
+                    p for pid in block for p, _ in graph.get(pid, ())
+                    if generation.get(p) == level - direction
+                }
+                if not anchors:
+                    for pid in block:
+                        while generation[pid] == level and pid in discovered_by:
+                            pid = discovered_by[pid]
+                        if generation[pid] == level - direction:
+                            anchors.add(pid)
+                x = (
+                    sum(out.nodes[p][0] for p in anchors) / len(anchors)
+                    if anchors else sum(out.nodes[central[branch[p]]][0] for p in block) / len(block)
+                )
+                return x, sex_key(block[0]) if direction == -1 else 0, person_key(block[0])
+
+            blocks = [(block_key(block), block) for block in spouse_blocks(levels.get(level, ()))]
+            blocks.sort()
+            row = [pid for _, block in blocks for pid in block]
+            origin = (len(row) - 1) / 2
+            if direction == -1:
+                # Reserve the space on either side of the central axis for the corresponding
+                # family, including rows where only one side has recorded ancestors.
+                left = sum(len(block) for (x, _, _), block in blocks if x < 0)
+                shared = sum(len(block) for (x, _, _), block in blocks if x == 0)
+                origin = left + (shared - 1) / 2
+            for i, pid in enumerate(row):
+                out.nodes[pid] = ((i - origin) * COLUMN_SPACING, level * 156)
+
     route_connections(out, graph, spouses)
     return out
-
-
-def order_row(ids, spouses):
-    """Keep partners together, including a person with a partner on either side."""
-    blocks = [[p] for p in ids]
-    for i, a in enumerate(ids):
-        for b in ids[i + 1 :]:
-            if tuple(sorted((a, b))) not in spouses:
-                continue
-            left = next((v for v in blocks if a in (v[0], v[-1])), None)
-            right = next((v for v in blocks if b in (v[0], v[-1])), None)
-            if left is None or right is None or left is right:
-                continue
-            if left[0] == a:
-                left.reverse()
-            if right[-1] == b:
-                right.reverse()
-            left.extend(right)
-            blocks.remove(right)
-    return [p for block in blocks for p in block]
 
 
 def route_connections(scene, graph, spouses):

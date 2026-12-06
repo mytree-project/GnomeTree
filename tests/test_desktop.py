@@ -168,6 +168,40 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.nav.detail, b)
         self.assertEqual(self.w.nav.center, a)
 
+    def test_select_profile_photo_from_file(self):
+        pid = self.s.save_person("Teresa")
+        self.w.changed(pid)
+        form = self.w.person_form(pid)
+        path = Path(self.temp.name) / "portret.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 32, 32) as surface:
+            surface.write_to_png(str(path))
+
+        def open_chooser():
+            click(form.dialog, "Z pliku")
+            chooser = next(
+                w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.FileChooserDialog)
+            )
+            self.assertTrue(chooser.get_mapped())
+            return chooser
+
+        open_chooser().close()
+        pump()
+        self.assertIsNone(form.portrait)
+        chooser = open_chooser()
+        selected = Gio.File.new_for_path(str(path))
+        chooser.set_file(selected)
+        for _ in range(20):
+            pump()
+            file = chooser.get_file()
+            if file and file.equal(selected):
+                break
+        chooser.emit("response", Gtk.ResponseType.ACCEPT)
+        pump()
+        self.assertEqual(form.portrait, str(path))
+        click(form.dialog, "Zapisz")
+        mid = self.s.person(pid)["portrait"]
+        self.assertEqual(self.w.lib.item(mid)["name"], path.name)
+
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
         self.w.changed()

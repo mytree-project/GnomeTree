@@ -3,7 +3,7 @@ import sqlite3
 from zipfile import BadZipFile
 
 from ..dates import KINDS, GeneDate, Point
-from .gtk import Adw, GLib, Gtk, Pango
+from .gtk import Adw, Gio, GLib, Gtk, Pango
 
 _ = gettext.gettext
 ERRORS = (ValueError, OSError, sqlite3.Error, BadZipFile, KeyError, GLib.Error, RuntimeError, EOFError)
@@ -170,28 +170,39 @@ def confirm(win, title, message, action, fn):
 
 
 def choose_file(win, title, fn, save=False, patterns=()):
-    mode = Gtk.FileChooserAction.SAVE if save else Gtk.FileChooserAction.OPEN
-    dialog = Gtk.FileChooserNative.new(
-        _(title), win, mode, _("Zapisz") if save else _("Otwórz"), _("Anuluj")
-    )
-    if save:
-        dialog.set_current_name("GnomeTree.gtree")
+    dialog = Gtk.FileDialog(title=_(title), modal=True)
     if patterns:
-        f = Gtk.FileFilter()
-        f.set_name(_(title))
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name(_(title))
         for pattern in patterns:
-            f.add_pattern(pattern)
-        dialog.add_filter(f)
+            file_filter.add_pattern(pattern)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(file_filter)
+        dialog.set_filters(filters)
 
-    def respond(d, response):
-        if response == Gtk.ResponseType.ACCEPT:
-            path = d.get_file().get_path()
+    if save:
+        dialog.set_initial_name("GnomeTree.gtree")
+        start, finish = dialog.save, dialog.save_finish
+    else:
+        start, finish = dialog.open, dialog.open_finish
+
+    def respond(_dialog, result):
+        def selected():
+            try:
+                file = finish(result)
+            except GLib.Error as error:
+                if any(error.matches(Gtk.dialog_error_quark(), code) for code in (
+                    Gtk.DialogError.DISMISSED, Gtk.DialogError.CANCELLED,
+                )):
+                    return
+                raise
+            path = file.get_path()
             if path:
-                win.guarded(lambda: fn(path))
-        d.destroy()
+                fn(path)
 
-    dialog.connect("response", respond)
-    dialog.show()
+        win.guarded(selected)
+
+    start(win, None, respond)
 
 
 class DateInput:

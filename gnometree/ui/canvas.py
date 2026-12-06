@@ -65,6 +65,9 @@ class TreeCanvas(Gtk.DrawingArea):
     def reload(self):
         self.spouses = self.win.store.spouse_pairs()
         self.graph = self.win.store.graph(self.spouses)
+        people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
+        self.sexes = {p["id"]: p["sex"] for p in people}
+        self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
         self.home = self.win.store.home
         self.cards.clear()
         self.viewport = None
@@ -131,17 +134,20 @@ class TreeCanvas(Gtk.DrawingArea):
         nav = self.win.nav
         key = (w, h, nav.center, nav.page)
         if key != self.viewport:
-            self.scene = layout(self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses)
+            self.scene = layout(
+                self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
+                sexes=self.sexes, names=self.names,
+            )
             self.viewport = key
         scene = self.scene
         if not scene.nodes:
             return
         xs, ys = zip(*scene.nodes.values())
         fit = min(
-            1, (w - 32) / max(1, max(xs) - min(xs) + 186), (h - 80) / max(1, max(ys) - min(ys) + 116)
+            1, (w - 32) / max(1, 2 * max(map(abs, xs)) + 186), (h - 80) / max(1, max(ys) - min(ys) + 116)
         )
         self.scale = max(0.1, fit) * self.zoom
-        self.ox = w / 2 + self.pan[0] - (min(xs) + max(xs)) / 2 * self.scale
+        self.ox = w / 2 + self.pan[0]
         self.oy = (h - 42) / 2 + self.pan[1] - (min(ys) + max(ys)) / 2 * self.scale
         cr.translate(self.ox, self.oy)
         cr.scale(self.scale, self.scale)
