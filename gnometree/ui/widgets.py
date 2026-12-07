@@ -150,10 +150,13 @@ def choose(win, title, lookup, picked):
     search.grab_focus()
 
 
-def choose_person(win, picked, exclude=()):
+def choose_person(win, picked, exclude=(), *, sex=None):
     def lookup(query):
         rows = win.store.people(query)
-        return [(p["id"], win.person_caption(p)) for p in rows if p["id"] not in exclude]
+        return [
+            (p["id"], win.person_caption(p)) for p in rows
+            if p["id"] not in exclude and (sex is None or p["sex"] in (sex, "unknown"))
+        ]
 
     choose(win, "Wybierz osobę", lookup, picked)
 

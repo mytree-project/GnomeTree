@@ -94,11 +94,26 @@ class Family(Database):
             if self.home is None:
                 self.set_home(self.one("SELECT min(id) FROM person")[0])
 
-    def relate(self, anchor, action, other):
+    def relative_sex(self, anchor, action):
+        if action == "spouse":
+            return {"male": "female", "female": "male"}.get(self.person(anchor)["sex"])
+        return RELATIVE_SEX.get(action)
+
+    def parent_roles(self, pid):
+        by_sex = {"male": "father", "female": "mother"}
+        return {
+            row["role"] if row["role"] in ("father", "mother") else by_sex.get(row["sex"])
+            for row in self.rows(
+                "SELECT r.role, p.sex FROM relationship r JOIN person p ON p.id=r.a "
+                "WHERE r.kind='parent' AND r.b=?", (pid,),
+            )
+        }
+
+    def relate(self, anchor, action, other, *, spouse_sex=None):
         if anchor == other or action not in ACTIONS:
             raise ValueError("Wybierz dwie różne osoby i prawidłowy rodzaj relacji.")
         with self.atomic():
-            sex = RELATIVE_SEX.get(action)
+            sex = spouse_sex if action == "spouse" else RELATIVE_SEX.get(action)
             if sex:
                 current = self.person(other)
                 if current is None:

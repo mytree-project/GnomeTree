@@ -1,5 +1,5 @@
 from ..dates import GeneDate
-from ..family import ACTIONS, RELATIVE_SEX, SEX, TYPES, name
+from ..family import ACTIONS, SEX, TYPES, name
 from .widgets import (
     DateInput,
     Dialog,
@@ -30,9 +30,11 @@ class PersonForm(Dialog):
             self.body.append(button("Wybierz istniejącą osobę", self.existing))
         self.given = entry(self.body, "Imię lub imiona", p["given"] if pid else "")
         self.surname = entry(self.body, "Nazwisko", p["surname"] if pid else "")
-        default_sex = RELATIVE_SEX.get(relation[1], "unknown") if relation else "unknown"
+        self.relative_sex = self.s.relative_sex(*relation) if relation else None
+        default_sex = self.relative_sex or "unknown"
         self.body.append(label("Płeć", "caption-heading"))
         self.sex = combo(SEX.values(), list(SEX).index(p["sex"] if pid else default_sex))
+        self.sex.set_sensitive(self.relative_sex is None)
         self.body.append(self.sex)
         self.dates, self.places = {}, {}
         for kind, title in (("birth", "Narodziny"), ("death", "Śmierć")):
@@ -86,11 +88,14 @@ class PersonForm(Dialog):
         anchor, action = self.relation
 
         def select(pid):
-            self.s.relate(anchor, action, pid)
+            self.s.relate(anchor, action, pid, spouse_sex=self.relative_sex)
             self.close()
             self.win.changed(pid)
 
-        choose_person(self.win, lambda pid: self.win.guarded(lambda: select(pid)), [anchor])
+        choose_person(
+            self.win, lambda pid: self.win.guarded(lambda: select(pid)), [anchor],
+            sex=self.relative_sex,
+        )
 
     def add_relative(self):
         action = list(ACTIONS)[self.action.get_selected()]
@@ -131,13 +136,13 @@ class PersonForm(Dialog):
                 self.surname.get_text(),
                 contents(self.notes),
                 self.pid,
-                list(SEX)[self.sex.get_selected()],
+                self.relative_sex or list(SEX)[self.sex.get_selected()],
             )
             for kind, date in dates.items():
                 self.s.set_vital(pid, kind, date, self.places[kind].get_text())
             if self.relation:
                 anchor, action = self.relation
-                self.s.relate(anchor, action, pid)
+                self.s.relate(anchor, action, pid, spouse_sex=self.relative_sex)
             for group, other, _new in self.removed:
                 self.s.unlink(pid, group, other)
             for action, other, new in self.relations:

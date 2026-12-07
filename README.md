@@ -34,7 +34,7 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 ## Pierwsze wpisy
 
 1. W widoku **Drzewo** wybierz **Dodaj pierwszą osobę**. Możesz zacząć od samego nazwiska. Pola są opcjonalne. Profil bez danych osobowych jest identyfikowany numerem.
-2. Kliknij kartę prawym przyciskiem myszy i wybierz np. **Dodaj matkę**. Wpisz dane lub użyj **Wybierz istniejącą osobę**. Zapis osoby i relacji odbywa się w jednej transakcji. Przycisk **Dodaj osobę** w nagłówku tworzy także osoby niepowiązane.
+2. Kliknij **+** pod kartą osoby i wybierz ikonę relacji, np. **Dodaj matkę**. Brak ikony ojca lub matki oznacza, że dany rodzic jest już przypisany. Wpisz dane lub użyj **Wybierz istniejącą osobę**. Zapis osoby i relacji odbywa się w jednej transakcji. Przycisk **Dodaj osobę** w nagłówku tworzy także osoby niepowiązane.
 3. Kliknij kartę lewym przyciskiem, aby otworzyć profil po prawej. Przycisk **Edytuj** otwiera formularz w obrębie głównego okna. Można w nim również zmienić zdjęcie i powiązania rodzinne. **Anuluj** odrzuca zmiany formularza.
 4. W zakładce **Osoby** szukaj po imieniu, nazwisku, dacie lub roku urodzenia i śmierci. Wyszukiwarka przyjmuje m.in. `maj 1850`, `1850-05` i `12.05.1850`. Te same kryteria działają w selektorach osób.
 5. W profilu wybierz **Dodaj wydarzenie**. Przy wspólnym wydarzeniu dodaj pozostałe osoby w sekcji **Uczestnicy**. Kliknij wpis na linii życia, aby zobaczyć uczestników i dokumenty lub zmienić jego dane.

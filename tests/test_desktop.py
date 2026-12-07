@@ -194,6 +194,37 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.nav.detail, b)
         self.assertEqual(self.w.nav.center, a)
 
+    def test_add_relative_buttons_follow_person_and_known_parents(self):
+        root = self.s.save_person("Jan", sex="male")
+        father = self.s.save_person("Tomasz", sex="male")
+        self.s.relate(father, "son", root)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+
+        def press(pid, dx, dy):
+            x, y = canvas.scene.nodes[pid]
+            canvas.hit(canvas.click, 1, canvas.ox + (x + dx) * canvas.scale, canvas.oy + (y + dy) * canvas.scale)
+            pump()
+
+        press(root, 0, 42)
+        self.assertEqual(set(canvas.relation_buttons), {"mother", "spouse", "sibling", "son", "daughter"})
+        self.assertGreater(canvas.relation_buttons["spouse"][0], 0)
+        self.assertLess(canvas.relation_buttons["sibling"][0], 0)
+        press(root, *canvas.relation_buttons["spouse"])
+        dialog = self.w.get_visible_dialog()
+        fields = [w for w in descendants(dialog) if isinstance(w, Gtk.Entry)]
+        fields[0].set_text("Anna")
+        click(dialog, "Zapisz")
+        spouse, = self.s.relatives(root)["Małżonkowie"]
+        self.assertEqual(self.s.person(spouse)["sex"], "female")
+
+        press(spouse, 0, 42)
+        self.assertLess(canvas.relation_buttons["spouse"][0], 0)
+        press(spouse, *canvas.relation_buttons["sibling"])
+        click(canvas.pop, "Dodaj brata")
+        self.assertIsNotNone(self.w.get_visible_dialog())
+
     def test_profile_orders_relatives_by_role_and_date(self):
         pid = self.s.save_person("Osoba")
         mother = self.s.save_person("Matka")
