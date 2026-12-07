@@ -104,6 +104,10 @@ class TreeCanvas(Gtk.DrawingArea):
         people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
         self.sexes = {p["id"]: p["sex"] for p in people}
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
+        self.births = {
+            row["person_id"]: GeneDate.from_row(row).start.bound().toordinal()
+            for row in self.win.store.rows("SELECT * FROM vitals WHERE type='birth' AND year IS NOT NULL")
+        }
         self.win.nav.collapsed = self.win.nav.collapsed.intersection(self.names)
         self.home = self.win.store.home
         self.cards.clear()
@@ -195,7 +199,7 @@ class TreeCanvas(Gtk.DrawingArea):
         if key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
-                sexes=self.sexes, names=self.names, collapsed=nav.collapsed,
+                sexes=self.sexes, names=self.names, births=self.births, collapsed=nav.collapsed,
             )
             self.viewport = key
         scene = self.scene

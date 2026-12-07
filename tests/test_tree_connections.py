@@ -5,6 +5,21 @@ from gnometree.tree import Layout, layout, route_connections
 
 
 class Connections(unittest.TestCase):
+    def test_siblings_on_each_side_are_ordered_from_youngest_to_oldest(self):
+        graph = defaultdict(set)
+        for a, b in ((1, 2), (1, 3), (1, 4), (2, 5), (2, 6), (2, 7)):
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        births = {1: 20, 2: 90, 3: 40, 4: 50, 5: 55, 6: 65}
+        for center in (1, 2):
+            with self.subTest(center=center):
+                scene = layout(
+                    graph, center, 1400, 900, spouses={(1, 2)},
+                    sexes={1: "male", 2: "female"}, births=births,
+                )
+                self.assertEqual(list(sorted(scene.nodes, key=scene.nodes.get)), [4, 3, 1, 2, 6, 5, 7])
+                self.assertEqual(scene.nodes[1][0], -scene.nodes[2][0])
+
     def test_siblings_flank_a_couple_in_the_descendant_row(self):
         graph = {
             1: {(20, 1), (30, 1)},

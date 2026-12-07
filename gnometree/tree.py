@@ -52,7 +52,7 @@ def lineal_relatives(graph, pid):
 
 def layout(
     graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
-    sexes=None, names=None, collapsed=frozenset(),
+    sexes=None, names=None, births=None, collapsed=frozenset(),
 ):
     out = Layout()
     if center is None:
@@ -68,6 +68,7 @@ def layout(
                 concealed.update(relatives)
     sexes = sexes or {}
     names = names or {}
+    births = births or {}
     columns = max(2, min(7, int(width // 193)))
     depth = max(1, min(4, int(height // 215)))
 
@@ -157,28 +158,41 @@ def layout(
 
     def order_sibling_blocks(blocks):
         predecessors = [set() for _ in blocks]
+        age_predecessors = [set() for _ in blocks]
         for index, block in enumerate(blocks):
             couples = [
                 (man, woman) for man in block for woman in block
                 if sexes.get(man) == "male" and sexes.get(woman) == "female"
                 and tuple(sorted((man, woman))) in spouses
             ]
-            for other_index, others in enumerate(blocks):
-                if other_index == index:
-                    continue
-                for man, woman in couples:
-                    his = any(is_sibling(man, person) for person in others)
-                    hers = any(is_sibling(woman, person) for person in others)
+            for man, woman in couples:
+                his_blocks, her_blocks = {}, {}
+                for other_index, others in enumerate(blocks):
+                    if other_index == index:
+                        continue
+                    his = [person for person in others if is_sibling(man, person)]
+                    hers = [person for person in others if is_sibling(woman, person)]
                     if his and not hers:
                         predecessors[index].add(other_index)
+                        his_blocks[other_index] = max(births.get(person, 0) for person in his)
                     if hers and not his:
                         predecessors[other_index].add(index)
+                        her_blocks[other_index] = max(births.get(person, 0) for person in hers)
+                for siblings in (his_blocks, her_blocks):
+                    # Equal or missing dates keep the existing order within their group.
+                    ordered = sorted(siblings, key=lambda i: (-siblings[i], i))
+                    for younger, older in zip(ordered, ordered[1:]):
+                        age_predecessors[older].add(younger)
 
         pending = list(range(len(blocks)))
         ordered = []
         while pending:
-            # Keep the existing order when relationships give conflicting placement rules.
-            index = next((i for i in pending if predecessors[i].isdisjoint(pending)), pending[0])
+            ready = [i for i in pending if predecessors[i].isdisjoint(pending)]
+            # Keep the side constraints ahead of age when several families overlap.
+            index = next(
+                (i for i in ready if age_predecessors[i].isdisjoint(pending)),
+                ready[0] if ready else pending[0],
+            )
             pending.remove(index)
             ordered.append(blocks[index])
         return ordered
