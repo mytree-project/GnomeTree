@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 
 from .database import Database
@@ -34,6 +35,14 @@ RELATIVE_SEX = {
 
 def name(person):
     return " ".join(filter(None, (person["given"], person["surname"]))) or f"Osoba {person['id']}"
+
+
+def person_initials(person):
+    given = person["given"].split()
+    surname = re.split(r"[\s\-‐‑‒–—]+", person["surname"].strip())
+    return (given[0][0].upper() if given else "") + next(
+        (part[0].upper() for part in reversed(surname) if part), ""
+    )
 
 
 class Family(Database):

@@ -1,5 +1,5 @@
 from ..dates import GeneDate
-from ..family import TYPES, name
+from ..family import TYPES, name, person_initials
 from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk
 from .portrait import portrait_pixbuf
@@ -47,7 +47,7 @@ class Details(Gtk.Box):
         bar.append(header)
         bar.append(button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic"))
         body.append(bar)
-        avatar = Adw.Avatar.new(68, name(p), True)
+        avatar = Adw.Avatar.new(68, " ".join(person_initials(p)), True)
         avatar.set_halign(Gtk.Align.CENTER)
         if p["portrait"]:
             try:

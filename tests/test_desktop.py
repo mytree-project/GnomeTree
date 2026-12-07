@@ -369,6 +369,14 @@ class Desktop(unittest.TestCase):
             "Starsze dziecko", "Młodsze dziecko", "Bez daty narodzin",
         ])
 
+    def test_initials_use_first_given_name_and_last_part_of_birth_surname(self):
+        pid = self.s.save_person("Łucja Maria", "Nowak–Żak", married_surname="Kowalska")
+        self.w.changed(pid)
+        pump()
+        self.assertEqual(self.w.canvas.card(pid)[3], "ŁŻ")
+        avatar = next(w for w in descendants(self.w.details) if isinstance(w, Adw.Avatar))
+        self.assertEqual(avatar.get_text(), "Ł Ż")
+
     def test_select_profile_photo_from_file(self):
         pid = self.s.save_person("Teresa")
         self.w.changed(pid)

@@ -1,7 +1,7 @@
 import math
 
 from ..dates import GeneDate
-from ..family import ACTIONS, name
+from ..family import ACTIONS, name, person_initials
 from ..tree import layout, lineal_relatives
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .portrait import portrait_pixbuf
@@ -58,10 +58,14 @@ def icon_button(cr, x, y, radius, icon, fill, accent):
     ink(cr, accent)
     cr.set_line_width(1.5)
     cr.stroke()
+    centered_text(cr, icon, x, y, "Sans Bold", 17)
+
+
+def centered_text(cr, text, x, y, family, size):
     p = PangoCairo.create_layout(cr)
-    p.set_text(icon, -1)
-    font = Pango.FontDescription.from_string("Sans Bold")
-    font.set_absolute_size(17 * Pango.SCALE)
+    p.set_text(text, -1)
+    font = Pango.FontDescription.from_string(family)
+    font.set_absolute_size(size * Pango.SCALE)
     p.set_font_description(font)
     bounds, _ = p.get_extents()
     cr.move_to(
@@ -156,7 +160,7 @@ class TreeCanvas(Gtk.DrawingArea):
                     avatar = portrait_pixbuf(self.win.lib.path(p["portrait"]), p, 144)
                 except GLib.Error:
                     pass
-            self.cards[pid] = name(p), lines, avatar
+            self.cards[pid] = name(p), lines, avatar, person_initials(p)
         return self.cards[pid]
 
     def close_add(self):
@@ -224,7 +228,7 @@ class TreeCanvas(Gtk.DrawingArea):
             cr.stroke()
         cr.set_dash([])
         for pid, (x, y) in scene.nodes.items():
-            text, dates, pic = self.card(pid)
+            text, dates, pic, initials = self.card(pid)
             if pid in scene.hidden or pid in scene.collapsed:
                 marker_x = x + BRANCH_MARKER_X
                 marker_y = y + BRANCH_MARKER_Y
@@ -254,8 +258,8 @@ class TreeCanvas(Gtk.DrawingArea):
                 Gdk.cairo_set_source_pixbuf(cr, pic, 0, 0)
                 cr.paint()
             else:
-                initials = "".join(word[0].upper() for word in text.split()[:2])
-                lettering(cr, initials, x - 77, y - 10, 32, 14, accent, True)
+                ink(cr, accent)
+                centered_text(cr, initials, x - 64, y, "Cantarell Bold", 14)
             cr.restore()
             title_top = y - 30 if dates else y - 9
             lettering(cr, text, x - 39, title_top, 125, 13, fg, True)
@@ -310,7 +314,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 "add": "Zamknij akcje" if pid == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
-                title, dates, _pic = self.card(pid)
+                title, dates, *_ = self.card(pid)
                 t.set_text("\n".join([title, *dates]))
             else:
                 t.set_text(labels[kind])
