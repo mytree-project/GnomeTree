@@ -133,22 +133,28 @@ def layout(
                 if other not in generation:
                     discover(other, pid, level)
 
-    def spouse_blocks(ids):
+    parents_in_graph = {
+        pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
+        for pid in generation
+    }
+    # A child's two parents also form a pair for positioning their siblings.
+    # Marriage lines still use only recorded spouses.
+    layout_pairs = set(spouses)
+    for parents in parents_in_graph.values():
+        if len(parents) == 2:
+            layout_pairs.add(tuple(sorted(parents)))
+
+    def family_blocks(ids):
         blocks = []
         for pid in sorted(ids, key=person_key):
             joined = [
-                block for block in blocks if any(tuple(sorted((pid, p))) in spouses for p in block)
+                block for block in blocks if any(tuple(sorted((pid, p))) in layout_pairs for p in block)
             ]
             for block in joined:
                 blocks.remove(block)
             members = [pid, *(p for block in joined for p in block)]
             blocks.append(sorted(members, key=lambda p: (sex_key(p), person_key(p))))
         return blocks
-
-    parents_in_graph = {
-        pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
-        for pid in generation
-    }
 
     def is_sibling(person, other):
         return (
@@ -162,7 +168,7 @@ def layout(
         for index, block in enumerate(blocks):
             couples = [
                 (left, right) for left, right in combinations(block, 2)
-                if tuple(sorted((left, right))) in spouses
+                if tuple(sorted((left, right))) in layout_pairs
             ]
             for left, right in couples:
                 left_blocks, right_blocks = {}, {}
@@ -198,7 +204,7 @@ def layout(
 
     # Keep the selected pair centered even when the visible branches differ in size.
     sides = [[], []]
-    for block in spouse_blocks(set(levels[0]) - set(central)):
+    for block in family_blocks(set(levels[0]) - set(central)):
         side = branch[block[0]]
         for i, pid in enumerate(central):
             if any(tuple(sorted((pid, p))) in spouses for p in block):
@@ -235,7 +241,7 @@ def layout(
                 )
                 return x, sex_key(block[0]) if direction == -1 else 0, person_key(block[0])
 
-            blocks = [(block_key(block), block) for block in spouse_blocks(levels.get(level, ()))]
+            blocks = [(block_key(block), block) for block in family_blocks(levels.get(level, ()))]
             blocks.sort()
             row = [pid for block in order_sibling_blocks([block for _, block in blocks]) for pid in block]
             origin = (len(row) - 1) / 2

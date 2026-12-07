@@ -144,8 +144,9 @@ class Desktop(unittest.TestCase):
         click(self.w.details, "Pokaż na drzewie")
         self.assertEqual(self.w.nav.center, parent)
         self.w.stack.set_visible_child_name("people")
+        self.w.query.set_search_delay(0)
         self.w.query.set_text("1900")
-        self.w.people_refresh()
+        pump()
         self.assertEqual(self.w.people_list.get_row_at_index(0).person_id, home)
 
     def test_collapse_and_reopen_branch_without_changing_center(self):
@@ -233,6 +234,35 @@ class Desktop(unittest.TestCase):
         form = self.w.person_form(pid=child)
         click(form.dialog, "Wybierz osobę")
         verify_chooser()
+
+    def test_uncles_and_aunts_flank_the_parents_of_the_center(self):
+        center = self.s.save_person("Dziecko")
+
+        def add(anchor, relation, given, surname):
+            pid = self.s.save_person(given, surname)
+            self.s.relate(anchor, relation, pid)
+            return pid
+
+        father = add(center, "father", "Włodzimierz", "Gajda")
+        mother = add(center, "mother", "Danuta", "Wiśniewska")
+        add(father, "father", "Eugeniusz", "Gajda")
+        add(father, "mother", "Alfreda", "Gajda")
+        add(mother, "father", "Tadeusz", "Wiśniewski")
+        add(mother, "mother", "Wanda", "Wiśniewska")
+        maria = add(mother, "sister", "Maria", "Wiśniewska")
+        andrzej = add(father, "brother", "Andrzej", "Gajda")
+        piotr = add(mother, "brother", "Piotr", "Wiśniewski")
+        for given in ("Krzysztof", "Leszek"):
+            child = add(father, "son", given, "Gajda")
+            self.s.relate(mother, "son", child)
+        self.s.set_vital(maria, "birth", GeneDate("exact", Point(1953)), "")
+        self.s.set_vital(piotr, "birth", GeneDate("exact", Point(1955)), "")
+        self.w.changed()
+        pump()
+        nodes = self.w.canvas.scene.nodes
+        row = sorted((p for p in nodes if nodes[p][1] == nodes[father][1]), key=nodes.get)
+        self.assertEqual(row, [andrzej, father, mother, piotr, maria])
+        self.assertEqual(self.s.spouse_pairs(), set())
 
     def test_existing_relation_and_shared_event_form(self):
         a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
