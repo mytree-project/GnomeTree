@@ -202,21 +202,23 @@ def layout(
 def route_connections(scene, graph, spouses, concealed=frozenset()):
     nodes = scene.nodes
     junctions = {}
-    parents = defaultdict(set)
+    parents = {
+        pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
+        for pid in nodes
+    }
     for pid, (x, y) in nodes.items():
         for other, delta in sorted(graph.get(pid, ())):
             if other not in nodes:
                 if other not in concealed:
                     scene.hidden.add(pid)
                 continue
-            if delta == -1:
-                parents[pid].add(other)
             if delta or pid >= other:
                 continue
             xx, yy = nodes[other]
             pair = (pid, other)
             if pair not in spouses:
-                scene.siblings.append([(x, y - 38), (x, y - 48), (xx, yy - 48), (xx, yy - 38)])
+                if parents[pid].isdisjoint(parents[other]):
+                    scene.siblings.append([(x, y - 38), (x, y - 48), (xx, yy - 48), (xx, yy - 38)])
                 continue
             if y == yy and abs(x - xx) == COLUMN_SPACING:
                 left, right = sorted((x, xx))
@@ -231,7 +233,8 @@ def route_connections(scene, graph, spouses, concealed=frozenset()):
                 junctions[pair] = ((x + xx) / 2 + 20, rail)
 
     families = defaultdict(list)
-    for child, known in parents.items():
+    for child, all_parents in parents.items():
+        known = all_parents.intersection(nodes)
         paired = set()
         for pair in combinations(sorted(known), 2):
             if pair in junctions:

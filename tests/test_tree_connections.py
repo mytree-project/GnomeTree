@@ -1,10 +1,25 @@
 import unittest
 from collections import defaultdict
 
-from gnometree.tree import layout
+from gnometree.tree import Layout, layout, route_connections
 
 
 class Connections(unittest.TestCase):
+    def test_explicit_sibling_line_is_hidden_even_when_shared_parent_is_offscreen(self):
+        graph = {
+            1: {(2, 0), (3, -1), (4, -1)},
+            2: {(1, 0), (3, -1)},
+            3: {(1, 1), (2, 1)},
+            4: {(1, 1)},
+        }
+        scene = layout(graph, 1, 1200, 600)
+        self.assertTrue(scene.solid)
+        self.assertFalse(scene.siblings)
+
+        offscreen = Layout(nodes={pid: scene.nodes[pid] for pid in (1, 2)})
+        route_connections(offscreen, graph, frozenset())
+        self.assertFalse(offscreen.siblings)
+
     def test_collapsed_branch_preserves_the_centers_direct_line(self):
         graph = defaultdict(set)
         for parent, child in (

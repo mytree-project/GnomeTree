@@ -134,7 +134,7 @@ class Family(Database):
                     (parent, child, action),
                 )
 
-    def relatives(self, pid):
+    def relatives(self, pid, *, include_inferred_siblings=True):
         parents = self.rows(
             "SELECT p.id FROM relationship r JOIN person p ON p.id=r.a "
             "WHERE r.kind='parent' AND r.b=? "
@@ -160,21 +160,31 @@ class Family(Database):
             when = GeneDate.from_row(row) if row["kind"] is not None else GeneDate()
             return when.sort_key(), row["person_id"]
 
-        return {
+        groups = {
             "Rodzice": [row["id"] for row in parents],
             "Małżonkowie": list(dict.fromkeys(row["person_id"] for row in sorted(spouses, key=date_key))),
             "Dzieci": [row["person_id"] for row in sorted(children, key=date_key)],
         }
-
-    def editable_relations(self, pid):
-        groups = self.relatives(pid)
-        groups["Rodzeństwo"] = [
+        siblings = {
             b if a == pid else a
             for a, b in self.rows(
                 "SELECT a,b FROM relationship WHERE kind='sibling' AND (a=? OR b=?)", (pid, pid)
             )
-        ]
+        }
+        if include_inferred_siblings:
+            siblings.update(
+                row["b"] for row in self.rows(
+                    "SELECT sibling.b FROM relationship own "
+                    "JOIN relationship sibling ON sibling.kind='parent' AND sibling.a=own.a "
+                    "WHERE own.kind='parent' AND own.b=? AND sibling.b<>own.b", (pid,),
+                )
+            )
+        if siblings:
+            groups["Rodzeństwo"] = sorted(siblings)
         return groups
+
+    def editable_relations(self, pid):
+        return self.relatives(pid, include_inferred_siblings=False)
 
     def unlink(self, pid, group, other):
         with self.atomic():

@@ -41,13 +41,13 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 
 ### Czytanie drzewa
 
-Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące karty małżonków. Od jej środka odchodzi wspólna linia do ich dzieci, z osobnym odgałęzieniem do każdego dziecka. Linia przerywana oznacza jawnie zapisane rodzeństwo. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
+Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące karty małżonków. Od jej środka odchodzi wspólna linia do ich dzieci, z osobnym odgałęzieniem do każdego dziecka. Linia przerywana oznacza jawnie zapisane rodzeństwo bez znanego wspólnego rodzica. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
 
 **Centrum** jest pokazane w nagłówku. Drzewo dobiera liczbę pokoleń i kart do rozmiaru okna. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
 
 Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. Na dolnym pasku są także przyciski dopasowania i powrotu do osoby wyróżnionej. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
-Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. W sekcji relacji profilu występują rodzice, małżonkowie i dzieci. Rodzeństwo można dodać także przy nieznanych rodzicach.
+Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków, dzieci i rodzeństwo. Wystarczy jeden wspólny rodzic, aby osoby pojawiły się w sekcji rodzeństwa. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
 
 ### Wydarzenia i daty
 

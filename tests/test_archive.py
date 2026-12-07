@@ -95,7 +95,7 @@ class Archive(unittest.TestCase):
         self.assertCountEqual(self.s.relatives(a)["Rodzice"], [dad, mom])
         self.assertEqual(self.s.relatives(a)["Dzieci"], [child])
         self.assertEqual(self.s.relatives(a)["Małżonkowie"], [partner])
-        self.assertNotIn(sib, sum(self.s.relatives(a).values(), []))
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [sib])
         self.assertIn((sib, 0), self.s.graph()[a])
         self.assertEqual(self.s.person(sib)["sex"], "female")
         self.assertEqual(len(self.s.people()), 6)
@@ -314,9 +314,21 @@ class Archive(unittest.TestCase):
         a, b = self.person(), self.person()
         self.s.relate(a, "brother", b)
         self.assertEqual(self.s.editable_relations(b)["Rodzeństwo"], [a])
-        self.assertNotIn("Rodzeństwo", self.s.relatives(b))
+        self.assertEqual(self.s.relatives(b)["Rodzeństwo"], [a])
         self.s.unlink(b, "Rodzeństwo", a)
         self.assertFalse(self.s.graph().get(a))
+
+    def test_shared_parent_identifies_siblings_with_or_without_explicit_relation(self):
+        a, b, father, mother = (self.person() for _ in range(4))
+        self.s.relate(a, "father", father)
+        self.s.relate(b, "father", father)
+        self.s.relate(a, "mother", mother)
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
+        self.assertNotIn("Rodzeństwo", self.s.editable_relations(a))
+        self.s.relate(a, "brother", b)
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
+        self.s.unlink(a, "Rodzeństwo", b)
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
 
     def test_repeated_marriage_uses_existing_event(self):
         a, b = self.person(), self.person()
