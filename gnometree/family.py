@@ -102,9 +102,9 @@ class Family(Database):
     def parent_roles(self, pid):
         by_sex = {"male": "father", "female": "mother"}
         return {
-            row["role"] if row["role"] in ("father", "mother") else by_sex.get(row["sex"])
+            row["id"]: row["role"] if row["role"] in ("father", "mother") else by_sex.get(row["sex"])
             for row in self.rows(
-                "SELECT r.role, p.sex FROM relationship r JOIN person p ON p.id=r.a "
+                "SELECT p.id, r.role, p.sex FROM relationship r JOIN person p ON p.id=r.a "
                 "WHERE r.kind='parent' AND r.b=?", (pid,),
             )
         }

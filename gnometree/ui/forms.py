@@ -1,3 +1,5 @@
+from gettext import gettext
+
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
 from .widgets import (
@@ -58,17 +60,19 @@ class PersonForm(Dialog):
         section(self.body, "Relacje rodzinne")
         self.relations = []
         self.removed = []
+        self.parent_roles = self.s.parent_roles(pid) if pid else {}
         if pid:
             for group, ids in self.s.editable_relations(pid).items():
                 self.relations.extend((group, i, False) for i in ids)
         self.related = box()
         self.body.append(self.related)
-        self.show_relations()
         row = box(False)
-        self.action = combo(ACTIONS.values())
+        self.action = combo(())
+        self.available_actions = []
         row.append(self.action)
         row.append(button("Wybierz osobę", self.add_relative))
         self.body.append(row)
+        self.show_relations()
         self.save(self.submit)
 
     def set_image(self, value):
@@ -98,7 +102,7 @@ class PersonForm(Dialog):
         )
 
     def add_relative(self):
-        action = list(ACTIONS)[self.action.get_selected()]
+        action = self.available_actions[self.action.get_selected()]
 
         def add(pid):
             value = (action, pid, True)
@@ -110,6 +114,20 @@ class PersonForm(Dialog):
 
     def show_relations(self):
         clear(self.related)
+        occupied = {
+            group if new else self.parent_roles.get(pid)
+            for group, pid, new in self.relations
+            if group in ("father", "mother", "Rodzice")
+        }
+        available = [action for action in ACTIONS if action not in occupied]
+        if available != self.available_actions:
+            selected = self.action.get_selected()
+            previous = self.available_actions[selected] if selected < len(self.available_actions) else None
+            labels = [gettext(ACTIONS[action]) for action in available]
+            model = self.action.get_model()
+            model.splice(0, model.get_n_items(), labels)
+            self.action.set_selected(available.index(previous) if previous in available else 0)
+            self.available_actions = available
 
         def remove(item):
             self.relations.remove(item)

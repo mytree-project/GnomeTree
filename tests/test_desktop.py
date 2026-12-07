@@ -173,6 +173,35 @@ class Desktop(unittest.TestCase):
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
 
+    def test_person_editor_only_offers_unassigned_parent_roles(self):
+        person = self.s.save_person("Jan")
+        father = self.s.save_person("Adam", sex="male")
+        mother = self.s.save_person("Ewa")
+        replacement = self.s.save_person("Paweł")
+        self.s.relate(father, "son", person)
+        self.s.relate(person, "mother", mother)
+        self.w.changed()
+        form = self.w.person_form(pid=person)
+
+        def choices():
+            return {item.get_string() for item in form.action.get_model()}
+
+        self.assertNotIn("Dodaj ojca", choices())
+        self.assertNotIn("Dodaj matkę", choices())
+        detach = next(
+            w for w in descendants(form.related)
+            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Odłącz relację"
+        )
+        detach.emit("clicked")
+        self.assertIn("Dodaj ojca", choices())
+        self.assertNotIn("Dodaj matkę", choices())
+        form.action.set_selected(form.available_actions.index("father"))
+        click(form.dialog, "Wybierz osobę")
+        click(self.w.get_visible_dialog(), "Paweł")
+        self.assertNotIn("Dodaj ojca", choices())
+        click(form.dialog, "Zapisz")
+        self.assertEqual(self.s.parent_roles(person), {replacement: "father", mother: "mother"})
+
     def test_existing_relation_and_shared_event_form(self):
         a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
         self.w.changed(a)

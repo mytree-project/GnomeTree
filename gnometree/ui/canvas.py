@@ -172,7 +172,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 "brother": (-side, -18), "sister": (-side, 18),
                 "son": (-40, 58), "daughter": (40, 58),
             }
-            for role in self.win.store.parent_roles(pid):
+            for role in self.win.store.parent_roles(pid).values():
                 self.relation_buttons.pop(role, None)
         self.queue_draw()
 
