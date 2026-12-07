@@ -13,6 +13,7 @@ class Navigation:
     detail: int | None = None
     page: int = 0
     earlier: frozenset = frozenset()
+    collapsed: frozenset = frozenset()
 
     def inspect(self, pid):
         self.detail = pid
@@ -22,6 +23,9 @@ class Navigation:
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
 
+    def toggle_branch(self, pid):
+        self.collapsed = self.collapsed ^ {pid}
+
 
 @dataclass
 class Layout:
@@ -29,15 +33,39 @@ class Layout:
     solid: list = field(default_factory=list)
     siblings: list = field(default_factory=list)
     hidden: set = field(default_factory=set)
+    collapsed: set = field(default_factory=set)
+
+
+def lineal_relatives(graph, pid):
+    relatives = set()
+    for direction in (-1, 1):
+        seen = {pid}
+        pending = [pid]
+        while pending:
+            for other, delta in graph.get(pending.pop(), ()):
+                if delta == direction and other not in seen:
+                    seen.add(other)
+                    pending.append(other)
+        relatives.update(seen - {pid})
+    return relatives
 
 
 def layout(
     graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
-    sexes=None, names=None,
+    sexes=None, names=None, collapsed=frozenset(),
 ):
     out = Layout()
     if center is None:
         return out
+    concealed = set()
+    active = set()
+    if collapsed:
+        protected = lineal_relatives(graph, center) | {center}
+        for pid in collapsed:
+            relatives = lineal_relatives(graph, pid) - protected
+            if relatives:
+                active.add(pid)
+                concealed.update(relatives)
     sexes = sexes or {}
     names = names or {}
     columns = max(2, min(7, int(width // 193)))
@@ -50,7 +78,10 @@ def layout(
         return {"male": 0, "female": 2}.get(sexes.get(pid), 1)
 
     def neighbors(pid, delta):
-        options = sorted((p for p, step in graph.get(pid, ()) if step == delta), key=person_key)
+        options = sorted(
+            (p for p, step in graph.get(pid, ()) if step == delta and p not in concealed),
+            key=person_key,
+        )
         if pid == center and options:
             stride = 1 if delta == 0 else columns - 1
             offset = page * stride % len(options)
@@ -163,18 +194,20 @@ def layout(
             for i, pid in enumerate(row):
                 out.nodes[pid] = ((i - origin) * COLUMN_SPACING, level * 156)
 
-    route_connections(out, graph, spouses)
+    route_connections(out, graph, spouses, concealed)
+    out.collapsed = active.intersection(out.nodes)
     return out
 
 
-def route_connections(scene, graph, spouses):
+def route_connections(scene, graph, spouses, concealed=frozenset()):
     nodes = scene.nodes
     junctions = {}
     parents = defaultdict(set)
     for pid, (x, y) in nodes.items():
         for other, delta in sorted(graph.get(pid, ())):
             if other not in nodes:
-                scene.hidden.add(pid)
+                if other not in concealed:
+                    scene.hidden.add(pid)
                 continue
             if delta == -1:
                 parents[pid].add(other)
@@ -214,7 +247,7 @@ def route_connections(scene, graph, spouses):
             x, y = junctions[family]
         else:
             x, y = nodes[family[0]]
-            x -= 24  # Leave the central hidden-branch marker free.
+            x -= 24
             y += 38
         targets = [nodes[c] for c in children]
         low = min([x, *(cx for cx, _ in targets)])

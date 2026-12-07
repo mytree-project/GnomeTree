@@ -5,6 +5,24 @@ from gnometree.tree import layout
 
 
 class Connections(unittest.TestCase):
+    def test_collapsed_branch_preserves_the_centers_direct_line(self):
+        graph = defaultdict(set)
+        for parent, child in (
+            (3, 1), (3, 2), (4, 2), (5, 4), (6, 3), (2, 7), (7, 8), (1, 9), (2, 9),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        for a, b in ((1, 2), (5, 6)):
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        expanded = layout(graph, 1, 1400, 900)
+        self.assertEqual(set(expanded.nodes), set(range(1, 10)))
+
+        collapsed = layout(graph, 1, 1400, 900, collapsed={2})
+        self.assertEqual(set(collapsed.nodes), {1, 2, 3, 6, 9})
+        self.assertEqual(collapsed.collapsed, {2})
+        self.assertNotIn(6, collapsed.hidden)
+
     def test_shared_bus_only_for_children_of_both_spouses(self):
         graph = defaultdict(set)
         for parent, child in ((1, 3), (2, 3), (1, 4), (2, 4), (1, 5)):

@@ -2,9 +2,14 @@ import math
 
 from ..dates import GeneDate
 from ..family import ACTIONS, name
-from ..tree import layout
+from ..tree import layout, lineal_relatives
 from .gtk import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo
 from .widgets import box, button
+
+
+BRANCH_MARKER_X = 100
+BRANCH_MARKER_Y = -48
+BRANCH_MARKER_SIZE = 10
 
 
 def rounded(cr, x, y, w, h, r):
@@ -68,6 +73,7 @@ class TreeCanvas(Gtk.DrawingArea):
         people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
         self.sexes = {p["id"]: p["sex"] for p in people}
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
+        self.win.nav.collapsed = self.win.nav.collapsed.intersection(self.names)
         self.home = self.win.store.home
         self.cards.clear()
         self.viewport = None
@@ -132,11 +138,11 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.rectangle(x, y, 1.3, 1.3)
         cr.fill()
         nav = self.win.nav
-        key = (w, h, nav.center, nav.page)
+        key = (w, h, nav.center, nav.page, nav.collapsed)
         if key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
-                sexes=self.sexes, names=self.names,
+                sexes=self.sexes, names=self.names, collapsed=nav.collapsed,
             )
             self.viewport = key
         scene = self.scene
@@ -144,7 +150,7 @@ class TreeCanvas(Gtk.DrawingArea):
             return
         xs, ys = zip(*scene.nodes.values())
         fit = min(
-            1, (w - 32) / max(1, 2 * max(map(abs, xs)) + 186), (h - 80) / max(1, max(ys) - min(ys) + 116)
+            1, (w - 32) / max(1, 2 * max(map(abs, xs)) + 212), (h - 80) / max(1, max(ys) - min(ys) + 116)
         )
         self.scale = max(0.1, fit) * self.zoom
         self.ox = w / 2 + self.pan[0]
@@ -163,12 +169,16 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.set_dash([])
         for pid, (x, y) in scene.nodes.items():
             text, dates, pic = self.card(pid)
-            if pid in scene.hidden:
+            if pid in scene.hidden or pid in scene.collapsed:
+                marker_x = x + BRANCH_MARKER_X
+                marker_y = y + BRANCH_MARKER_Y
+                radius = BRANCH_MARKER_SIZE / 2
                 ink(cr, accent)
-                cr.move_to(x, y + 36)
-                cr.line_to(x, y + 51)
+                cr.set_line_width(1.8)
+                cr.move_to(x + 85, y - 33)
+                cr.line_to(marker_x, marker_y)
                 cr.stroke()
-                rounded(cr, x - 3, y + 50, 6, 6, 1.6)
+                rounded(cr, marker_x - radius, marker_y - radius, BRANCH_MARKER_SIZE, BRANCH_MARKER_SIZE, 2.5)
                 cr.fill()
             rounded(cr, x - 90, y - 38, 180, 76, 11)
             ink(cr, card)
@@ -213,22 +223,28 @@ class TreeCanvas(Gtk.DrawingArea):
             return None, None
         xx, yy = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
         for pid, (x, y) in self.scene.nodes.items():
-            if pid in self.scene.hidden and abs(xx - x) < 15 and abs(yy - y - 53) < 13:
-                return pid, "more"
             if abs(xx - x) <= 90 and abs(yy - y) <= 38:
                 return pid, "card"
+            if abs(xx - x - BRANCH_MARKER_X) <= 10 and abs(yy - y - BRANCH_MARKER_Y) <= 10:
+                if pid in self.scene.collapsed:
+                    return pid, "expand"
+                if pid in self.scene.hidden:
+                    return pid, "more"
         return None, None
 
     def tooltip(self, _w, x, y, _keyboard, t):
         pid, kind = self.target(x, y)
         if pid:
             title, dates, _pic = self.card(pid)
-            t.set_text(
-                "Pokaż dalsze powiązania"
-                if kind == "more"
-                else "\n".join([title, *dates, "Prawy przycisk myszy · relacje rodzinne"])
-            )
+            labels = {"expand": "Rozwiń gałąź", "more": "Pokaż dalsze powiązania"}
+            t.set_text(labels.get(kind) or "\n".join([title, *dates, "Prawy przycisk myszy · relacje rodzinne"]))
         return bool(pid)
+
+    def toggle_branch(self, pid):
+        if self.pop:
+            self.pop.popdown()
+        self.win.nav.toggle_branch(pid)
+        self.queue_draw()
 
     def hit(self, g, _n, x, y):
         if getattr(self, "moved", False) and g.get_current_button() == 1:
@@ -236,7 +252,9 @@ class TreeCanvas(Gtk.DrawingArea):
         pid, kind = self.target(x, y)
         if not pid:
             return
-        if kind == "more":
+        if kind == "expand":
+            self.toggle_branch(pid)
+        elif kind == "more":
             self.win.focus_person(pid, True)
         elif g.get_current_button() == 3:
             if self.pop:
@@ -247,6 +265,12 @@ class TreeCanvas(Gtk.DrawingArea):
             rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
             self.pop.set_pointing_to(rect)
             menu = box(spacing=0, margin=3)
+
+            center = self.win.nav.center
+            protected = lineal_relatives(self.graph, center) | {center}
+            if lineal_relatives(self.graph, pid) - protected:
+                title = "Rozwiń gałąź" if pid in self.scene.collapsed else "Zwiń gałąź"
+                menu.append(button(title, lambda: self.toggle_branch(pid), "flat"))
 
             def act(action):
                 self.pop.popdown()

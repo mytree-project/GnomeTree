@@ -123,7 +123,7 @@ class Desktop(unittest.TestCase):
         home = self.s.home
         pid = next(p for p in canvas.scene.hidden if p != home)
         x, y = canvas.scene.nodes[pid]
-        canvas.hit(canvas.click, 1, canvas.ox + x * canvas.scale, canvas.oy + (y + 53) * canvas.scale)
+        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
         pump()
         self.assertEqual(self.w.nav.center, pid)
         self.assertEqual(self.s.home, home)
@@ -147,6 +147,31 @@ class Desktop(unittest.TestCase):
         self.w.query.set_text("1900")
         self.w.people_refresh()
         self.assertEqual(self.w.people_list.get_row_at_index(0).person_id, home)
+
+    def test_collapse_and_reopen_branch_without_changing_center(self):
+        center, sibling, parent, child = [self.s.save_person(name) for name in ("Jan", "Ewa", "Anna", "Ola")]
+        self.s.relate(center, "sister", sibling)
+        self.s.relate(center, "mother", parent)
+        self.s.relate(sibling, "mother", parent)
+        self.s.relate(sibling, "daughter", child)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertIn(child, canvas.scene.nodes)
+
+        class RightClick:
+            def get_current_button(self):
+                return 3
+
+        x, y = canvas.scene.nodes[sibling]
+        canvas.hit(RightClick(), 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+        click(canvas.pop, "Zwiń gałąź")
+        self.assertEqual(set(canvas.scene.nodes), {center, sibling, parent})
+        x, y = canvas.scene.nodes[sibling]
+        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        pump()
+        self.assertIn(child, canvas.scene.nodes)
+        self.assertEqual(self.w.nav.center, center)
 
     def test_existing_relation_and_shared_event_form(self):
         a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
