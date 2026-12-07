@@ -161,24 +161,23 @@ def layout(
         age_predecessors = [set() for _ in blocks]
         for index, block in enumerate(blocks):
             couples = [
-                (man, woman) for man in block for woman in block
-                if sexes.get(man) == "male" and sexes.get(woman) == "female"
-                and tuple(sorted((man, woman))) in spouses
+                (left, right) for left, right in combinations(block, 2)
+                if tuple(sorted((left, right))) in spouses
             ]
-            for man, woman in couples:
-                his_blocks, her_blocks = {}, {}
+            for left, right in couples:
+                left_blocks, right_blocks = {}, {}
                 for other_index, others in enumerate(blocks):
                     if other_index == index:
                         continue
-                    his = [person for person in others if is_sibling(man, person)]
-                    hers = [person for person in others if is_sibling(woman, person)]
-                    if his and not hers:
+                    left_siblings = [person for person in others if is_sibling(left, person)]
+                    right_siblings = [person for person in others if is_sibling(right, person)]
+                    if left_siblings and not right_siblings:
                         predecessors[index].add(other_index)
-                        his_blocks[other_index] = max(births.get(person, 0) for person in his)
-                    if hers and not his:
+                        left_blocks[other_index] = max(births.get(person, 0) for person in left_siblings)
+                    if right_siblings and not left_siblings:
                         predecessors[other_index].add(index)
-                        her_blocks[other_index] = max(births.get(person, 0) for person in hers)
-                for siblings in (his_blocks, her_blocks):
+                        right_blocks[other_index] = max(births.get(person, 0) for person in right_siblings)
+                for siblings in (left_blocks, right_blocks):
                     # Equal or missing dates keep the existing order within their group.
                     ordered = sorted(siblings, key=lambda i: (-siblings[i], i))
                     for younger, older in zip(ordered, ordered[1:]):
