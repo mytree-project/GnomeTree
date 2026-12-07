@@ -63,6 +63,8 @@ Rozwiń **Współrzędne geograficzne**, aby podać szerokość i długość w s
 
 W zakładce **Mapa** wybierz **Rodzaje wydarzeń**, aby zmienić filtry. Kliknij pinezkę, aby przeczytać o wydarzeniu. Z jego dymka możesz zmienić położenie miejsca lub usunąć punkt, zachowując nazwę miejsca w archiwum. Liczba na pinezce oznacza grupę wydarzeń. Kliknij ją i wybierz wpis z listy. Imię uczestnika w dymku otwiera jego profil. **Pokaż na drzewie** przenosi do tej osoby w drzewie, a kliknięcie nazwy miejsca w profilu przybliża je na mapie.
 
+Kliknij mapę prawym przyciskiem, wybierz **Dodaj punkt** i wpisz nazwę miejsca. Miejsce bez wydarzeń jest oznaczone szarą pinezką z liczbą 0 i pojawia się w podpowiedziach miejsc w formularzach.
+
 ### Fotografie i dokumenty
 
 - W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.

@@ -24,3 +24,4 @@ textview { border-radius: 8px; }
 .map-pin.death > button { background: #51555a; }
 .map-pin.custom > button { background: #a15020; }
 .map-pin.group > button { background: #374660; }
+.map-pin.empty-place > button { background: #666b71; }

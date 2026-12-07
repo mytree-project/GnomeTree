@@ -89,13 +89,7 @@ class Desktop(unittest.TestCase):
         self.temp.cleanup()
         self.assertEqual(self.errors, [])
 
-    def test_map_clusters_filters_and_profile_navigation(self):
-        pid = self.s.save_person("Jan")
-        self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))
-        witness = self.s.save_person("Ewa")
-        event = self.s.save_event("baptism", {pid: "subject", witness: "participant"},
-                                  place=Place("Łowicz", (52.12, 19.96)))
-        self.w.changed(pid)
+    def local_map_source(self):
         image = io.BytesIO()
         cairo.ImageSurface(cairo.FORMAT_ARGB32, 256, 256).write_to_png(image)
         tile = GLib.Bytes.new(image.getvalue())
@@ -106,9 +100,60 @@ class Desktop(unittest.TestCase):
                 request.emit_data(tile, True)
                 return request
 
-        source = Shumate.RasterRenderer.new_full(
+        return Shumate.RasterRenderer.new_full(
             "test", "Test", "Test", "", 0, 19, 256, Shumate.MapProjection.MERCATOR, LocalTiles()
         )
+
+    def test_add_point_from_map_and_reuse_in_event(self):
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=self.local_map_source()):
+            self.w.stack.set_visible_child_name("map")
+        pump()
+        page = self.w.map_page
+        surface = page.map.get_map()
+        page.viewport.set_location(50, 20)
+        page.viewport.set_zoom_level(10)
+        x, y = page.viewport.location_to_widget_coords(surface, 50.1, 20.1)
+        context_click = next(
+            c for c in surface.observe_controllers()
+            if isinstance(c, Gtk.GestureClick) and c.get_button() == Gdk.BUTTON_SECONDARY
+        )
+        context_click.emit("released", 1, x, y)
+        popup = next(w for w in descendants(surface) if isinstance(w, Gtk.Popover))
+        click(popup, "Dodaj punkt")
+        dialog = self.w.get_visible_dialog()
+        field = next(w for w in descendants(dialog) if isinstance(w, Gtk.Entry))
+        field.set_text("Bochnia")
+        click(dialog, "Zapisz")
+        marker, = page.layer.get_markers()
+        pin = marker.get_child()
+        self.assertTrue(pin.has_css_class("empty-place"))
+        self.assertEqual(pin.get_child().get_label(), "0")
+        place, = self.s.suggest_places("boch")
+        self.assertAlmostEqual(place["latitude"], 50.1, places=5)
+        self.assertAlmostEqual(place["longitude"], 20.1, places=5)
+        pin.popup()
+        pump()
+        self.assertTrue(any(
+            isinstance(w, Gtk.Label) and w.get_label() == "Brak powiązanych wydarzeń"
+            for w in descendants(pin.get_popover())
+        ))
+        pin.popdown()
+        pid = self.s.save_person("Jan")
+        self.s.set_vital(pid, "birth", GeneDate(), Place("Bochnia", id=place["id"]))
+        self.w.changed(pid)
+        marker, = page.layer.get_markers()
+        self.assertTrue(marker.get_child().has_css_class("birth"))
+        page.filters["birth"].set_active(False)
+        self.assertFalse(page.layer.get_markers())
+
+    def test_map_clusters_filters_and_profile_navigation(self):
+        pid = self.s.save_person("Jan")
+        self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))
+        witness = self.s.save_person("Ewa")
+        event = self.s.save_event("baptism", {pid: "subject", witness: "participant"},
+                                  place=Place("Łowicz", (52.12, 19.96)))
+        self.w.changed(pid)
+        source = self.local_map_source()
         with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
             click(self.w.details, "Łowicz")
         self.assertEqual(self.w.view, "map")

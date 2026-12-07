@@ -260,6 +260,13 @@ class Family(Database):
     def mapped_events(self):
         return self.rows("SELECT * FROM event_details WHERE latitude IS NOT NULL ORDER BY id")
 
+    def mapped_places_without_events(self):
+        return self.rows(
+            "SELECT id AS place_id, name AS place, latitude, longitude, NULL AS type FROM place p "
+            "WHERE latitude IS NOT NULL AND NOT EXISTS (SELECT 1 FROM event WHERE place_id=p.id) "
+            "ORDER BY p.id"
+        )
+
     def set_place_coordinates(self, place_id, coordinates):
         validate_coordinates(*coordinates)
         updated = self.db.execute(
