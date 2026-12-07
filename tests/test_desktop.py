@@ -202,6 +202,38 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertEqual(self.s.parent_roles(person), {replacement: "father", mother: "mother"})
 
+    def test_parent_chooser_filters_by_age_at_childbirth(self):
+        child = self.s.save_person("Jan")
+        self.s.set_vital(child, "birth", GeneDate("exact", Point(1950, 6, 10)), "")
+        for name, day in (
+            ("Za młody", Point(1935, 6, 11)),
+            ("Ma 15 lat", Point(1935, 6, 10)),
+            ("Ma 70 lat", Point(1879, 6, 11)),
+            ("Za stary", Point(1879, 6, 10)),
+        ):
+            person = self.s.save_person(name, sex="male")
+            self.s.set_vital(person, "birth", GeneDate("exact", day), "")
+        self.s.save_person("Nieznany wiek")
+        self.w.changed()
+
+        def verify_chooser():
+            chooser = self.w.get_visible_dialog()
+            labels = {
+                (w.get_label() or "").split(" · ", 1)[0]
+                for w in descendants(chooser) if isinstance(w, Gtk.Button)
+            }
+            self.assertTrue({"Ma 15 lat", "Ma 70 lat", "Nieznany wiek"} <= labels)
+            self.assertFalse({"Za młody", "Za stary"} & labels)
+            click(chooser, "Anuluj")
+
+        form = self.w.person_form(relation=(child, "father"))
+        click(form.dialog, "Wybierz istniejącą osobę")
+        verify_chooser()
+        click(form.dialog, "Anuluj")
+        form = self.w.person_form(pid=child)
+        click(form.dialog, "Wybierz osobę")
+        verify_chooser()
+
     def test_existing_relation_and_shared_event_form(self):
         a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
         self.w.changed(a)

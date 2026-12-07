@@ -95,7 +95,8 @@ class PersonForm(Dialog):
         )
 
     def existing(self):
-        anchor, _action = self.relation
+        anchor, action = self.relation
+        birth = self.s.vital(anchor, "birth") if action in ("father", "mother") else None
 
         def select(pid):
             self.link_to_anchor(pid)
@@ -104,7 +105,7 @@ class PersonForm(Dialog):
 
         choose_person(
             self.win, lambda pid: self.win.guarded(lambda: select(pid)), [anchor],
-            sex=self.relative_sex,
+            sex=self.relative_sex, child_birth=GeneDate.from_row(birth) if birth else None,
         )
 
     def link_to_anchor(self, pid):
@@ -116,6 +117,15 @@ class PersonForm(Dialog):
 
     def add_relative(self):
         action = self.available_actions[self.action.get_selected()]
+        child_birth = None
+        if action in ("father", "mother"):
+            try:
+                child_birth = self.dates["birth"].value()
+            except ValueError as exc:
+                self.error.set_label(str(exc))
+                self.error.set_visible(True)
+                return
+            self.error.set_visible(False)
 
         def add(pid):
             value = (action, pid, True)
@@ -123,7 +133,7 @@ class PersonForm(Dialog):
                 self.relations.append(value)
             self.show_relations()
 
-        choose_person(self.win, add, [self.pid])
+        choose_person(self.win, add, [self.pid], child_birth=child_birth)
 
     def show_relations(self):
         clear(self.related)

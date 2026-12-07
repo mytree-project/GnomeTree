@@ -2,7 +2,7 @@
 
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 KINDS = {
     "unknown": "Nieznana",
@@ -93,3 +93,28 @@ class GeneDate:
             return Point(y, m, d) if y is not None else None
 
         return cls(row["kind"], point(""), point("end_"))
+
+
+def possible_parent_age(parent, child):
+    """Whether the recorded dates allow a parent aged 15–70 at birth."""
+    def bounds(value):
+        if value is None or value.start is None:
+            return None, None
+        lower = value.start.bound()
+        upper = (value.end or value.start).bound(True)
+        if value.kind == "before":
+            return None, lower - timedelta(days=lower > date.min)
+        if value.kind == "after":
+            return upper + timedelta(days=upper < date.max), None
+        return lower, upper
+
+    def age(older, younger):
+        return younger.year - older.year - (
+            (younger.month, younger.day) < (older.month, older.day)
+        )
+
+    parent_first, parent_last = bounds(parent)
+    child_first, child_last = bounds(child)
+    too_young = parent_first and child_last and age(parent_first, child_last) < 15
+    too_old = parent_last and child_first and age(parent_last, child_first) > 70
+    return not (too_young or too_old)

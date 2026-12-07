@@ -2,7 +2,7 @@ import gettext
 import sqlite3
 from zipfile import BadZipFile
 
-from ..dates import KINDS, GeneDate, Point
+from ..dates import KINDS, GeneDate, Point, possible_parent_age
 from .gtk import Adw, Gio, GLib, Gtk, Pango
 
 _ = gettext.gettext
@@ -150,12 +150,20 @@ def choose(win, title, lookup, picked):
     search.grab_focus()
 
 
-def choose_person(win, picked, exclude=(), *, sex=None):
+def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None):
+    births = {}
+    if child_birth and child_birth.start:
+        births = {
+            row["person_id"]: GeneDate.from_row(row)
+            for row in win.store.rows("SELECT * FROM vitals WHERE type='birth'")
+        }
+
     def lookup(query):
         rows = win.store.people(query)
         return [
             (p["id"], win.person_caption(p)) for p in rows
             if p["id"] not in exclude and (sex is None or p["sex"] in (sex, "unknown"))
+            and possible_parent_age(births.get(p["id"]), child_birth)
         ]
 
     choose(win, "Wybierz osobę", lookup, picked)
