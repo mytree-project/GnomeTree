@@ -1,10 +1,10 @@
 # GnomeTree
 
-GnomeTree jest lokalnym archiwum genealogicznym dla Linuksa. Interaktywne drzewo, kartoteka osób i biblioteka zdjęć oraz dokumentów korzystają z jednej bazy SQLite. Aplikacja używa polskiego interfejsu GTK 4 i libadwaita oraz ustawionego w GNOME jasnego lub ciemnego motywu. Do prowadzenia archiwum wystarcza konto użytkownika na komputerze.
+GnomeTree jest lokalnym archiwum genealogicznym dla Linuksa. Interaktywne drzewo, mapa wydarzeń, kartoteka osób i biblioteka zdjęć oraz dokumentów korzystają z jednej bazy SQLite. Aplikacja używa polskiego interfejsu GTK 4 i libadwaita oraz ustawionego w GNOME jasnego lub ciemnego motywu. Do prowadzenia archiwum wystarcza konto użytkownika na komputerze.
 
 ## Uruchomienie
 
-Potrzebne są Python 3.11 lub nowszy, PyGObject, GTK 4, libadwaita **1.5 lub nowsza**, Pycairo z integracją GI oraz Poppler GLib. Odpowiednie wersje tych bibliotek są dostępne m.in. w Ubuntu 24.04 i Debianie 13. Użyj systemowego interpretera Python, który widzi pakiety GI dystrybucji.
+Potrzebne są Python 3.11 lub nowszy, PyGObject, GTK 4, libadwaita **1.5 lub nowsza**, Pycairo z integracją GI, Poppler GLib oraz libshumate 1.x. Odpowiednie wersje tych bibliotek są dostępne m.in. w Ubuntu 24.04 i Debianie 13. Użyj systemowego interpretera Python, który widzi pakiety GI dystrybucji.
 
 Wykonaj poniższe polecenia w katalogu źródeł.
 
@@ -13,7 +13,7 @@ Wykonaj poniższe polecenia w katalogu źródeł.
 /usr/bin/python3 -m gnometree
 ```
 
-Skrypt instaluje zależności pakietami systemowymi przez APT lub DNF i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Samo GnomeTree pracuje offline. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
+Skrypt instaluje zależności pakietami systemowymi przez APT lub DNF i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Archiwum działa lokalnie. Widok mapy pobiera kafelki OpenStreetMap dla oglądanego obszaru i korzysta z pamięci podręcznej. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
 
 Instalacja wpisu menu GNOME dla bieżącego użytkownika jest opcjonalna.
 
@@ -54,6 +54,14 @@ Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na d
 Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Datę i miejsce ślubu można podać już przy dodawaniu małżonka, a później zmienić we wpisie ślubu na osi życia. W profilu każdej osoby można podać także nazwisko używane po ślubie. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
 
 Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około** lub **Między**. W znanej dacie wymagany jest tylko rok. Przy przedziale każda granica ma własną precyzję. Na przykład „między majem 1850 a 1860” zachowuje miesiąc na pierwszej granicy i sam rok na drugiej. Reguły sortowania opisuje [dokumentacja techniczna](docs/architektura.md).
+
+### Miejsca i mapa wydarzeń
+
+W formularzu osoby, ślubu lub wydarzenia zacznij wpisywać nazwę miejscowości. Wybierz podpowiedź, aby powiązać wydarzenie z zapisanym miejscem. Obok każdej podpowiedzi widać współrzędne, jeśli są znane. Możesz też wpisać samą nazwę. Nazwy ze starszych archiwów są dostępne w podpowiedziach po otwarciu bazy.
+
+Rozwiń **Współrzędne geograficzne**, aby podać szerokość i długość w stopniach dziesiętnych. Uzupełnienie lub poprawienie współrzędnych wybranego miejsca aktualizuje jego położenie dla wszystkich powiązanych wydarzeń. Miejsca bez współrzędnych pozostają widoczne na linii życia.
+
+W zakładce **Mapa** wybierz **Rodzaje wydarzeń**, aby zmienić filtry. Kliknij pinezkę, aby przeczytać o wydarzeniu. Liczba na pinezce oznacza grupę wydarzeń. Kliknij ją i wybierz wpis z listy. Imię uczestnika w dymku otwiera jego profil. **Pokaż na drzewie** przenosi do tej osoby w drzewie, a kliknięcie nazwy miejsca w profilu przybliża je na mapie.
 
 ### Fotografie i dokumenty
 

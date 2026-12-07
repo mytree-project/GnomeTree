@@ -11,6 +11,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family
 from gnometree.media import Library
+from gnometree.places import Place
 from gnometree.tree import Navigation, layout
 
 PNG = base64.b64decode(
@@ -68,6 +69,40 @@ class Archive(unittest.TestCase):
         path = self.base / "fikcyjny.png"
         path.write_bytes(PNG)
         return path, self.lib.import_file(path)
+
+    def test_place_migration_from_named_events(self):
+        with sqlite3.connect(":memory:") as db:
+            migrate(db, 3)
+            for place in ("Toruń", "Toruń", ""):
+                db.execute("INSERT INTO event(type,place) VALUES('baptism',?)", (place,))
+            migrate(db)
+            self.assertEqual(list(db.execute("SELECT name,latitude,longitude FROM place")),
+                             [("Toruń", None, None)])
+            self.assertEqual(list(db.execute("SELECT place_id FROM event ORDER BY id")),
+                             [(1,), (1,), (None,)])
+
+    def test_shared_coordinates_ambiguous_names_and_atomic_edits(self):
+        pid = self.person()
+        people = {pid: "subject"}
+        event = self.s.save_event("baptism", people, place="Łąki")
+        place_id = self.s.event(event)["place_id"]
+        self.s.set_vital(pid, "birth", GeneDate(), "łąki")
+        self.s.save_event("baptism", people, place=Place("Łąki", (0, 0), place_id), eid=event)
+        self.assertEqual(len(self.s.mapped_events()), 2)
+        self.assertEqual(self.s.vital(pid, "birth")["latitude"], 0)
+        for coords in ((20, None), (91, 0), (0, -181), (float("nan"), 0)):
+            with self.assertRaises(ValueError):
+                self.s.save_event("baptism", people, place=Place("Łąki", coords, place_id), eid=event)
+        self.assertEqual(self.s.event(event)["longitude"], 0)
+        self.s.set_vital(pid, "death", GeneDate(), "Łąki")
+        self.assertIsNone(self.s.vital(pid, "death")["latitude"])
+        self.assertEqual(len(self.s.suggest_places("ŁĄ")), 2)
+        copy = self.base / "places.gtree"
+        backup(self.s, copy)
+        self.s.save_event("baptism", people, place=Place("Łąki", (None, None), place_id), eid=event)
+        self.assertEqual(self.s.mapped_events(), [])
+        restore(self.s, copy)
+        self.assertEqual(len(self.s.mapped_events()), 2)
 
     def test_empty_first_home_reopen(self):
         self.assertIsNone(self.s.home)

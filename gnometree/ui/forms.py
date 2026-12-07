@@ -3,6 +3,7 @@ from gettext import gettext
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
 from .gtk import Gtk
+from .place_input import PlaceInput
 from .portrait import PortraitCrop
 from .widgets import (
     DateInput,
@@ -23,13 +24,13 @@ from .widgets import (
 
 
 class WeddingFields(Gtk.Box):
-    def __init__(self):
+    def __init__(self, store):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.date = DateInput(self, "Data ślubu", GeneDate())
-        self.place = entry(self, "Miejsce ślubu", "")
+        self.place = PlaceInput(self, store, "Miejsce ślubu")
 
     def values(self):
-        return {"wedding_date": self.date.value(), "wedding_place": self.place.get_text()}
+        return {"wedding_date": self.date.value(), "wedding_place": self.place.value()}
 
 
 class PersonForm(Dialog):
@@ -49,7 +50,7 @@ class PersonForm(Dialog):
                 self.share_parents = Gtk.CheckButton(label="Przypisz wspólnych rodziców", active=True)
                 self.body.append(self.share_parents)
             if action == "spouse":
-                self.wedding = WeddingFields()
+                self.wedding = WeddingFields(self.s)
                 self.body.append(self.wedding)
             else:
                 self.body.append(button("Wybierz istniejącą osobę", self.existing))
@@ -73,7 +74,7 @@ class PersonForm(Dialog):
             self.dates[kind] = DateInput(
                 self.body, "Data", GeneDate.from_row(row) if row else GeneDate()
             )
-            self.places[kind] = entry(self.body, "Miejsce", row["place"] if row else "")
+            self.places[kind] = PlaceInput(self.body, self.s, "Miejsce", row)
         self.notes = multiline(self.body, "Notatki", p["notes"] if pid else "")
         section(self.body, "Zdjęcie profilowe")
         self.portrait = p["portrait"] if pid else None
@@ -162,7 +163,7 @@ class PersonForm(Dialog):
             if value not in self.relations:
                 self.relations.append(value)
                 if action == "spouse":
-                    self.pending_weddings[pid] = WeddingFields()
+                    self.pending_weddings[pid] = WeddingFields(self.s)
             self.show_relations()
 
         choose_person(self.win, add, [self.pid], child_birth=child_birth)
@@ -217,7 +218,7 @@ class PersonForm(Dialog):
                 married_surname=self.married_surname.get_text(),
             )
             for kind, date in dates.items():
-                self.s.set_vital(pid, kind, date, self.places[kind].get_text())
+                self.s.set_vital(pid, kind, date, self.places[kind].value())
             if self.relation and self.relation[1] not in ("brother", "sister"):
                 self.link_to_anchor(pid)
             for group, other, _new in self.removed:
@@ -251,7 +252,7 @@ class EventForm(Dialog):
         self.body.append(self.kind)
         self.title = entry(self.body, "Nazwa wydarzenia", e["title"] if e else "")
         self.date = DateInput(self.body, "Data", GeneDate.from_row(e) if e else GeneDate())
-        self.place = entry(self.body, "Miejsce", e["place"] if e else "")
+        self.place = PlaceInput(self.body, self.s, "Miejsce", e)
         self.description = multiline(self.body, "Opis", e["description"] if e else "")
         section(self.body, "Uczestnicy")
         self.people = self.s.participants(eid) if e else {pid: "participant"}
@@ -318,7 +319,7 @@ class EventForm(Dialog):
             kind,
             self.people,
             self.date.value(),
-            self.place.get_text(),
+            self.place.value(),
             self.title.get_text(),
             contents(self.description),
             self.eid,

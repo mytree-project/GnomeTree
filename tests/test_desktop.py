@@ -1,14 +1,17 @@
 """Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
 
+import io
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
-from gnometree.family import Family
+from gnometree.family import Family, TYPES
+from gnometree.places import Place
 
 try:
     import gi
@@ -16,6 +19,7 @@ try:
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
     gi.require_version("Poppler", "0.18")
+    gi.require_version("Shumate", "1.0")
     import cairo
 except (ValueError, ImportError):
     DISPLAY = False
@@ -23,6 +27,7 @@ else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Thumbnail
+    from gnometree.ui.map import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
 
@@ -83,6 +88,63 @@ class Desktop(unittest.TestCase):
         self.s.close()
         self.temp.cleanup()
         self.assertEqual(self.errors, [])
+
+    def test_map_clusters_filters_and_profile_navigation(self):
+        pid = self.s.save_person("Jan")
+        self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))
+        witness = self.s.save_person("Ewa")
+        event = self.s.save_event("baptism", {pid: "subject", witness: "participant"},
+                                  place=Place("Łowicz", (52.12, 19.96)))
+        self.w.changed(pid)
+        image = io.BytesIO()
+        cairo.ImageSurface(cairo.FORMAT_ARGB32, 256, 256).write_to_png(image)
+        tile = GLib.Bytes.new(image.getvalue())
+
+        class LocalTiles(Shumate.DataSource):
+            def do_start_request(self, x, y, zoom, _cancellable):
+                request = Shumate.DataSourceRequest.new(x, y, zoom)
+                request.emit_data(tile, True)
+                return request
+
+        source = Shumate.RasterRenderer.new_full(
+            "test", "Test", "Test", "", 0, 19, 256, Shumate.MapProjection.MERCATOR, LocalTiles()
+        )
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            click(self.w.details, "Łowicz")
+        self.assertEqual(self.w.view, "map")
+        page = self.w.map_page
+        self.assertAlmostEqual(page.viewport.get_latitude(), 52.1)
+        self.assertEqual(len(page.layer.get_markers()), 2)
+        page.viewport.set_zoom_level(6)
+        pump()
+        group, = page.layer.get_markers()
+        pin = group.get_child()
+        pin.popup()
+        pump()
+        click(pin.get_popover(), self.w.event_caption(event))
+        click(pin.get_popover(), "Ewa")
+        self.assertEqual((self.w.view, self.w.nav.detail), ("map", witness))
+        page.filters["birth"].set_active(False)
+        marker, = page.layer.get_markers()
+        self.assertEqual(marker.get_child().get_tooltip_text(), "Chrzest")
+        marker.get_child().popup()
+        pump()
+        click(marker.get_child().get_popover(), "Jan")
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual((self.w.view, self.w.nav.center), ("tree", pid))
+
+    def test_place_suggestion_and_shared_coordinates_from_forms(self):
+        pid = self.s.save_person("Anna")
+        self.s.set_vital(pid, "birth", GeneDate(), "Łódź")
+        form = EventForm(self.w, pid).open()
+        form.kind.set_selected(list(TYPES).index("baptism"))
+        form.place.set_text("łó")
+        click(form.place.suggestions, "Łódź · bez współrzędnych")
+        form.place.latitude.set_text("51,76")
+        form.place.longitude.set_text("19,46")
+        click(form.dialog, "Zapisz")
+        self.assertEqual(len(self.s.mapped_events()), 2)
+        self.assertEqual(self.s.vital(pid, "birth")["longitude"], 19.46)
 
     def test_first_person_edit_modal_and_cancel(self):
         self.assertTrue(self.w.get_mapped())

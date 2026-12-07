@@ -1,6 +1,7 @@
 """Generate 96 fictional people only when the caller provides an empty archive."""
 
 from .dates import GeneDate, Point
+from .places import Place
 
 FEMALE = (
     "Anna",
@@ -53,7 +54,7 @@ def populate(s):
             "Postać fikcyjna z archiwum demonstracyjnego.",
             sex="female" if female else "male",
         )
-        s.set_vital(pid, "birth", GeneDate("about", Point(year)), "Poznań")
+        s.set_vital(pid, "birth", GeneDate("about", Point(year)), Place("Poznań", (52.408, 16.934)))
         serial += 1
         return pid
 
@@ -76,7 +77,7 @@ def populate(s):
             "marriage",
             {root: "spouse", partner: "spouse"},
             GeneDate("exact", Point(1922, 5)),
-            "Gniezno",
+            Place("Gniezno", (52.535, 17.595)),
         )
         children = []
         for i in range(8):
@@ -92,7 +93,7 @@ def populate(s):
             "custom",
             {pid: "participant" for pid in (root, partner, *children[:2])},
             GeneDate("between", Point(1925), Point(1927, 5)),
-            "Poznań",
+            Place("Poznań", (52.408, 16.934)),
             "Przeprowadzka rodziny",
             "Wspólny wpis demonstracyjny na liniach życia czterech osób.",
         )

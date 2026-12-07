@@ -10,6 +10,7 @@ from .details import Details, EventDetails
 from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
+from .map import EventMap
 from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
 
 
@@ -90,6 +91,8 @@ class Window(Adw.ApplicationWindow):
         frame.set_content(panes)
         self.stack.add_titled_with_icon(self.tree_page(), "tree", "Drzewo", "view-grid-symbolic")
         self.stack.add_titled_with_icon(self.people_page(), "people", "Osoby", "system-users-symbolic")
+        self.map_page = EventMap(self)
+        self.stack.add_titled_with_icon(self.map_page, "map", "Mapa", "mark-location-symbolic")
         self.media_page = MediaPage(self)
         self.stack.add_titled_with_icon(self.media_page, "media", "Media", "folder-pictures-symbolic")
         self.stack.connect("notify::visible-child-name", self.switched)
@@ -200,6 +203,8 @@ class Window(Adw.ApplicationWindow):
     def switched(self, *_args):
         if self.view == "people":
             self.people_refresh()
+        elif self.view == "map":
+            self.map_page.refresh()
         elif self.view == "media":
             self.media_page.refresh()
             self.inspect(None)
@@ -251,6 +256,10 @@ class Window(Adw.ApplicationWindow):
             self.stack.set_visible_child_name("tree")
         self.inspect(pid)
 
+    def show_place(self, event):
+        self.stack.set_visible_child_name("map")
+        self.map_page.focus(event)
+
     def focus_person(self, pid, more=False):
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
@@ -288,6 +297,8 @@ class Window(Adw.ApplicationWindow):
             self.media_page.refresh()
         elif self.view == "people":
             self.people_refresh()
+        elif self.view == "map":
+            self.map_page.refresh()
         self.inspect(detail if detail is not None else self.nav.detail)
 
     def person_form(self, pid=None, relation=None):
@@ -311,6 +322,7 @@ class Window(Adw.ApplicationWindow):
             def apply():
                 backup.restore(self.store, path)
                 self.nav = Navigation(self.store.home)
+                self.map_page.positioned = False
                 self.canvas.fit()
                 self.stack.set_visible_child_name("tree")
                 self.changed()

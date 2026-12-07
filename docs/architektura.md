@@ -1,6 +1,6 @@
 # Architektura GnomeTree
 
-Punktem wejścia jest `python3 -m gnometree`. Proces aplikacji otwiera jedno lokalne archiwum. Komponenty domenowe korzystają wyłącznie z biblioteki standardowej Pythona. Zależności GTK, Cairo i Poppler skupia warstwa prezentacji.
+Punktem wejścia jest `python3 -m gnometree`. Proces aplikacji otwiera jedno lokalne archiwum. Komponenty domenowe korzystają wyłącznie z biblioteki standardowej Pythona. Zależności GTK, Cairo, Poppler i libshumate skupia warstwa prezentacji.
 
 | Moduł | Odpowiedzialność |
 | --- | --- |
@@ -21,7 +21,8 @@ Schemat początkowy zawiera [schema.sql](../gnometree/schema.sql). Druga migracj
 | `person` | Imiona i nazwisko, notatki, opcjonalne zdjęcie profilowe, płeć |
 | `settings` | Jeden rekord z kluczem obcym do osoby wyróżnionej |
 | `relationship` | Skierowana relacja rodzica z dzieckiem lub uporządkowana para jawnie podanego rodzeństwa |
-| `event` | Typ, opcjonalna nazwa, miejsce i opis wydarzenia |
+| `event` | Typ, opcjonalna nazwa, odnośnik do miejsca i opis wydarzenia |
+| `place` | Nazwa miejsca i opcjonalna para współrzędnych w stopniach dziesiętnych |
 | `event_participant` | Para wydarzenie–osoba z rolą osoby głównej, małżonka lub uczestnika |
 | `genealogical_date` | Jeden wiersz na wydarzenie, rodzaj daty i wartości obu granic |
 | `spouses`, `vitals` | Widoki małżonków oraz narodzin i śmierci danej osoby |
