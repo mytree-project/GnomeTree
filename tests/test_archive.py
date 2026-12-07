@@ -1,0 +1,368 @@
+import base64
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+from gnometree.backup import backup, restore
+from gnometree.database import MIGRATIONS, migrate
+from gnometree.dates import GeneDate, Point
+from gnometree.demo import populate
+from gnometree.family import Family
+from gnometree.media import Library
+from gnometree.tree import Navigation, layout
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+)
+
+
+class Dates(unittest.TestCase):
+    def test_precision_and_grammar(self):
+        for kind, expected in (
+            ("exact", "maj 1850"),
+            ("before", "przed majem 1850"),
+            ("after", "po maju 1850"),
+            ("about", "około maja 1850"),
+        ):
+            self.assertEqual(str(GeneDate(kind, Point(1850, 5))), expected)
+        self.assertEqual(str(GeneDate()), "")
+        self.assertEqual(str(GeneDate("exact", Point(1850))), "1850")
+        self.assertEqual(str(GeneDate("after", Point(1887, 6, 15))), "po 15 czerwca 1887")
+        self.assertEqual(
+            str(GeneDate("between", Point(1850, 5, 12), Point(1860))), "między 12 maja 1850 a 1860"
+        )
+
+    def test_invalid_calendar_and_interval(self):
+        Point(2000, 2, 29)
+        for args in ((1900, 2, 29), (1850, 4, 31), (2001, None, 4), (1980, 0, None), (2001, 1, 0)):
+            with self.assertRaises(ValueError):
+                Point(*args)
+        with self.assertRaises(ValueError):
+            GeneDate("between", Point(1900), Point(1899))
+        with self.assertRaises(ValueError):
+            GeneDate("between", Point(1900))
+
+    def test_predictable_order(self):
+        keys = ["after", "exact", "before", "about"]
+        ordered = sorted([GeneDate(), *[GeneDate(k, Point(1890)) for k in keys]], key=GeneDate.sort_key)
+        self.assertEqual([x.kind for x in ordered], ["before", "about", "exact", "after", "unknown"])
+
+
+class Archive(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.s = Family(self.base / "data")
+        self.lib = Library(self.s)
+
+    def tearDown(self):
+        self.s.close()
+        self.temp.cleanup()
+
+    def person(self, first="Anna"):
+        return self.s.save_person(first, "Testowa")
+
+    def image(self):
+        path = self.base / "fikcyjny.png"
+        path.write_bytes(PNG)
+        return path, self.lib.import_file(path)
+
+    def test_empty_first_home_reopen(self):
+        self.assertIsNone(self.s.home)
+        self.assertEqual(self.s.people(), [])
+        a, b = self.person(), self.person("Jan")
+        self.assertEqual(self.s.home, a)
+        self.s.set_home(b)
+        self.s.close()
+        self.s = Family(self.base / "data")
+        self.assertEqual(self.s.home, b)
+        self.assertEqual(len(self.s.people()), 2)
+        self.assertEqual(self.s.one("PRAGMA foreign_keys")[0], 1)
+
+    def test_family_graph_panel_and_reuse(self):
+        a, dad, mom, sib, partner, child = (self.person() for _ in range(6))
+        for op, other in (
+            ("father", dad),
+            ("mother", mom),
+            ("sister", sib),
+            ("spouse", partner),
+            ("son", child),
+        ):
+            self.s.relate(a, op, other)
+            self.s.relate(a, op, other)
+        self.assertCountEqual(self.s.relatives(a)["Rodzice"], [dad, mom])
+        self.assertEqual(self.s.relatives(a)["Dzieci"], [child])
+        self.assertEqual(self.s.relatives(a)["Małżonkowie"], [partner])
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [sib])
+        self.assertCountEqual(self.s.relatives(sib)["Rodzice"], [dad, mom])
+        self.assertNotIn((sib, 0), self.s.graph()[a])
+        self.assertEqual(self.s.person(sib)["sex"], "female")
+        self.assertEqual(len(self.s.people()), 6)
+        self.assertEqual(len(self.s.rows("SELECT id FROM event WHERE type='marriage'")), 1)
+
+    def test_cycle_and_atomic_person_form(self):
+        a, b, c = (self.person() for _ in range(3))
+        self.s.relate(a, "son", b)
+        self.s.relate(b, "daughter", c)
+        with self.assertRaises(sqlite3.IntegrityError), self.s.atomic():
+            self.person("Cofnięta")
+            self.s.relate(c, "son", a)
+        self.assertEqual(len(self.s.people()), 3)
+        with self.assertRaises(ValueError):
+            self.s.relate(a, "mother", a)
+
+    def test_dates_round_trip_and_search(self):
+        a = self.person("Żaneta")
+        for dt in (
+            GeneDate(),
+            GeneDate("exact", Point(1800)),
+            GeneDate("after", Point(1800, 5)),
+            GeneDate("before", Point(1800, 2, 1)),
+            GeneDate("about", Point(1800)),
+            GeneDate("between", Point(1800, 1), Point(1810)),
+        ):
+            self.s.set_vital(a, "birth", dt, "Kraków")
+            self.assertEqual(GeneDate.from_row(self.s.vital(a, "birth")), dt)
+        self.s.set_vital(a, "death", GeneDate("after", Point(1887, 6, 15)), "")
+        self.assertEqual([p["id"] for p in self.s.people("żaneta 1887")], [a])
+        self.assertEqual(len(self.s.people("1810")), 1)
+        self.assertEqual(len(self.s.people("15 czerwca 1887")), 1)
+        self.assertEqual(len(self.s.people("15.06.1887")), 1)
+        self.assertEqual(len(self.s.people("1887-06-15")), 1)
+
+    def test_shared_events_and_child_birth(self):
+        a, b, c, d, e = [self.person() for _ in range(5)]
+        self.s.relate(a, "son", c)
+        self.s.relate(b, "son", c)
+        self.s.set_vital(c, "birth", GeneDate("about", Point(1920)), "Poznań")
+        eid = self.s.save_event(
+            "custom",
+            dict.fromkeys((a, b, c, d, e), "participant"),
+            title="Przeprowadzka",
+            description="Wspólny wyjazd.",
+        )
+        for p in (a, b):
+            self.assertIn(
+                (self.s.vital(c, "birth")["id"], c), [(x["id"], ch) for x, ch in self.s.timeline(p)]
+            )
+        people = self.s.participants(eid)
+        del people[c]
+        self.s.save_event(
+            "custom",
+            people,
+            GeneDate("exact", Point(1925)),
+            title="Emigracja",
+            description="Wyjazd rodziny.",
+            eid=eid,
+        )
+        for p in people:
+            self.assertEqual(
+                [x["title"] for x, _ in self.s.timeline(p) if x["id"] == eid], ["Emigracja"]
+            )
+        self.assertNotIn(eid, [x["id"] for x, _ in self.s.timeline(c)])
+        self.s.relate(a, "spouse", b)
+        marriage = self.s.one("SELECT event_id FROM spouses WHERE a=?", (a,))[0]
+        self.s.save_event("marriage", self.s.participants(marriage), place="Gdynia", eid=marriage)
+        for p in (a, b):
+            self.assertEqual(
+                [x["place"] for x, _ in self.s.timeline(p) if x["type"] == "marriage"], ["Gdynia"]
+            )
+
+    def test_single_marker_per_owner_and_refocus(self):
+        populate(self.s)
+        graph, home = self.s.graph(), self.s.home
+        nav = Navigation(home)
+        view = layout(graph, home, 650, 480)
+        self.assertLess(len(view.nodes), len(self.s.people()))
+        self.assertEqual(
+            view.hidden, {k for k in view.nodes if any(p not in view.nodes for p, _ in graph[k])}
+        )
+        owner = next(pid for pid in view.hidden if pid != home)
+        nav.inspect(owner)
+        self.assertEqual(nav.center, home)
+        nav.focus(owner, True, view.nodes)
+        renewed = layout(graph, nav.center, 650, 480, nav.page, nav.earlier)
+        self.assertTrue(set(renewed.nodes) - set(view.nodes))
+        self.assertEqual(self.s.home, home)
+        self.assertEqual(layout({1: {(2, 1)}, 2: {(1, -1)}}, 1, 500, 350).hidden, set())
+
+    def test_marker_on_high_degree_center_pages(self):
+        graph = {0: {(i, 1) for i in range(1, 70)}}
+        for n in range(1, 70):
+            graph[n] = {(0, -1)}
+        nav = Navigation(0)
+        seen = set()
+        for _ in range(69):
+            v = layout(graph, 0, 600, 400, nav.page)
+            self.assertEqual(v.hidden, {0})
+            seen.update(v.nodes)
+            nav.focus(0, True)
+        self.assertEqual(seen, set(graph))
+
+    def test_media_import_annotations_unlink_and_delete(self):
+        a, b = self.person(), self.person()
+        source, mid = self.image()
+        self.assertEqual(self.lib.import_file(source), mid)
+        self.assertEqual(len(self.lib.items(unassigned=True)), 1)
+        self.lib.assign(mid, "person", a)
+        self.lib.portrait(a, mid)
+        aid = self.lib.annotate(mid, b, (0.1, 0.2, 0.3, 0.4))
+        self.lib.annotate(mid, b, (0.2, 0.2, 0.3, 0.4), aid)
+        self.assertEqual(self.s.one("SELECT x FROM annotation")[0], 0.2)
+        source.unlink()
+        self.assertEqual(self.lib.path(mid).read_bytes(), PNG)
+        self.assertEqual(self.lib.items(unassigned=True), [])
+        self.lib.assign(mid, "person", a, False)
+        self.assertIsNone(self.s.person(a)["portrait"])
+        self.assertEqual(len(self.s.rows("SELECT * FROM annotation")), 1)
+        self.lib.assign(mid, "person", b, False)
+        self.assertEqual(len(self.lib.items(unassigned=True)), 1)
+        self.assertEqual(len(self.s.rows("SELECT * FROM annotation")), 0)
+        self.lib.remove(mid)
+        self.assertFalse(any((self.s.root / "media").iterdir()))
+
+    def test_shared_document_and_removal_consequences(self):
+        a, b = self.person(), self.person()
+        doc = self.base / "akt.pdf"
+        doc.write_bytes(b"%PDF-1.4\nfixture")
+        mid = self.lib.import_file(doc)
+        e = self.s.save_event("marriage", {a: "spouse", b: "spouse"})
+        f = self.s.save_event("baptism", {b: "subject"})
+        for event in (e, f):
+            self.lib.assign(mid, "event", event)
+        self.lib.assign(mid, "person", a)
+        self.s.delete_person(a)
+        self.assertEqual(self.s.participants(e), {b: "spouse"})
+        self.assertEqual(len(self.lib.items(unassigned=True)), 0)
+        self.s.db.execute("DELETE FROM event WHERE id=?", (e,))
+        self.assertEqual(self.s.rows("SELECT event_id FROM event_media")[0][0], f)
+        self.lib.remove(mid)
+        self.assertTrue(doc.exists())
+        self.assertEqual(self.s.one("PRAGMA foreign_key_check"), None)
+
+    def test_backup_restore_and_rejected_backup(self):
+        a, b = self.person(), self.person("Jan")
+        source, mid = self.image()
+        self.lib.annotate(mid, a, (0, 0, 0.4, 0.4))
+        self.s.set_home(b)
+        archive = self.base / "backup.gtree"
+        backup(self.s, archive)
+        self.s.delete_person(b)
+        self.lib.remove(mid)
+        restore(self.s, archive)
+        self.assertEqual(self.s.home, b)
+        self.assertEqual(self.lib.path(mid).read_bytes(), source.read_bytes())
+        self.assertEqual(self.s.one("SELECT person_id FROM annotation")[0], a)
+        corrupt = self.base / "corrupt.gtree"
+        with ZipFile(archive) as src, ZipFile(corrupt, "w") as dst:
+            for n in src.namelist():
+                dst.writestr(n, b"uszkodzone" if n.startswith("media/") else src.read(n))
+        with self.assertRaises(ValueError):
+            restore(self.s, corrupt)
+        self.assertEqual(self.lib.path(mid).read_bytes(), PNG)
+        with self.assertRaises(ValueError):
+            backup(self.s, self.s.root / "archive.sqlite")
+
+    def test_lock_migration_and_interrupted_restore(self):
+        self.person()
+        with self.assertRaises(ValueError):
+            Family(self.s.root)
+        self.s.close()
+        root = self.base / "data"
+        root.rename(self.base / "data.restore-old")
+        self.s = Family(root)
+        self.assertEqual(len(self.s.people()), 1)
+        self.assertEqual(self.s.one("PRAGMA user_version")[0], len(MIGRATIONS))
+
+    def test_restore_earlier_schema(self):
+        old = self.base / "old.sqlite"
+        connection = sqlite3.connect(old)
+        migrate(connection, 1)
+        connection.execute("INSERT INTO person(given) VALUES('Barbara')")
+        connection.execute("UPDATE settings SET home=1")
+        connection.commit()
+        connection.close()
+        archive = self.base / "previous.gtree"
+        with ZipFile(archive, "w") as z:
+            z.write(old, "archive.sqlite")
+        restore(self.s, archive)
+        self.assertEqual(self.s.person(self.s.home)["given"], "Barbara")
+        self.assertEqual(self.s.person(self.s.home)["sex"], "unknown")
+        self.assertEqual(self.s.one("PRAGMA user_version")[0], len(MIGRATIONS))
+
+    def test_image_creation_rolls_back_with_outer_edit(self):
+        with self.assertRaises(ValueError), self.s.atomic():
+            self.image()
+            raise ValueError("Anuluj")
+        self.assertFalse(self.lib.items())
+        self.assertFalse(any((self.s.root / "media").iterdir()))
+        self.assertTrue((self.base / "fikcyjny.png").exists())
+
+    def test_removing_and_reimporting_shared_file_in_transaction(self):
+        source, mid = self.image()
+        with self.assertRaises(ValueError), self.s.atomic():
+            self.lib.remove(mid)
+            raise ValueError("Anuluj")
+        self.assertEqual(self.lib.path(mid).read_bytes(), source.read_bytes())
+        with self.s.atomic():
+            self.lib.remove(mid)
+            new = self.lib.import_file(source)
+        self.assertEqual(self.lib.path(new).read_bytes(), source.read_bytes())
+
+    def test_edit_explicit_sibling_without_parent(self):
+        a, b = self.person(), self.person()
+        self.s.relate(a, "brother", b)
+        self.assertEqual(self.s.editable_relations(b)["Rodzeństwo"], [a])
+        self.assertEqual(self.s.relatives(b)["Rodzeństwo"], [a])
+        self.s.unlink(b, "Rodzeństwo", a)
+        self.assertFalse(self.s.graph().get(a))
+
+    def test_shared_parent_identifies_siblings_with_or_without_explicit_relation(self):
+        a, b, father, mother = (self.person() for _ in range(4))
+        self.s.relate(a, "father", father)
+        self.s.relate(b, "father", father)
+        self.s.relate(a, "mother", mother)
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
+        self.assertNotIn("Rodzeństwo", self.s.editable_relations(a))
+        self.s.relate(a, "brother", b)
+        self.assertCountEqual(self.s.relatives(b)["Rodzice"], [father, mother])
+        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
+        self.assertNotIn("Rodzeństwo", self.s.editable_relations(a))
+
+    def test_sibling_parent_defaults_preserve_existing_roles_and_can_be_disabled(self):
+        a, b, c, father, mother, other_father = (self.person() for _ in range(6))
+        self.s.relate(a, "father", father)
+        self.s.relate(a, "mother", mother)
+        self.s.relate(b, "father", other_father)
+        self.s.relate(a, "brother", b)
+        self.assertEqual(self.s.parent_roles(b), {other_father: "father", mother: "mother"})
+        self.s.relate(a, "sister", c, share_parents=False)
+        self.assertFalse(self.s.parent_roles(c))
+        self.assertEqual(self.s.editable_relations(a)["Rodzeństwo"], [c])
+
+    def test_repeated_marriage_uses_existing_event(self):
+        a, b = self.person(), self.person()
+        self.s.relate(a, "spouse", b)
+        with self.assertRaises(ValueError):
+            self.s.save_event("marriage", {a: "spouse", b: "spouse"}, place="Poznań")
+        self.assertEqual(len(self.s.rows("SELECT id FROM event WHERE type='marriage'")), 1)
+
+    def test_edit_marriage_rejects_an_existing_pair_without_changing_either_event(self):
+        a, b, c = self.person(), self.person(), self.person()
+        ab = {a: "spouse", b: "spouse"}
+        ac = {a: "spouse", c: "spouse"}
+        first = self.s.save_event("marriage", ab)
+        second = self.s.save_event("marriage", ac)
+        self.s.save_event("marriage", ab, place="Poznań", eid=first)
+        with self.assertRaises(ValueError):
+            self.s.save_event("marriage", {b: "spouse", a: "spouse"}, eid=second)
+        self.assertEqual(self.s.participants(first), ab)
+        self.assertEqual(self.s.participants(second), ac)
+
+    def test_demo_requires_empty_data(self):
+        self.person()
+        with self.assertRaises(ValueError):
+            populate(self.s)
+        self.assertEqual(len(self.s.people()), 1)

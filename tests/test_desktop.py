@@ -1,0 +1,524 @@
+"""Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
+
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from gnometree.dates import GeneDate, Point
+from gnometree.demo import populate
+from gnometree.family import Family
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    gi.require_version("Poppler", "0.18")
+    import cairo
+except (ValueError, ImportError):
+    DISPLAY = False
+else:
+    from gnometree.ui.forms import EventForm
+    from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
+    from gnometree.ui.library import MediaDialog, Thumbnail
+    from gnometree.ui.portrait import portrait_pixbuf
+    from gnometree.ui.window import Window
+
+    Adw.init()
+    DISPLAY = Gdk.Display.get_default() is not None
+
+
+def pump(duration=0.06):
+    context = GLib.MainContext.default()
+    end = time.monotonic() + duration
+    while time.monotonic() < end:
+        while context.pending():
+            context.iteration(False)
+        time.sleep(0.002)
+
+
+def descendants(w):
+    yield w
+    child = w.get_first_child()
+    while child:
+        yield from descendants(child)
+        child = child.get_next_sibling()
+
+
+def click(w, title):
+    for child in descendants(w):
+        if isinstance(child, Gtk.Button) and child.get_label() == title:
+            child.emit("clicked")
+            pump()
+            return
+    raise AssertionError(f"Brak przycisku {title}")
+
+
+@unittest.skipUnless(DISPLAY, "Wymaga GTK 4, libadwaita, Popplera i wyświetlacza")
+class Desktop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Gtk.Settings.get_default().set_property("gtk-enable-animations", False)
+        cls.app = Adw.Application(
+            application_id="io.github.saulgajda.GnomeTree.Test", flags=Gio.ApplicationFlags.NON_UNIQUE
+        )
+        cls.app.register(None)
+
+    def setUp(self):
+        self.errors = []
+        self.old_hook = sys.excepthook
+        sys.excepthook = lambda typ, value, tb: self.errors.append(value)
+        self.temp = tempfile.TemporaryDirectory()
+        self.s = Family(Path(self.temp.name) / "data")
+        self.w = Window(self.app, self.s)
+        self.w.present()
+        pump()
+
+    def tearDown(self):
+        self.w.destroy()
+        pump()
+        sys.excepthook = self.old_hook
+        self.s.close()
+        self.temp.cleanup()
+        self.assertEqual(self.errors, [])
+
+    def test_first_person_edit_modal_and_cancel(self):
+        self.assertTrue(self.w.get_mapped())
+        self.assertTrue(self.w.empty.get_mapped())
+        self.assertEqual(self.w.view, "tree")
+        click(self.w.empty, "Dodaj pierwszą osobę")
+        dialog = self.w.get_visible_dialog()
+        self.assertIsInstance(dialog, Adw.Dialog)
+        fields = [x for x in descendants(dialog) if isinstance(x, Gtk.Entry)]
+        fields[0].set_text("Helena")
+        fields[1].set_text("Próbna")
+        click(dialog, "Zapisz")
+        self.assertFalse(self.w.empty.get_visible())
+        self.assertEqual(set(self.w.canvas.scene.nodes), {self.s.home})
+        self.assertTrue(self.w.details.get_mapped())
+        click(self.w.details, "Edytuj")
+        dialog = self.w.get_visible_dialog()
+        next(x for x in descendants(dialog) if isinstance(x, Gtk.Entry)).set_text("Anulowana")
+        click(dialog, "Anuluj")
+        self.assertEqual(self.s.person(self.s.home)["given"], "Helena")
+        form = self.w.person_form(self.s.home)
+        form.given.set_text("Ewa")
+        form.dates["birth"].mode.set_selected(1)
+        form.dates["birth"].fields[0][0].set_text("1890")
+        form.dates["birth"].fields[0][1].set_text("2")
+        form.dates["birth"].fields[0][2].set_text("30")
+        click(form.dialog, "Zapisz")
+        self.assertTrue(form.error.get_visible())
+        self.assertEqual(self.s.person(self.s.home)["given"], "Helena")
+        form.dates["birth"].fields[0][2].set_text("")
+        click(form.dialog, "Zapisz")
+        self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
+
+    def test_tree_marker_click_panel_and_people(self):
+        populate(self.s)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        home = self.s.home
+        pid = next(p for p in canvas.scene.hidden if p != home)
+        x, y = canvas.scene.nodes[pid]
+        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        pump()
+        self.assertEqual(self.w.nav.center, pid)
+        self.assertEqual(self.s.home, home)
+        self.assertIsNone(self.w.nav.detail)
+        self.w.inspect(home)
+        pump()
+        before = canvas.scene
+        parent = self.s.relatives(home)["Rodzice"][0]
+        from gnometree.family import name
+
+        click(self.w.details, name(self.s.person(parent)))
+        self.assertEqual(self.w.nav.detail, parent)
+        self.assertIs(canvas.scene, before)
+        self.assertEqual(self.w.nav.center, pid)
+        if parent == pid:
+            self.w.inspect(home)
+            parent = home
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual(self.w.nav.center, parent)
+        self.w.stack.set_visible_child_name("people")
+        self.w.query.set_search_delay(0)
+        self.w.query.set_text("1900")
+        pump()
+        self.assertEqual(self.w.people_list.get_row_at_index(0).person_id, home)
+
+    def test_collapse_and_reopen_branch_without_changing_center(self):
+        center, sibling, parent, child = [self.s.save_person(name) for name in ("Jan", "Ewa", "Anna", "Ola")]
+        self.s.relate(center, "sister", sibling)
+        self.s.relate(center, "mother", parent)
+        self.s.relate(sibling, "mother", parent)
+        self.s.relate(sibling, "daughter", child)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertIn(child, canvas.scene.nodes)
+
+        class RightClick:
+            def get_current_button(self):
+                return 3
+
+        x, y = canvas.scene.nodes[sibling]
+        canvas.hit(RightClick(), 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+        click(canvas.pop, "Zwiń gałąź")
+        self.assertEqual(set(canvas.scene.nodes), {center, sibling, parent})
+        x, y = canvas.scene.nodes[sibling]
+        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        pump()
+        self.assertIn(child, canvas.scene.nodes)
+        self.assertEqual(self.w.nav.center, center)
+
+    def test_person_editor_only_offers_unassigned_parent_roles(self):
+        person = self.s.save_person("Jan")
+        father = self.s.save_person("Adam", sex="male")
+        mother = self.s.save_person("Ewa")
+        replacement = self.s.save_person("Paweł")
+        self.s.relate(father, "son", person)
+        self.s.relate(person, "mother", mother)
+        self.w.changed()
+        form = self.w.person_form(pid=person)
+
+        def choices():
+            return {item.get_string() for item in form.action.get_model()}
+
+        self.assertNotIn("Dodaj ojca", choices())
+        self.assertNotIn("Dodaj matkę", choices())
+        detach = next(
+            w for w in descendants(form.related)
+            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Odłącz relację"
+        )
+        detach.emit("clicked")
+        self.assertIn("Dodaj ojca", choices())
+        self.assertNotIn("Dodaj matkę", choices())
+        form.action.set_selected(form.available_actions.index("father"))
+        click(form.dialog, "Wybierz osobę")
+        click(self.w.get_visible_dialog(), "Paweł")
+        self.assertNotIn("Dodaj ojca", choices())
+        click(form.dialog, "Zapisz")
+        self.assertEqual(self.s.parent_roles(person), {replacement: "father", mother: "mother"})
+
+    def test_parent_chooser_filters_by_age_at_childbirth(self):
+        child = self.s.save_person("Jan")
+        self.s.set_vital(child, "birth", GeneDate("exact", Point(1950, 6, 10)), "")
+        for name, day in (
+            ("Za młody", Point(1935, 6, 11)),
+            ("Ma 15 lat", Point(1935, 6, 10)),
+            ("Ma 70 lat", Point(1879, 6, 11)),
+            ("Za stary", Point(1879, 6, 10)),
+        ):
+            person = self.s.save_person(name, sex="male")
+            self.s.set_vital(person, "birth", GeneDate("exact", day), "")
+        self.s.save_person("Nieznany wiek")
+        self.w.changed()
+
+        def verify_chooser():
+            chooser = self.w.get_visible_dialog()
+            labels = {
+                (w.get_label() or "").split(" · ", 1)[0]
+                for w in descendants(chooser) if isinstance(w, Gtk.Button)
+            }
+            self.assertTrue({"Ma 15 lat", "Ma 70 lat", "Nieznany wiek"} <= labels)
+            self.assertFalse({"Za młody", "Za stary"} & labels)
+            click(chooser, "Anuluj")
+
+        form = self.w.person_form(relation=(child, "father"))
+        click(form.dialog, "Wybierz istniejącą osobę")
+        verify_chooser()
+        click(form.dialog, "Anuluj")
+        form = self.w.person_form(pid=child)
+        click(form.dialog, "Wybierz osobę")
+        verify_chooser()
+
+    def test_uncles_and_aunts_flank_the_parents_of_the_center(self):
+        center = self.s.save_person("Dziecko")
+
+        def add(anchor, relation, given, surname):
+            pid = self.s.save_person(given, surname)
+            self.s.relate(anchor, relation, pid)
+            return pid
+
+        father = add(center, "father", "Włodzimierz", "Gajda")
+        mother = add(center, "mother", "Danuta", "Wiśniewska")
+        add(father, "father", "Eugeniusz", "Gajda")
+        add(father, "mother", "Alfreda", "Gajda")
+        add(mother, "father", "Tadeusz", "Wiśniewski")
+        add(mother, "mother", "Wanda", "Wiśniewska")
+        maria = add(mother, "sister", "Maria", "Wiśniewska")
+        andrzej = add(father, "brother", "Andrzej", "Gajda")
+        piotr = add(mother, "brother", "Piotr", "Wiśniewski")
+        for given in ("Krzysztof", "Leszek"):
+            child = add(father, "son", given, "Gajda")
+            self.s.relate(mother, "son", child)
+        self.s.set_vital(maria, "birth", GeneDate("exact", Point(1953)), "")
+        self.s.set_vital(piotr, "birth", GeneDate("exact", Point(1955)), "")
+        self.w.changed()
+        pump()
+        nodes = self.w.canvas.scene.nodes
+        row = sorted((p for p in nodes if nodes[p][1] == nodes[father][1]), key=nodes.get)
+        self.assertEqual(row, [andrzej, father, mother, piotr, maria])
+        self.assertEqual(self.s.spouse_pairs(), set())
+
+    def test_existing_relation_and_shared_event_form(self):
+        a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
+        self.w.changed(a)
+        form = self.w.person_form(relation=(a, "spouse"))
+        form.wedding.date.mode.set_selected(1)
+        form.wedding.date.fields[0][0].set_text("1978")
+        form.wedding.place.set_text("Kraków")
+        form.married_surname.set_text("Nowak")
+        click(form.dialog, "Wybierz istniejącą osobę")
+        click(self.w.get_visible_dialog(), "Anna")
+        self.assertEqual(len(self.s.people()), 2)
+        self.assertEqual(self.s.relatives(a)["Małżonkowie"], [b])
+        wedding = self.s.event(self.s.one("SELECT event_id FROM spouses WHERE a=?", (a,))[0])
+        self.assertEqual((wedding["year"], wedding["place"]), (1978, "Kraków"))
+        self.assertEqual([p["id"] for p in self.s.people("Nowak")], [b])
+        f = EventForm(self.w, a).open()
+        f.title.set_text("Podróż")
+        f.description.get_buffer().set_text("Wspólny wyjazd do Krakowa.")
+        click(f.dialog, "Dodaj uczestnika")
+        click(self.w.get_visible_dialog(), "Anna")
+        click(f.dialog, "Zapisz")
+        eid = self.s.one("SELECT id FROM event WHERE title='Podróż'")[0]
+        self.assertEqual(set(self.s.participants(eid)), {a, b})
+        details = self.w.event_detail(eid)
+        click(details.dialog, "Anna")
+        self.assertEqual(self.w.nav.detail, b)
+        self.assertEqual(self.w.nav.center, a)
+
+    def test_add_relative_buttons_follow_person_and_known_parents(self):
+        root = self.s.save_person("Jan", sex="male")
+        father = self.s.save_person("Tomasz", sex="male")
+        self.s.relate(father, "son", root)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+
+        def press(pid, dx, dy):
+            x, y = canvas.scene.nodes[pid]
+            canvas.hit(canvas.click, 1, canvas.ox + (x + dx) * canvas.scale, canvas.oy + (y + dy) * canvas.scale)
+            pump()
+
+        press(root, 0, 42)
+        self.assertEqual(set(canvas.relation_buttons), {
+            "mother", "spouse", "brother", "sister", "son", "daughter",
+        })
+        self.assertGreater(canvas.relation_buttons["spouse"][0], 0)
+        self.assertEqual(canvas.relation_buttons["brother"], (-109, -18))
+        self.assertEqual(canvas.relation_buttons["sister"], (-109, 18))
+        press(root, *canvas.relation_buttons["spouse"])
+        dialog = self.w.get_visible_dialog()
+        fields = [w for w in descendants(dialog) if isinstance(w, Gtk.Entry)]
+        fields[0].set_text("Anna")
+        click(dialog, "Zapisz")
+        spouse, = self.s.relatives(root)["Małżonkowie"]
+        self.assertEqual(self.s.person(spouse)["sex"], "female")
+
+        press(spouse, 0, 42)
+        self.assertLess(canvas.relation_buttons["spouse"][0], 0)
+        self.assertEqual(canvas.relation_buttons["brother"], (109, -18))
+        self.assertEqual(canvas.relation_buttons["sister"], (109, 18))
+        for action, title in (("brother", "Dodaj brata"), ("sister", "Dodaj siostrę")):
+            press(spouse, *canvas.relation_buttons[action])
+            dialog = self.w.get_visible_dialog()
+            self.assertEqual(dialog.get_title(), title)
+            click(dialog, "Anuluj")
+            press(spouse, 0, 42)
+
+    def test_profile_orders_relatives_by_role_and_date(self):
+        pid = self.s.save_person("Osoba")
+        mother = self.s.save_person("Matka")
+        father = self.s.save_person("Ojciec", sex="male")
+        self.s.relate(pid, "mother", mother)
+        self.s.relate(father, "son", pid)
+
+        for given, when in (
+            ("Bez daty ślubu", GeneDate()),
+            ("Późniejsze małżeństwo", GeneDate("exact", Point(1952))),
+            ("Wcześniejsze małżeństwo", GeneDate("about", Point(1950))),
+        ):
+            spouse = self.s.save_person(given)
+            self.s.save_event("marriage", {pid: "spouse", spouse: "spouse"}, when)
+
+        for given, when in (
+            ("Bez daty narodzin", GeneDate()),
+            ("Młodsze dziecko", GeneDate("exact", Point(1955, 6))),
+            ("Starsze dziecko", GeneDate("exact", Point(1955, 2))),
+        ):
+            child = self.s.save_person(given)
+            self.s.relate(pid, "daughter", child)
+            self.s.set_vital(child, "birth", when, "")
+
+        self.w.changed(pid)
+        self.w.inspect(pid)
+        profile = self.w.details.scroller.get_child().get_child()
+        links = [
+            w.get_child().get_label() for w in descendants(profile)
+            if w.get_parent() == profile and w.has_css_class("person-link")
+        ]
+        self.assertEqual(links, [
+            "Ojciec", "Matka",
+            "Wcześniejsze małżeństwo", "Późniejsze małżeństwo", "Bez daty ślubu",
+            "Starsze dziecko", "Młodsze dziecko", "Bez daty narodzin",
+        ])
+
+    def test_initials_use_first_given_name_and_last_part_of_birth_surname(self):
+        pid = self.s.save_person("Łucja Maria", "Nowak–Żak", married_surname="Kowalska")
+        self.w.changed(pid)
+        pump()
+        self.assertEqual(self.w.canvas.card(pid)[3], "ŁŻ")
+        avatar = next(w for w in descendants(self.w.details) if isinstance(w, Adw.Avatar))
+        self.assertEqual(avatar.get_text(), "Ł Ż")
+
+    def test_select_profile_photo_from_file(self):
+        pid = self.s.save_person("Teresa")
+        self.w.changed(pid)
+        form = self.w.person_form(pid)
+        path = Path(self.temp.name) / "portret.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 32, 32) as surface:
+            surface.write_to_png(str(path))
+
+        def open_chooser():
+            click(form.dialog, "Z pliku")
+            chooser = next(
+                w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.FileChooserDialog)
+            )
+            self.assertTrue(chooser.get_mapped())
+            return chooser
+
+        open_chooser().close()
+        pump()
+        self.assertIsNone(form.portrait)
+        chooser = open_chooser()
+        selected = Gio.File.new_for_path(str(path))
+        chooser.set_file(selected)
+        for _ in range(20):
+            pump()
+            file = chooser.get_file()
+            if file and file.equal(selected):
+                break
+        chooser.emit("response", Gtk.ResponseType.ACCEPT)
+        pump()
+        self.assertEqual(form.portrait, str(path))
+        click(form.dialog, "Zapisz")
+        mid = self.s.person(pid)["portrait"]
+        self.assertEqual(self.w.lib.item(mid)["name"], path.name)
+
+    def test_wedding_fields_in_person_relationship_editor(self):
+        a = self.s.save_person("Jan")
+        b = self.s.save_person("Anna")
+        self.w.changed(a)
+        form = self.w.person_form(a)
+        form.action.set_selected(form.available_actions.index("spouse"))
+        click(form.dialog, "Wybierz osobę")
+        click(self.w.get_visible_dialog(), "Anna")
+        wedding = form.pending_weddings[b]
+        wedding.date.mode.set_selected(1)
+        wedding.date.fields[0][0].set_text("1950")
+        wedding.place.set_text("Opole")
+        click(form.dialog, "Zapisz")
+        event = self.s.event(self.s.one("SELECT event_id FROM spouses WHERE a=?", (a,))[0])
+        self.assertEqual((event["year"], event["place"]), (1950, "Opole"))
+
+    def test_crop_and_thumbnail_use_the_selected_source_pixels(self):
+        pid = self.s.save_person("Anna")
+        path = Path(self.temp.name) / "panorama.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 200) as surface:
+            cr = cairo.Context(surface)
+            cr.set_source_rgb(1, 0, 0)
+            cr.paint()
+            cr.rectangle(600, 0, 200, 200)
+            cr.set_source_rgb(0, 1, 0)
+            cr.fill()
+            surface.write_to_png(str(path))
+        original = path.read_bytes()
+        self.w.changed(pid)
+        form = self.w.person_form(pid)
+        form.set_image(str(path))
+        form.crop.zoom.set_value(2)
+        pump()
+        form.crop.begin()
+        form.crop.move(None, 1000, 0)
+        click(form.dialog, "Zapisz")
+        person = self.s.person(pid)
+        self.assertEqual((person["crop_x"], person["crop_zoom"]), (1, 2))
+        stored = self.w.lib.path(person["portrait"])
+        self.assertEqual(stored.read_bytes(), original)
+        self.assertEqual(portrait_pixbuf(stored, person, 24).get_pixels()[:3], bytes([0, 255, 0]))
+
+        self.w.stack.set_visible_child_name("media")
+        pump()
+        tile = next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail))
+        factor = tile.get_scale_factor()
+        expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
+        self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
+
+    def test_photo_tag_navigation_and_pdf_preview(self):
+        pid = self.s.save_person("Teresa")
+        self.w.changed()
+        self.w.stack.set_visible_child_name("media")
+        path = Path(self.temp.name) / "rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 100) as surface:
+            cr = cairo.Context(surface)
+            cr.set_source_rgb(0.5, 0.2, 0.3)
+            cr.paint()
+            surface.write_to_png(str(path))
+        mid = self.w.import_validated(str(path))
+        path.unlink()
+        d = MediaDialog(self.w, mid).open()
+        pump()
+        v = d.preview
+        x, y, w, h = v.bounds
+        d.mode(True)
+        v.begin(None, x + 0.1 * w, y + 0.1 * h)
+        v.end(None, 0.3 * w, 0.4 * h)
+        pump()
+        click(self.w.get_visible_dialog(), "Teresa")
+        rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
+        for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
+            self.assertAlmostEqual(rect[key], n)
+        v.begin(None, x + 0.2 * w, y + 0.2 * h)
+        v.hit(None, 1, x + 0.2 * w, y + 0.2 * h)
+        pump()
+        self.assertEqual(self.w.nav.detail, pid)
+        self.assertEqual(self.w.view, "tree")
+        doc = Path(self.temp.name) / "akt.pdf"
+        with cairo.PDFSurface(str(doc), 200, 100) as surface:
+            cr = cairo.Context(surface)
+            for _ in range(2):
+                cr.show_text("Przyklad")
+                cr.show_page()
+        pdf = self.w.import_validated(str(doc))
+        eid = self.s.vital(pid, "birth")["id"]
+        self.w.lib.assign(pdf, "event", eid)
+        details = self.w.event_detail(eid)
+        click(details.dialog, "akt.pdf")
+        d = self.w.get_visible_dialog()
+        self.assertEqual(d.get_title(), "akt.pdf")
+        self.assertTrue(
+            any(isinstance(w, Gtk.Label) and w.get_label() == "1 / 2" for w in descendants(d))
+        )
+        d.close()
+
+    def test_themes_and_new_relative_on_tree(self):
+        a = self.s.save_person("Barbara")
+        self.w.changed()
+        f = self.w.person_form(relation=(a, "mother"))
+        f.given.set_text("Alicja")
+        click(f.dialog, "Zapisz")
+        parent = self.s.relatives(a)["Rodzice"][0]
+        self.assertIn(parent, self.w.canvas.scene.nodes)
+        for scheme in (
+            Adw.ColorScheme.FORCE_DARK,
+            Adw.ColorScheme.FORCE_LIGHT,
+            Adw.ColorScheme.DEFAULT,
+        ):
+            Adw.StyleManager.get_default().set_color_scheme(scheme)
+            pump()

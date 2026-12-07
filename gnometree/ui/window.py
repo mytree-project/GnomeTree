@@ -1,0 +1,327 @@
+from pathlib import Path
+
+from .. import backup
+from ..dates import GeneDate
+from ..family import TYPES, name
+from ..media import Library, file_type
+from ..tree import Navigation
+from .canvas import TreeCanvas, ink, rounded
+from .details import Details, EventDetails
+from .forms import PersonForm
+from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
+from .library import MediaDialog, MediaPage
+from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
+
+
+def motif(area, cr, w, h):
+    dark = Adw.StyleManager.get_default().get_dark()
+    green = "98dbb1" if dark else "32734f"
+    pale = "344d3e" if dark else "e3eee1"
+    cr.translate(w / 2, h / 2)
+    cr.set_line_width(2)
+    ink(cr, green)
+    for x in (-33, 33):
+        cr.move_to(x, -23)
+        cr.line_to(x, -3)
+        cr.line_to(0, -3)
+        cr.line_to(0, 20)
+        cr.stroke()
+    for x, y in ((-33, -25), (33, -25), (0, 23)):
+        rounded(cr, x - 21, y - 13, 42, 27, 6)
+        ink(cr, pale)
+        cr.fill_preserve()
+        ink(cr, green)
+        cr.stroke()
+        cr.arc(x - 9, y, 4, 0, 6.29)
+        cr.fill()
+        cr.move_to(x, y - 2)
+        cr.line_to(x + 12, y - 2)
+        cr.move_to(x, y + 3)
+        cr.line_to(x + 8, y + 3)
+        cr.stroke()
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, store, demo=False):
+        super().__init__(
+            application=app,
+            title="GnomeTree" + (" · Demo" if demo else ""),
+            default_width=1140,
+            default_height=760,
+        )
+        self.store = store
+        self.lib = Library(store)
+        self.nav = Navigation(store.home)
+        self.toasts = Adw.ToastOverlay()
+        self.set_content(self.toasts)
+        frame = Adw.ToolbarView()
+        self.toasts.set_child(frame)
+        self.stack = Adw.ViewStack(hexpand=True, vexpand=True)
+        header = Adw.HeaderBar()
+        header.pack_start(label("GnomeTree · Demo" if demo else "GnomeTree", "heading"))
+        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(switcher)
+        menu = Gio.Menu()
+        for action, title, fn in (
+            ("backup", "Utwórz kopię zapasową…", self.backup),
+            ("restore", "Przywróć kopię zapasową…", self.restore),
+        ):
+            a = Gio.SimpleAction.new(action, None)
+            a.connect("activate", lambda _a, _v, f=fn: f())
+            self.add_action(a)
+            menu.append(title, "win." + action)
+        header.pack_end(
+            Gtk.MenuButton(
+                icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+            )
+        )
+        frame.add_top_bar(header)
+        panes = Gtk.Paned(
+            orientation=Gtk.Orientation.HORIZONTAL,
+            shrink_start_child=False,
+            shrink_end_child=False,
+            resize_end_child=False,
+            resize_start_child=True,
+        )
+        panes.set_start_child(self.stack)
+        self.details = Details(self)
+        panes.set_end_child(self.details)
+        self.details.set_visible(False)
+        frame.set_content(panes)
+        self.stack.add_titled_with_icon(self.tree_page(), "tree", "Drzewo", "view-grid-symbolic")
+        self.stack.add_titled_with_icon(self.people_page(), "people", "Osoby", "system-users-symbolic")
+        self.media_page = MediaPage(self)
+        self.stack.add_titled_with_icon(self.media_page, "media", "Media", "folder-pictures-symbolic")
+        self.stack.connect("notify::visible-child-name", self.switched)
+        self.changed()
+
+    @property
+    def view(self):
+        return self.stack.get_visible_child_name()
+
+    def tree_page(self):
+        page = box(spacing=0)
+        bar = box(False, 10, 14)
+        titles = box(spacing=1)
+        titles.set_hexpand(True)
+        titles.append(label("Drzewo genealogiczne", "title-2"))
+        self.tree_sub = label("", "dim-label")
+        self.tree_sub.set_ellipsize(Pango.EllipsizeMode.END)
+        titles.append(self.tree_sub)
+        bar.append(titles)
+        self.tree_add = button("Dodaj osobę", lambda: self.person_form(), "suggested-action")
+        self.tree_add.set_valign(Gtk.Align.CENTER)
+        bar.append(self.tree_add)
+        page.append(bar)
+        self.canvas = TreeCanvas(self)
+        surface = Gtk.Overlay(vexpand=True)
+        surface.set_child(self.canvas)
+        self.empty = box(spacing=9)
+        self.empty.set_valign(Gtk.Align.CENTER)
+        self.empty.set_halign(Gtk.Align.CENTER)
+        picture = Gtk.DrawingArea(height_request=100)
+        picture.set_draw_func(motif)
+        self.empty.append(picture)
+        for text, style in (
+            ("Twoje drzewo rodzinne", "title-1"),
+            ("Zacznij od siebie lub bliskiej osoby.", "dim-label"),
+        ):
+            caption = label(text, style)
+            caption.set_halign(Gtk.Align.CENTER)
+            self.empty.append(caption)
+        first = button("Dodaj pierwszą osobę", lambda: self.person_form(), "suggested-action")
+        first.set_halign(Gtk.Align.CENTER)
+        first.set_margin_top(10)
+        self.empty.append(first)
+        surface.add_overlay(self.empty)
+        self.tools = box(False, 2, 12)
+        self.tools.set_halign(Gtk.Align.CENTER)
+        self.tools.set_valign(Gtk.Align.END)
+        self.tools.add_css_class("tree-tools")
+        for title, icon, fn in (
+            (
+                "Powrót do osoby wyróżnionej",
+                "go-home-symbolic",
+                lambda: self.focus_person(self.store.home),
+            ),
+            ("Oddal", "zoom-out-symbolic", lambda: self.canvas.scale_by(1 / 1.2)),
+            ("Przybliż", "zoom-in-symbolic", lambda: self.canvas.scale_by(1.2)),
+            ("Dopasuj drzewo", "zoom-fit-best-symbolic", self.canvas.fit),
+        ):
+            self.tools.append(button(title, fn, "flat", icon))
+        surface.add_overlay(self.tools)
+        page.append(surface)
+        return page
+
+    def people_page(self):
+        page = box(spacing=4)
+        top = box(False, 8, 14)
+        self.query = Gtk.SearchEntry(placeholder_text="Imię, nazwisko lub data…", hexpand=True)
+        self.query.connect("search-changed", lambda *_: self.people_refresh())
+        top.append(self.query)
+        top.append(button("Dodaj osobę", lambda: self.person_form(), "suggested-action"))
+        page.append(top)
+        self.people_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.people_list.add_css_class("boxed-list")
+        self.people_list.connect("row-activated", lambda _w, row: self.inspect(row.person_id))
+        container = box(margin=16)
+        container.append(self.people_list)
+        self.more_people = button(
+            "Pokaż więcej osób", lambda: self.people_refresh(self.people_limit + 100)
+        )
+        container.append(self.more_people)
+        page.append(scroll(container))
+        return page
+
+    def person_caption(self, p):
+        dates = []
+        for kind, prefix in (("birth", "ur."), ("death", "zm.")):
+            row = self.store.vital(p["id"], kind)
+            if row and row["year"]:
+                dates.append(prefix + " " + str(GeneDate.from_row(row)))
+        return " · ".join([name(p), *dates])
+
+    def people_refresh(self, limit=100):
+        clear(self.people_list)
+        self.people_limit = limit
+        matches = self.store.people(self.query.get_text())
+        self.more_people.set_visible(len(matches) > limit)
+        for p in matches[:limit]:
+            row = Adw.ActionRow(title=name(p), activatable=True)
+            row.set_use_markup(False)
+            caption = self.person_caption(p).partition(" · ")[2]
+            row.set_subtitle(caption)
+            row.person_id = p["id"]
+            row.add_prefix(Adw.Avatar.new(36, name(p), True))
+            row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            self.people_list.append(row)
+        self.people_list.set_placeholder(label("Brak osób spełniających kryteria", "dim-label"))
+
+    def switched(self, *_args):
+        if self.view == "people":
+            self.people_refresh()
+        elif self.view == "media":
+            self.media_page.refresh()
+            self.inspect(None)
+        if self.nav.detail:
+            self.details.render(self.nav.detail)
+
+    def event_caption(self, eid):
+        e = self.store.event(eid)
+        names = ", ".join(name(self.store.person(pid)) for pid in self.store.participants(eid))
+        return " · ".join(
+            filter(None, (e["title"] or TYPES[e["type"]], str(GeneDate.from_row(e)), names))
+        )
+
+    def find_events(self, q):
+        items = [
+            (eid, self.event_caption(eid))
+            for (eid,) in self.store.rows("SELECT id FROM event ORDER BY id DESC")
+        ]
+        return [(eid, t) for eid, t in items if q.casefold() in t.casefold()]
+
+    def guarded(self, fn):
+        try:
+            return fn()
+        except ERRORS as exc:
+            self.toasts.add_toast(Adw.Toast.new(str(exc)))
+
+    def import_validated(self, path, expected=None):
+        with open(path, "rb") as f:
+            kind = file_type(f.read(16))
+        if expected and expected != kind:
+            raise ValueError("Wybierz plik graficzny.")
+        if kind == "pdf":
+            doc = Poppler.Document.new_from_file(Path(path).absolute().as_uri(), None)
+            if doc.get_n_pages() < 1:
+                raise ValueError("Dokument nie ma stron.")
+        else:
+            GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 128, 128, True)
+        return self.lib.import_file(path)
+
+    def inspect(self, pid):
+        self.nav.inspect(pid)
+        self.details.set_visible(pid is not None)
+        if pid is not None:
+            self.details.render(pid)
+        self.canvas.queue_draw()
+
+    def open_profile(self, pid):
+        if self.view == "media":
+            self.stack.set_visible_child_name("tree")
+        self.inspect(pid)
+
+    def focus_person(self, pid, more=False):
+        self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
+        self.stack.set_visible_child_name("tree")
+        self.canvas.fit()
+        self.tree_heading()
+        if self.nav.detail:
+            self.details.render(self.nav.detail)
+
+    def set_home(self, pid):
+        self.store.set_home(pid)
+        self.changed()
+
+    def delete_person(self, pid):
+        self.store.delete_person(pid)
+        if self.nav.detail == pid:
+            self.inspect(None)
+        self.changed()
+
+    def tree_heading(self):
+        self.tree_sub.set_label(
+            "Centrum · " + name(self.store.person(self.nav.center))
+            if self.nav.center
+            else "Archiwum rodzinne"
+        )
+        self.tree_add.set_visible(bool(self.nav.center))
+        self.empty.set_visible(not self.nav.center)
+        self.tools.set_visible(bool(self.nav.center))
+
+    def changed(self, detail=None):
+        if not self.store.person(self.nav.center):
+            self.nav.focus(self.store.home)
+        self.tree_heading()
+        self.canvas.reload()
+        if self.view == "media":
+            self.media_page.refresh()
+        elif self.view == "people":
+            self.people_refresh()
+        self.inspect(detail if detail is not None else self.nav.detail)
+
+    def person_form(self, pid=None, relation=None):
+        return PersonForm(self, pid, relation).open()
+
+    def event_detail(self, eid):
+        return EventDetails(self, eid).open()
+
+    def medium(self, mid):
+        return self.guarded(lambda: MediaDialog(self, mid).open())
+
+    def backup(self):
+        def save(path):
+            backup.backup(self.store, path)
+            self.toasts.add_toast(Adw.Toast.new("Zapisano kopię archiwum"))
+
+        choose_file(self, "Utwórz kopię zapasową", save, True)
+
+    def restore(self):
+        def selected(path):
+            def apply():
+                backup.restore(self.store, path)
+                self.nav = Navigation(self.store.home)
+                self.canvas.fit()
+                self.stack.set_visible_child_name("tree")
+                self.changed()
+                self.toasts.add_toast(Adw.Toast.new("Przywrócono archiwum"))
+
+            confirm(
+                self,
+                "Przywrócić kopię zapasową?",
+                "Całe bieżące archiwum, łącznie z mediami i ustawieniami, zostanie zastąpione zawartością kopii.",
+                "Przywróć",
+                apply,
+            )
+
+        choose_file(self, "Wybierz kopię zapasową", selected)
