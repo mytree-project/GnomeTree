@@ -109,7 +109,7 @@ class Family(Database):
             )
         }
 
-    def relate(self, anchor, action, other, *, spouse_sex=None):
+    def relate(self, anchor, action, other, *, spouse_sex=None, share_parents=True):
         if anchor == other or action not in ACTIONS:
             raise ValueError("Wybierz dwie różne osoby i prawidłowy rodzaj relacji.")
         with self.atomic():
@@ -125,14 +125,29 @@ class Family(Database):
                 if not self.one("SELECT 1 FROM spouses WHERE a=? AND b=?", (anchor, other)):
                     self.save_event("marriage", {anchor: "spouse", other: "spouse"})
             elif action in ("brother", "sister"):
-                a, b = sorted((anchor, other))
-                self.db.execute("INSERT OR IGNORE INTO relationship VALUES('sibling',?,?, '')", (a, b))
+                self._link_sibling(anchor, other, share_parents)
             else:
                 parent, child = (other, anchor) if action in ("father", "mother") else (anchor, other)
                 self.db.execute(
                     "INSERT INTO relationship VALUES('parent',?,?,?) ON CONFLICT(kind,a,b) DO NOTHING",
                     (parent, child, action),
                 )
+
+    def _link_sibling(self, anchor, other, share_parents):
+        source = self.parent_roles(anchor)
+        target = self.parent_roles(other)
+        if share_parents:
+            occupied = {role for role in target.values() if role}
+            for parent, role in source.items():
+                if parent not in target and role not in occupied:
+                    self.db.execute(
+                        "INSERT INTO relationship VALUES('parent',?,?,?)",
+                        (parent, other, role or ""),
+                    )
+                    target[parent] = role
+        if source.keys().isdisjoint(target):
+            a, b = sorted((anchor, other))
+            self.db.execute("INSERT OR IGNORE INTO relationship VALUES('sibling',?,?, '')", (a, b))
 
     def relatives(self, pid, *, include_inferred_siblings=True):
         parents = self.rows(

@@ -96,7 +96,8 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.s.relatives(a)["Dzieci"], [child])
         self.assertEqual(self.s.relatives(a)["Małżonkowie"], [partner])
         self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [sib])
-        self.assertIn((sib, 0), self.s.graph()[a])
+        self.assertCountEqual(self.s.relatives(sib)["Rodzice"], [dad, mom])
+        self.assertNotIn((sib, 0), self.s.graph()[a])
         self.assertEqual(self.s.person(sib)["sex"], "female")
         self.assertEqual(len(self.s.people()), 6)
         self.assertEqual(len(self.s.rows("SELECT id FROM event WHERE type='marriage'")), 1)
@@ -326,9 +327,20 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
         self.assertNotIn("Rodzeństwo", self.s.editable_relations(a))
         self.s.relate(a, "brother", b)
+        self.assertCountEqual(self.s.relatives(b)["Rodzice"], [father, mother])
         self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
-        self.s.unlink(a, "Rodzeństwo", b)
-        self.assertEqual(self.s.relatives(a)["Rodzeństwo"], [b])
+        self.assertNotIn("Rodzeństwo", self.s.editable_relations(a))
+
+    def test_sibling_parent_defaults_preserve_existing_roles_and_can_be_disabled(self):
+        a, b, c, father, mother, other_father = (self.person() for _ in range(6))
+        self.s.relate(a, "father", father)
+        self.s.relate(a, "mother", mother)
+        self.s.relate(b, "father", other_father)
+        self.s.relate(a, "brother", b)
+        self.assertEqual(self.s.parent_roles(b), {other_father: "father", mother: "mother"})
+        self.s.relate(a, "sister", c, share_parents=False)
+        self.assertFalse(self.s.parent_roles(c))
+        self.assertEqual(self.s.editable_relations(a)["Rodzeństwo"], [c])
 
     def test_repeated_marriage_uses_existing_event(self):
         a, b = self.person(), self.person()

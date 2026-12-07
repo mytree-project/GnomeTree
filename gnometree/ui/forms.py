@@ -2,6 +2,7 @@ from gettext import gettext
 
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
+from .gtk import Gtk
 from .widgets import (
     DateInput,
     Dialog,
@@ -28,7 +29,12 @@ class PersonForm(Dialog):
         self.pid, self.relation = pid, relation
         self.s = win.store
         p = self.s.person(pid) if pid else {}
+        self.share_parents = None
         if relation:
+            anchor, action = relation
+            if action in ("brother", "sister") and self.s.parent_roles(anchor):
+                self.share_parents = Gtk.CheckButton(label="Przypisz wspólnych rodziców", active=True)
+                self.body.append(self.share_parents)
             self.body.append(button("Wybierz istniejącą osobę", self.existing))
         self.given = entry(self.body, "Imię lub imiona", p["given"] if pid else "")
         self.surname = entry(self.body, "Nazwisko", p["surname"] if pid else "")
@@ -89,16 +95,23 @@ class PersonForm(Dialog):
         )
 
     def existing(self):
-        anchor, action = self.relation
+        anchor, _action = self.relation
 
         def select(pid):
-            self.s.relate(anchor, action, pid, spouse_sex=self.relative_sex)
+            self.link_to_anchor(pid)
             self.close()
             self.win.changed(pid)
 
         choose_person(
             self.win, lambda pid: self.win.guarded(lambda: select(pid)), [anchor],
             sex=self.relative_sex,
+        )
+
+    def link_to_anchor(self, pid):
+        anchor, action = self.relation
+        self.s.relate(
+            anchor, action, pid, spouse_sex=self.relative_sex,
+            share_parents=self.share_parents is None or self.share_parents.get_active(),
         )
 
     def add_relative(self):
@@ -158,13 +171,17 @@ class PersonForm(Dialog):
             )
             for kind, date in dates.items():
                 self.s.set_vital(pid, kind, date, self.places[kind].get_text())
-            if self.relation:
-                anchor, action = self.relation
-                self.s.relate(anchor, action, pid, spouse_sex=self.relative_sex)
+            if self.relation and self.relation[1] not in ("brother", "sister"):
+                self.link_to_anchor(pid)
             for group, other, _new in self.removed:
                 self.s.unlink(pid, group, other)
             for action, other, new in self.relations:
-                if new:
+                if new and action not in ("brother", "sister"):
+                    self.s.relate(pid, action, other)
+            if self.relation and self.relation[1] in ("brother", "sister"):
+                self.link_to_anchor(pid)
+            for action, other, new in self.relations:
+                if new and action in ("brother", "sister"):
                     self.s.relate(pid, action, other)
             mid = self.portrait
             if isinstance(mid, str):
