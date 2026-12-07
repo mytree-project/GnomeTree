@@ -27,7 +27,7 @@ else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Thumbnail
-    from gnometree.ui.map import Shumate
+    from gnometree.ui.map_picker import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
 
@@ -133,6 +133,48 @@ class Desktop(unittest.TestCase):
         click(self.w.details, "Pokaż na drzewie")
         self.assertEqual((self.w.view, self.w.nav.center), ("tree", pid))
 
+        self.w.stack.set_visible_child_name("map")
+        pin = page.layer.get_markers()[0].get_child()
+        pin.popup()
+        pump()
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            click(pin.get_popover(), "Zmień położenie")
+        picker = self.w.get_visible_dialog()
+        surface = next(w for w in descendants(picker) if isinstance(w, Shumate.Map))
+        self.choose_map_point(surface, 52.13, 19.97)
+        click(picker, "Użyj tego położenia")
+        self.assertAlmostEqual(self.s.event(event)["latitude"], 52.13, places=5)
+        pin = page.layer.get_markers()[0].get_child()
+        pin.popup()
+        pump()
+        click(pin.get_popover(), "Usuń punkt")
+        click(self.w.get_visible_dialog(), "Usuń punkt")
+        self.assertIsNone(self.s.event(event)["latitude"])
+        self.assertEqual(self.s.event(event)["place"], "Łowicz")
+
+        form = self.w.person_form(pid)
+        place = form.places["death"]
+        place.set_text("Gdynia")
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            place.pick_on_map()
+        picker = self.w.get_visible_dialog()
+        pump()
+        surface = next(w for w in descendants(picker) if isinstance(w, Shumate.Map))
+        self.choose_map_point(surface, 54.52, 18.53)
+        click(picker, "Użyj tego położenia")
+        self.assertIsNone(self.s.vital(pid, "death"))
+        click(form.dialog, "Zapisz")
+        self.assertAlmostEqual(self.s.vital(pid, "death")["latitude"], 54.52, places=5)
+
+    def choose_map_point(self, surface, latitude, longitude):
+        x, y = surface.get_viewport().location_to_widget_coords(surface, latitude, longitude)
+        gesture = next(
+            c for c in surface.observe_controllers() if isinstance(c, Gtk.GestureClick)
+            and c.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE
+        )
+        gesture.emit("pressed", 1, x, y)
+        gesture.emit("released", 1, x, y)
+
     def test_place_suggestion_and_shared_coordinates_from_forms(self):
         pid = self.s.save_person("Anna")
         self.s.set_vital(pid, "birth", GeneDate(), "Łódź")
@@ -140,11 +182,13 @@ class Desktop(unittest.TestCase):
         form.kind.set_selected(list(TYPES).index("baptism"))
         form.place.set_text("łó")
         click(form.place.suggestions, "Łódź · bez współrzędnych")
-        form.place.latitude.set_text("51,76")
-        form.place.longitude.set_text("19,46")
+        form.place.latitude.set_text("""59,43'8" N""")
+        form.place.longitude.set_text("19° 27′ 36″ W")
         click(form.dialog, "Zapisz")
         self.assertEqual(len(self.s.mapped_events()), 2)
-        self.assertEqual(self.s.vital(pid, "birth")["longitude"], 19.46)
+        birth = self.s.vital(pid, "birth")
+        self.assertAlmostEqual(birth["latitude"], 59 + 43 / 60 + 8 / 3600)
+        self.assertAlmostEqual(birth["longitude"], -19.46)
 
     def test_first_person_edit_modal_and_cancel(self):
         self.assertTrue(self.w.get_mapped())

@@ -1,4 +1,5 @@
 import base64
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -70,8 +71,39 @@ class Archive(unittest.TestCase):
         path.write_bytes(PNG)
         return path, self.lib.import_file(path)
 
+    def test_populated_v2_archive_migrates_with_foreign_keys(self):
+        root = self.base / "old-data"
+        root.mkdir()
+        with closing(sqlite3.connect(root / "archive.sqlite")) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            migrate(db, 2)
+            db.execute("INSERT INTO person(id,given,sex) VALUES(3,'Anna','female'),(8,'Jan','male')")
+            db.execute("UPDATE settings SET home=3")
+            db.execute("INSERT INTO relationship VALUES('parent',3,8,'mother')")
+            db.execute("INSERT INTO event(id,type,place) VALUES(6,'birth','Łódź')")
+            db.execute("INSERT INTO event_participant VALUES(6,8,'subject')")
+            db.execute("INSERT INTO genealogical_date(event_id,kind) VALUES(6,'unknown')")
+            db.execute("INSERT INTO media VALUES(7,'test','Zdjęcie','image')")
+            db.execute("INSERT INTO person_media VALUES(3,7)")
+            db.execute("UPDATE person SET portrait=7 WHERE id=3")
+
+        old = Family(root)
+        try:
+            self.assertEqual(old.home, 3)
+            profile = old.person(3)
+            self.assertEqual((profile["sex"], profile["portrait"], profile["crop_x"], profile["crop_y"]),
+                             ("female", 7, 0.5, 0.5))
+            self.assertEqual(old.relatives(8)["Rodzice"], [3])
+            self.assertEqual(old.vital(8, "birth")["place"], "Łódź")
+            self.assertEqual(old.one("PRAGMA foreign_keys")[0], 1)
+            self.assertEqual(old.rows("PRAGMA foreign_key_check"), [])
+            old.db.execute("DELETE FROM person_media WHERE person_id=3 AND media_id=7")
+            self.assertIsNone(old.person(3)["portrait"])
+        finally:
+            old.close()
+
     def test_place_migration_from_named_events(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db, db:
             migrate(db, 3)
             for place in ("Toruń", "Toruń", ""):
                 db.execute("INSERT INTO event(type,place) VALUES('baptism',?)", (place,))

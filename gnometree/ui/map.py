@@ -2,16 +2,12 @@ from collections import defaultdict
 from itertools import product
 from math import floor, log2
 
-import gi
-
-gi.require_version("Shumate", "1.0")
-from gi.repository import Shumate
-
 from ..dates import GeneDate
 from ..family import TYPES
 from .details import person_link
 from .gtk import Gtk
-from .widgets import box, button, label, scroll
+from .map_picker import MapPicker, Shumate, street_map
+from .widgets import box, button, confirm, label, scroll
 
 FILTERS = {
     "birth": "Narodziny", "baptism": "Chrzty", "marriage": "Małżeństwa",
@@ -75,12 +71,8 @@ class EventMap(Gtk.Box):
         self.map = None
 
     def build_map(self):
-        Shumate.set_user_agent("GnomeTree (+https://github.com/mytree-project/GnomeTree)")
-        self.map = Shumate.SimpleMap(vexpand=True)
-        registry = Shumate.MapSourceRegistry.new_with_defaults()
-        self.source = registry.get_by_id(Shumate.MAP_SOURCE_OSM_MAPNIK)
-        self.map.set_map_source(self.source)
-        self.map.set_show_zoom_buttons(True)
+        self.map = street_map()
+        self.source = self.map.get_map_source()
         self.viewport = self.map.get_viewport()
         self.layer = Shumate.MarkerLayer.new(self.viewport)
         self.map.add_overlay_layer(self.layer)
@@ -168,6 +160,29 @@ class EventMap(Gtk.Box):
             marker.set_location(first["latitude"], first["longitude"])
             self.layer.add_marker(marker)
 
+    def update_place(self, event, coordinates):
+        self.win.store.set_place_coordinates(event["place_id"], coordinates)
+        self.win.changed()
+        if coordinates[0] is not None:
+            self.viewport.set_location(*coordinates)
+
+    def move_place(self, event):
+        MapPicker(
+            self.win, f'Zmień położenie · {event["place"]}',
+            (event["latitude"], event["longitude"]),
+            lambda coordinates: self.update_place(event, coordinates),
+            shared=True,
+        ).open()
+
+    def remove_point(self, event):
+        confirm(
+            self.win, "Usunąć punkt z mapy?",
+            f'Współrzędne miejsca „{event["place"]}” zostaną usunięte ze wszystkich powiązanych wydarzeń. '
+            "Nazwa miejsca pozostanie w archiwum.",
+            "Usuń punkt",
+            lambda: self.update_place(event, (None, None)),
+        )
+
     def open_popup(self, pin, group):
         popup = Gtk.Popover()
         pin.set_popover(popup)
@@ -191,7 +206,13 @@ class EventMap(Gtk.Box):
                 body.append(label(event["description"], wrap=True))
             for pid in self.win.store.participants(event["id"]):
                 body.append(person_link(self.win, pid, open_person))
+            body.append(button("Zmień położenie", lambda: place_action(self.move_place, event), "flat"))
+            body.append(button("Usuń punkt", lambda: place_action(self.remove_point, event), "flat"))
             content(body)
+
+        def place_action(action, event):
+            pin.popdown()
+            action(event)
 
         def open_person(pid):
             pin.popdown()

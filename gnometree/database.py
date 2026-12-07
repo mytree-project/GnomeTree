@@ -18,7 +18,19 @@ def migrate(connection, target=len(MIGRATIONS)):
         raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
     for number, name in enumerate(MIGRATIONS[version:target], version + 1):
         script = Path(__file__).with_name(name).read_text()
-        connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
+        rebuilds_person = name == "003-person-portrait.sql"
+        restore_foreign_keys = rebuilds_person and connection.execute("PRAGMA foreign_keys").fetchone()[0]
+        if restore_foreign_keys:
+            connection.commit()
+            connection.execute("PRAGMA foreign_keys=OFF")
+        try:
+            connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+        finally:
+            if restore_foreign_keys:
+                connection.execute("PRAGMA foreign_keys=ON")
 
 
 class Database:

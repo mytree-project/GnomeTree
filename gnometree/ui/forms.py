@@ -24,10 +24,10 @@ from .widgets import (
 
 
 class WeddingFields(Gtk.Box):
-    def __init__(self, store):
+    def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.date = DateInput(self, "Data ślubu", GeneDate())
-        self.place = PlaceInput(self, store, "Miejsce ślubu")
+        self.place = PlaceInput(self, win, "Miejsce ślubu")
 
     def values(self):
         return {"wedding_date": self.date.value(), "wedding_place": self.place.value()}
@@ -50,7 +50,7 @@ class PersonForm(Dialog):
                 self.share_parents = Gtk.CheckButton(label="Przypisz wspólnych rodziców", active=True)
                 self.body.append(self.share_parents)
             if action == "spouse":
-                self.wedding = WeddingFields(self.s)
+                self.wedding = WeddingFields(self.win)
                 self.body.append(self.wedding)
             else:
                 self.body.append(button("Wybierz istniejącą osobę", self.existing))
@@ -74,7 +74,7 @@ class PersonForm(Dialog):
             self.dates[kind] = DateInput(
                 self.body, "Data", GeneDate.from_row(row) if row else GeneDate()
             )
-            self.places[kind] = PlaceInput(self.body, self.s, "Miejsce", row)
+            self.places[kind] = PlaceInput(self.body, win, "Miejsce", row)
         self.notes = multiline(self.body, "Notatki", p["notes"] if pid else "")
         section(self.body, "Zdjęcie profilowe")
         self.portrait = p["portrait"] if pid else None
@@ -163,7 +163,7 @@ class PersonForm(Dialog):
             if value not in self.relations:
                 self.relations.append(value)
                 if action == "spouse":
-                    self.pending_weddings[pid] = WeddingFields(self.s)
+                    self.pending_weddings[pid] = WeddingFields(self.win)
             self.show_relations()
 
         choose_person(self.win, add, [self.pid], child_birth=child_birth)
@@ -252,7 +252,7 @@ class EventForm(Dialog):
         self.body.append(self.kind)
         self.title = entry(self.body, "Nazwa wydarzenia", e["title"] if e else "")
         self.date = DateInput(self.body, "Data", GeneDate.from_row(e) if e else GeneDate())
-        self.place = PlaceInput(self.body, self.s, "Miejsce", e)
+        self.place = PlaceInput(self.body, win, "Miejsce", e)
         self.description = multiline(self.body, "Opis", e["description"] if e else "")
         section(self.body, "Uczestnicy")
         self.people = self.s.participants(eid) if e else {pid: "participant"}

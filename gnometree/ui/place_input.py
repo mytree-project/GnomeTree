@@ -1,18 +1,21 @@
-from ..places import Place
+from ..places import Place, parse_coordinate, validate_coordinates
 from .gtk import Gtk
+from .map_picker import MapPicker
 from .widgets import box, button, clear, entry, label
 
 
 class PlaceInput(Gtk.Entry):
-    def __init__(self, parent, store, caption, event=None):
+    def __init__(self, parent, win, caption, event=None):
         super().__init__(text=event["place"] if event else "")
-        self.store = store
+        self.win = win
+        self.store = win.store
         self.place_id = event["place_id"] if event else None
         self.original = (event["latitude"], event["longitude"]) if event else (None, None)
         parent.append(label(caption, "caption-heading"))
         parent.append(self)
         self.suggestions = box(spacing=1)
         parent.append(self.suggestions)
+        parent.append(button("Wybierz na mapie", self.pick_on_map, "flat"))
         self.expander = Gtk.Expander(label="Współrzędne geograficzne")
         fields = box()
         self.expander.set_child(fields)
@@ -50,12 +53,30 @@ class PlaceInput(Gtk.Entry):
         self.original = (row["latitude"], row["longitude"])
         self.fill_coordinates()
 
-    def value(self):
+    def coordinates(self):
+        coordinates = (
+            parse_coordinate(self.latitude.get_text(), "NS"),
+            parse_coordinate(self.longitude.get_text(), "EW"),
+        )
+        validate_coordinates(*coordinates)
+        return coordinates
+
+    def pick_on_map(self):
         try:
-            coordinates = tuple(
-                float(raw.replace(",", ".")) if raw else None
-                for raw in (self.latitude.get_text().strip(), self.longitude.get_text().strip())
-            )
+            latitude, longitude = self.coordinates()
+            initial = (latitude, longitude) if latitude is not None else None
         except ValueError:
-            raise ValueError("Wpisz współrzędne jako liczby w stopniach dziesiętnych.") from None
+            initial = None
+
+        def picked(coordinates):
+            for field, value in zip((self.latitude, self.longitude), coordinates):
+                field.set_text(str(value))
+            self.expander.set_expanded(True)
+
+        MapPicker(
+            self.win, "Wybierz położenie miejsca", initial, picked, shared=self.place_id is not None
+        ).open()
+
+    def value(self):
+        coordinates = self.coordinates()
         return Place(self.get_text(), None if coordinates == self.original else coordinates, self.place_id)

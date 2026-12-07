@@ -3,7 +3,7 @@ from collections import defaultdict
 
 from .database import Database
 from .dates import GeneDate
-from .places import Place
+from .places import Place, validate_coordinates
 
 TYPES = {
     "birth": "Narodziny",
@@ -259,6 +259,14 @@ class Family(Database):
 
     def mapped_events(self):
         return self.rows("SELECT * FROM event_details WHERE latitude IS NOT NULL ORDER BY id")
+
+    def set_place_coordinates(self, place_id, coordinates):
+        validate_coordinates(*coordinates)
+        updated = self.db.execute(
+            "UPDATE place SET latitude=?, longitude=? WHERE id=?", (*coordinates, place_id)
+        )
+        if not updated.rowcount:
+            raise ValueError("Wybrane miejsce już nie istnieje.")
 
     def suggest_places(self, text):
         return self.rows(
