@@ -5,6 +5,25 @@ from gnometree.tree import Layout, layout, route_connections
 
 
 class Connections(unittest.TestCase):
+    def test_siblings_flank_a_couple_in_the_descendant_row(self):
+        graph = {
+            1: {(20, 1), (30, 1)},
+            2: {(5, 1), (10, 1)},
+            5: {(2, -1)},
+            10: {(2, -1), (20, 0)},
+            20: {(1, -1), (10, 0), (30, 0)},
+            30: {(1, -1), (20, 0)},
+        }
+        sexes = {10: "female", 20: "male"}
+        for center in (1, 10, 20):
+            with self.subTest(center=center):
+                scene = layout(graph, center, 1400, 900, spouses={(10, 20)}, sexes=sexes)
+                self.assertEqual(len({scene.nodes[pid][1] for pid in (30, 20, 10, 5)}), 1)
+                self.assertEqual(
+                    sorted((30, 20, 10, 5), key=lambda pid: scene.nodes[pid][0]),
+                    [30, 20, 10, 5],
+                )
+
     def test_explicit_sibling_line_is_hidden_even_when_shared_parent_is_offscreen(self):
         graph = {
             1: {(2, 0), (3, -1), (4, -1)},

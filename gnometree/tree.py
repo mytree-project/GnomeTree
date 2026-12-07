@@ -144,6 +144,45 @@ def layout(
             blocks.append(sorted(members, key=lambda p: (sex_key(p), person_key(p))))
         return blocks
 
+    parents_in_graph = {
+        pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
+        for pid in generation
+    }
+
+    def is_sibling(person, other):
+        return (
+            not parents_in_graph[person].isdisjoint(parents_in_graph[other])
+            or ((other, 0) in graph.get(person, ()) and tuple(sorted((person, other))) not in spouses)
+        )
+
+    def order_sibling_blocks(blocks):
+        predecessors = [set() for _ in blocks]
+        for index, block in enumerate(blocks):
+            couples = [
+                (man, woman) for man in block for woman in block
+                if sexes.get(man) == "male" and sexes.get(woman) == "female"
+                and tuple(sorted((man, woman))) in spouses
+            ]
+            for other_index, others in enumerate(blocks):
+                if other_index == index:
+                    continue
+                for man, woman in couples:
+                    his = any(is_sibling(man, person) for person in others)
+                    hers = any(is_sibling(woman, person) for person in others)
+                    if his and not hers:
+                        predecessors[index].add(other_index)
+                    if hers and not his:
+                        predecessors[other_index].add(index)
+
+        pending = list(range(len(blocks)))
+        ordered = []
+        while pending:
+            # Keep the existing order when relationships give conflicting placement rules.
+            index = next((i for i in pending if predecessors[i].isdisjoint(pending)), pending[0])
+            pending.remove(index)
+            ordered.append(blocks[index])
+        return ordered
+
     # Keep the selected pair centered even when the visible branches differ in size.
     sides = [[], []]
     for block in spouse_blocks(set(levels[0]) - set(central)):
@@ -152,9 +191,11 @@ def layout(
             if any(tuple(sorted((pid, p))) in spouses for p in block):
                 side = 1 - i if len(central) == 2 else int(sex_key(pid) != 2)
                 break
-        sides[side].extend(block)
-    row = sides[0] + central + sides[1]
-    origin = len(sides[0]) + (len(central) - 1) / 2
+        sides[side].append(block)
+    blocks = order_sibling_blocks([*sides[0], central, *sides[1]])
+    center_index = blocks.index(central)
+    row = [pid for block in blocks for pid in block]
+    origin = sum(map(len, blocks[:center_index])) + (len(central) - 1) / 2
     for i, pid in enumerate(row):
         out.nodes[pid] = ((i - origin) * COLUMN_SPACING, 0)
 
@@ -183,7 +224,7 @@ def layout(
 
             blocks = [(block_key(block), block) for block in spouse_blocks(levels.get(level, ()))]
             blocks.sort()
-            row = [pid for _, block in blocks for pid in block]
+            row = [pid for block in order_sibling_blocks([block for _, block in blocks]) for pid in block]
             origin = (len(row) - 1) / 2
             if direction == -1:
                 # Reserve the space on either side of the central axis for the corresponding
