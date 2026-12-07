@@ -208,9 +208,12 @@ class Desktop(unittest.TestCase):
             pump()
 
         press(root, 0, 42)
-        self.assertEqual(set(canvas.relation_buttons), {"mother", "spouse", "sibling", "son", "daughter"})
+        self.assertEqual(set(canvas.relation_buttons), {
+            "mother", "spouse", "brother", "sister", "son", "daughter",
+        })
         self.assertGreater(canvas.relation_buttons["spouse"][0], 0)
-        self.assertLess(canvas.relation_buttons["sibling"][0], 0)
+        self.assertEqual(canvas.relation_buttons["brother"], (-109, -18))
+        self.assertEqual(canvas.relation_buttons["sister"], (-109, 18))
         press(root, *canvas.relation_buttons["spouse"])
         dialog = self.w.get_visible_dialog()
         fields = [w for w in descendants(dialog) if isinstance(w, Gtk.Entry)]
@@ -221,9 +224,14 @@ class Desktop(unittest.TestCase):
 
         press(spouse, 0, 42)
         self.assertLess(canvas.relation_buttons["spouse"][0], 0)
-        press(spouse, *canvas.relation_buttons["sibling"])
-        click(canvas.pop, "Dodaj brata")
-        self.assertIsNotNone(self.w.get_visible_dialog())
+        self.assertEqual(canvas.relation_buttons["brother"], (109, -18))
+        self.assertEqual(canvas.relation_buttons["sister"], (109, 18))
+        for action, title in (("brother", "Dodaj brata"), ("sister", "Dodaj siostrę")):
+            press(spouse, *canvas.relation_buttons[action])
+            dialog = self.w.get_visible_dialog()
+            self.assertEqual(dialog.get_title(), title)
+            click(dialog, "Anuluj")
+            press(spouse, 0, 42)
 
     def test_profile_orders_relatives_by_role_and_date(self):
         pid = self.s.save_person("Osoba")

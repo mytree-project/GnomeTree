@@ -13,10 +13,9 @@ BRANCH_MARKER_SIZE = 10
 ADD_Y = 42
 ADD_RADIUS = 12
 RELATION_RADIUS = 15
-RELATION_LABELS = {**ACTIONS, "sibling": "Dodaj rodzeństwo"}
 RELATION_ICONS = {
     "father": "♂", "mother": "♀", "son": "♂", "daughter": "♀",
-    "spouse": "♡", "sibling": None,
+    "spouse": "♡", "brother": "♂", "sister": "♀",
 }
 
 
@@ -58,26 +57,17 @@ def icon_button(cr, x, y, radius, icon, fill, accent):
     ink(cr, accent)
     cr.set_line_width(1.5)
     cr.stroke()
-    if icon is None:
-        # Two silhouettes share the sibling action.
-        for offset in (-4.5, 4.5):
-            cr.new_sub_path()
-            cr.arc(x + offset, y - 3, 2.4, 0, 2 * math.pi)
-            cr.fill()
-            cr.arc(x + offset, y + 5, 3.8, math.pi, 2 * math.pi)
-            cr.stroke()
-    else:
-        p = PangoCairo.create_layout(cr)
-        p.set_text(icon, -1)
-        font = Pango.FontDescription.from_string("Sans Bold")
-        font.set_absolute_size(17 * Pango.SCALE)
-        p.set_font_description(font)
-        bounds, _ = p.get_extents()
-        cr.move_to(
-            x - (bounds.x + bounds.width / 2) / Pango.SCALE,
-            y - (bounds.y + bounds.height / 2) / Pango.SCALE,
-        )
-        PangoCairo.show_layout(cr, p)
+    p = PangoCairo.create_layout(cr)
+    p.set_text(icon, -1)
+    font = Pango.FontDescription.from_string("Sans Bold")
+    font.set_absolute_size(17 * Pango.SCALE)
+    p.set_font_description(font)
+    bounds, _ = p.get_extents()
+    cr.move_to(
+        x - (bounds.x + bounds.width / 2) / Pango.SCALE,
+        y - (bounds.y + bounds.height / 2) / Pango.SCALE,
+    )
+    PangoCairo.show_layout(cr, p)
 
 
 class TreeCanvas(Gtk.DrawingArea):
@@ -178,7 +168,8 @@ class TreeCanvas(Gtk.DrawingArea):
             side = -109 if self.sexes[pid] == "female" else 109
             self.relation_buttons = {
                 "father": (-40, -54), "mother": (40, -54),
-                "spouse": (side, 0), "sibling": (-side, 0),
+                "spouse": (side, 0),
+                "brother": (-side, -18), "sister": (-side, 18),
                 "son": (-40, 58), "daughter": (40, 58),
             }
             for role in self.win.store.parent_roles(pid):
@@ -312,7 +303,7 @@ class TreeCanvas(Gtk.DrawingArea):
         pid, kind = self.target(x, y)
         if pid:
             labels = {
-                **RELATION_LABELS, "expand": "Rozwiń gałąź", "more": "Pokaż dalsze powiązania",
+                **ACTIONS, "expand": "Rozwiń gałąź", "more": "Pokaż dalsze powiązania",
                 "add": "Zamknij akcje" if pid == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
@@ -350,15 +341,6 @@ class TreeCanvas(Gtk.DrawingArea):
                 self.show_menu(x, y, [button(title, lambda: self.toggle_branch(pid), "flat")])
         elif kind == "card":
             self.win.inspect(pid)
-        elif kind == "sibling" and mouse_button != 3:
-            def open_sibling(action):
-                self.pop.popdown()
-                self.win.person_form(relation=(pid, action))
-
-            self.show_menu(x, y, [
-                button(ACTIONS[action], lambda a=action: open_sibling(a), "flat")
-                for action in ("brother", "sister")
-            ])
         elif kind in ACTIONS and mouse_button != 3:
             self.win.person_form(relation=(pid, kind))
 
