@@ -50,6 +50,8 @@ def lettering(cr, text, x, y, width, size, color, bold=False):
 
 
 def icon_button(cr, x, y, radius, icon, fill, accent):
+    # A previous Pango glyph can leave a current point on the Cairo path.
+    cr.new_sub_path()
     cr.arc(x, y, radius, 0, 2 * math.pi)
     ink(cr, fill)
     cr.fill_preserve()
