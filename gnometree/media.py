@@ -87,13 +87,19 @@ class Library:
         )
         self.s.db.execute(sql, (mid, target))
 
-    def portrait(self, pid, mid):
+    def portrait(self, pid, mid, crop=None):
         with self.s.atomic():
             if mid is not None:
                 if self.item(mid)["type"] != "image":
                     raise ValueError("Zdjęcie profilowe musi być obrazem.")
                 self.assign(mid, "person", pid)
-            self.s.db.execute("UPDATE person SET portrait=? WHERE id=?", (mid, pid))
+            if crop is None and self.s.person(pid)["portrait"] == mid:
+                return
+            x, y, zoom = crop or (0.5, 0.5, 1)
+            self.s.db.execute(
+                "UPDATE person SET portrait=?,crop_x=?,crop_y=?,crop_zoom=? WHERE id=?",
+                (mid, x, y, zoom, pid),
+            )
 
     def annotate(self, mid, pid, rect, aid=None):
         if self.item(mid)["type"] != "image":

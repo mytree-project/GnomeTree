@@ -64,12 +64,12 @@ class Family(Database):
         words = query.casefold().split()
         result = []
         for p in self.rows("SELECT * FROM person ORDER BY surname,given,id"):
-            fields = " ".join([name(p), *dates[p["id"]]]).casefold()
+            fields = " ".join([name(p), p["married_surname"], *dates[p["id"]]]).casefold()
             if all(word in fields for word in words):
                 result.append(p)
         return result
 
-    def save_person(self, given="", surname="", notes="", pid=None, sex=None):
+    def save_person(self, given="", surname="", notes="", pid=None, sex=None, married_surname=None):
         with self.atomic():
             if pid is None:
                 pid = self.db.execute("INSERT INTO person DEFAULT VALUES").lastrowid
@@ -78,6 +78,8 @@ class Family(Database):
                 "UPDATE person SET given=?,surname=?,notes=? WHERE id=?",
                 (given.strip(), surname.strip(), notes, pid),
             )
+            if married_surname is not None:
+                self.db.execute("UPDATE person SET married_surname=? WHERE id=?", (married_surname.strip(), pid))
             if sex is not None:
                 self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex, pid))
             if self.home is None:
@@ -109,7 +111,7 @@ class Family(Database):
             )
         }
 
-    def relate(self, anchor, action, other, *, spouse_sex=None, share_parents=True):
+    def relate(self, anchor, action, other, *, spouse_sex=None, share_parents=True, wedding_date=GeneDate(), wedding_place=""):
         if anchor == other or action not in ACTIONS:
             raise ValueError("Wybierz dwie różne osoby i prawidłowy rodzaj relacji.")
         with self.atomic():
@@ -123,7 +125,9 @@ class Family(Database):
                 self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex, other))
             if action == "spouse":
                 if not self.one("SELECT 1 FROM spouses WHERE a=? AND b=?", (anchor, other)):
-                    self.save_event("marriage", {anchor: "spouse", other: "spouse"})
+                    self.save_event("marriage", {anchor: "spouse", other: "spouse"}, wedding_date, wedding_place)
+                elif wedding_date.start or wedding_place.strip():
+                    raise ValueError("To małżeństwo jest już zapisane. Datę i miejsce można zmienić w wydarzeniu ślubu.")
             elif action in ("brother", "sister"):
                 self._link_sibling(anchor, other, share_parents)
             else:

@@ -16,6 +16,31 @@ from .widgets import (
 )
 
 
+class Thumbnail(Gtk.DrawingArea):
+    def __init__(self, path):
+        super().__init__()
+        self.path = str(path)
+        self.resolution = None
+        self.pix = None
+        self.set_draw_func(self.draw)
+
+    def draw(self, _area, cr, width, height):
+        factor = self.get_scale_factor()
+        resolution = width * factor, height * factor
+        if resolution != self.resolution:
+            self.resolution = resolution
+            try:
+                self.pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(self.path, *resolution, True)
+            except GLib.Error:
+                self.pix = None
+        if self.pix:
+            w, h = self.pix.get_width(), self.pix.get_height()
+            cr.translate((width - w / factor) / 2, (height - h / factor) / 2)
+            cr.scale(1 / factor, 1 / factor)
+            Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
+            cr.paint()
+
+
 class MediaPage(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -70,21 +95,14 @@ class MediaPage(Gtk.Box):
         for item in items:
             mid = item["id"]
             body = box(spacing=6, margin=8)
-            image = None
-            if item["type"] == "image":
-                try:
-                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                        str(self.win.lib.path(mid)), 150, 92, True
-                    )
-                    image = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(pix))
-                except GLib.Error:
-                    pass
-            if image is None:
+            if item["type"] == "image" and GdkPixbuf.Pixbuf.get_file_info(str(self.win.lib.path(mid)))[0]:
+                image = Thumbnail(self.win.lib.path(mid))
+            else:
                 image = Gtk.Image.new_from_icon_name(
                     "x-office-document-symbolic" if item["type"] == "pdf" else "image-missing-symbolic"
                 )
                 image.set_pixel_size(42)
-            image.set_size_request(110, 92)
+            image.set_size_request(174, 136)
             body.append(image)
             w = label(item["name"], "heading")
             w.set_max_width_chars(20)

@@ -3,6 +3,7 @@ from gettext import gettext
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
 from .gtk import Gtk
+from .portrait import PortraitCrop
 from .widgets import (
     DateInput,
     Dialog,
@@ -21,6 +22,16 @@ from .widgets import (
 )
 
 
+class WeddingFields(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.date = DateInput(self, "Data ślubu", GeneDate())
+        self.place = entry(self, "Miejsce ślubu", "")
+
+    def values(self):
+        return {"wedding_date": self.date.value(), "wedding_place": self.place.get_text()}
+
+
 class PersonForm(Dialog):
     def __init__(self, win, pid=None, relation=None):
         super().__init__(
@@ -30,14 +41,25 @@ class PersonForm(Dialog):
         self.s = win.store
         p = self.s.person(pid) if pid else {}
         self.share_parents = None
+        self.wedding = None
+        self.pending_weddings = {}
         if relation:
             anchor, action = relation
             if action in ("brother", "sister") and self.s.parent_roles(anchor):
                 self.share_parents = Gtk.CheckButton(label="Przypisz wspólnych rodziców", active=True)
                 self.body.append(self.share_parents)
-            self.body.append(button("Wybierz istniejącą osobę", self.existing))
+            if action == "spouse":
+                self.wedding = WeddingFields()
+                self.body.append(self.wedding)
+            else:
+                self.body.append(button("Wybierz istniejącą osobę", self.existing))
         self.given = entry(self.body, "Imię lub imiona", p["given"] if pid else "")
         self.surname = entry(self.body, "Nazwisko", p["surname"] if pid else "")
+        self.married_surname = entry(
+            self.body, "Nazwisko po ślubie (opcjonalne)", p["married_surname"] if pid else ""
+        )
+        if self.wedding is not None:
+            self.body.append(button("Wybierz istniejącą osobę", self.existing))
         self.relative_sex = self.s.relative_sex(*relation) if relation else None
         default_sex = self.relative_sex or "unknown"
         self.body.append(label("Płeć", "caption-heading"))
@@ -62,7 +84,9 @@ class PersonForm(Dialog):
         controls.append(button("Z pliku", lambda: choose_file(win, "Wybierz zdjęcie", self.set_image)))
         controls.append(button("Odłącz", lambda: self.set_image(None)))
         self.body.append(controls)
-        self.set_image(self.portrait)
+        self.crop = PortraitCrop()
+        self.body.append(self.crop)
+        self.set_image(self.portrait, (p["crop_x"], p["crop_y"], p["crop_zoom"]) if pid else (0.5, 0.5, 1))
         section(self.body, "Relacje rodzinne")
         self.relations = []
         self.removed = []
@@ -81,9 +105,10 @@ class PersonForm(Dialog):
         self.show_relations()
         self.save(self.submit)
 
-    def set_image(self, value):
+    def set_image(self, value, crop=(0.5, 0.5, 1)):
         self.portrait = value
         caption = self.win.lib.item(value)["name"] if isinstance(value, int) else value
+        self.crop.load(self.win.lib.path(value) if isinstance(value, int) else value, crop)
         self.portrait_label.set_label(str(caption or "Brak zdjęcia"))
 
     def pick_image(self):
@@ -99,7 +124,11 @@ class PersonForm(Dialog):
         birth = self.s.vital(anchor, "birth") if action in ("father", "mother") else None
 
         def select(pid):
-            self.link_to_anchor(pid)
+            with self.s.atomic():
+                self.link_to_anchor(pid)
+                surname = self.married_surname.get_text().strip()
+                if self.wedding is not None and surname:
+                    self.s.db.execute("UPDATE person SET married_surname=? WHERE id=?", (surname, pid))
             self.close()
             self.win.changed(pid)
 
@@ -113,6 +142,7 @@ class PersonForm(Dialog):
         self.s.relate(
             anchor, action, pid, spouse_sex=self.relative_sex,
             share_parents=self.share_parents is None or self.share_parents.get_active(),
+            **(self.wedding.values() if self.wedding is not None else {}),
         )
 
     def add_relative(self):
@@ -131,6 +161,8 @@ class PersonForm(Dialog):
             value = (action, pid, True)
             if value not in self.relations:
                 self.relations.append(value)
+                if action == "spouse":
+                    self.pending_weddings[pid] = WeddingFields()
             self.show_relations()
 
         choose_person(self.win, add, [self.pid], child_birth=child_birth)
@@ -154,6 +186,8 @@ class PersonForm(Dialog):
 
         def remove(item):
             self.relations.remove(item)
+            if item[0] == "spouse":
+                self.pending_weddings.pop(item[1], None)
             if not item[2]:
                 self.removed.append(item)
             self.show_relations()
@@ -168,6 +202,8 @@ class PersonForm(Dialog):
                 button("Odłącz relację", lambda i=item: remove(i), "flat", "list-remove-symbolic")
             )
             self.related.append(row)
+            if group == "spouse":
+                self.related.append(self.pending_weddings[pid])
 
     def submit(self):
         dates = {kind: w.value() for kind, w in self.dates.items()}
@@ -178,6 +214,7 @@ class PersonForm(Dialog):
                 contents(self.notes),
                 self.pid,
                 self.relative_sex or list(SEX)[self.sex.get_selected()],
+                married_surname=self.married_surname.get_text(),
             )
             for kind, date in dates.items():
                 self.s.set_vital(pid, kind, date, self.places[kind].get_text())
@@ -187,7 +224,8 @@ class PersonForm(Dialog):
                 self.s.unlink(pid, group, other)
             for action, other, new in self.relations:
                 if new and action not in ("brother", "sister"):
-                    self.s.relate(pid, action, other)
+                    wedding = self.pending_weddings[other].values() if action == "spouse" else {}
+                    self.s.relate(pid, action, other, **wedding)
             if self.relation and self.relation[1] in ("brother", "sister"):
                 self.link_to_anchor(pid)
             for action, other, new in self.relations:
@@ -196,7 +234,7 @@ class PersonForm(Dialog):
             mid = self.portrait
             if isinstance(mid, str):
                 mid = self.win.import_validated(mid, "image")
-            self.win.lib.portrait(pid, mid)
+            self.win.lib.portrait(pid, mid, self.crop.value())
         self.win.changed(pid)
 
 

@@ -51,7 +51,7 @@ Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na d
 
 ### Wydarzenia i daty
 
-Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Wspólne małżeństwo można uzupełnić, otwierając wpis z linii życia dowolnego małżonka. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
+Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Datę i miejsce ślubu można podać już przy dodawaniu małżonka, a później zmienić we wpisie ślubu na osi życia. W profilu każdej osoby można podać także nazwisko używane po ślubie. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
 
 Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około** lub **Między**. W znanej dacie wymagany jest tylko rok. Przy przedziale każda granica ma własną precyzję. Na przykład „między majem 1850 a 1860” zachowuje miesiąc na pierwszej granicy i sam rok na drugiej. Reguły sortowania opisuje [dokumentacja techniczna](docs/architektura.md).
 
@@ -60,6 +60,7 @@ Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około
 - W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.
 - Otwórz miniaturę, aby powiązać materiał z osobami lub wydarzeniami. PDF można przeglądać strona po stronie. Z filtra **Nieprzypisane** można przypisać lub usunąć materiał.
 - W podglądzie zdjęcia wybierz **Zaznacz osobę na zdjęciu**, przeciągnij prostokąt i wybierz osobę. Kliknięcie wewnątrz oznaczenia otwiera jej profil. Ikona ołówka pozwala narysować prostokąt ponownie i wybrać osobę. Kosz przy oznaczeniu usuwa zaznaczenie.
+- Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
 
 ## Przechowywanie i przenoszenie danych

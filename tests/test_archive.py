@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from gnometree.backup import backup, restore
-from gnometree.database import migrate
+from gnometree.database import MIGRATIONS, migrate
 from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family
@@ -274,7 +274,7 @@ class Archive(unittest.TestCase):
         root.rename(self.base / "data.restore-old")
         self.s = Family(root)
         self.assertEqual(len(self.s.people()), 1)
-        self.assertEqual(self.s.one("PRAGMA user_version")[0], 2)
+        self.assertEqual(self.s.one("PRAGMA user_version")[0], len(MIGRATIONS))
 
     def test_restore_earlier_schema(self):
         old = self.base / "old.sqlite"
@@ -290,7 +290,7 @@ class Archive(unittest.TestCase):
         restore(self.s, archive)
         self.assertEqual(self.s.person(self.s.home)["given"], "Barbara")
         self.assertEqual(self.s.person(self.s.home)["sex"], "unknown")
-        self.assertEqual(self.s.one("PRAGMA user_version")[0], 2)
+        self.assertEqual(self.s.one("PRAGMA user_version")[0], len(MIGRATIONS))
 
     def test_image_creation_rolls_back_with_outer_edit(self):
         with self.assertRaises(ValueError), self.s.atomic():

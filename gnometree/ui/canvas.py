@@ -3,7 +3,8 @@ import math
 from ..dates import GeneDate
 from ..family import ACTIONS, name
 from ..tree import layout, lineal_relatives
-from .gtk import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango, PangoCairo
+from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
+from .portrait import portrait_pixbuf
 from .widgets import box, button
 
 
@@ -152,9 +153,7 @@ class TreeCanvas(Gtk.DrawingArea):
             avatar = None
             if p["portrait"]:
                 try:
-                    avatar = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                        str(self.win.lib.path(p["portrait"])), 42, 42, True
-                    )
+                    avatar = portrait_pixbuf(self.win.lib.path(p["portrait"]), p, 144)
                 except GLib.Error:
                     pass
             self.cards[pid] = name(p), lines, avatar

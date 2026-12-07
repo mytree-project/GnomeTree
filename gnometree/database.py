@@ -9,7 +9,7 @@ def data_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
 
 
-MIGRATIONS = ("schema.sql", "002-person-sex.sql")
+MIGRATIONS = ("schema.sql", "002-person-sex.sql", "003-person-portrait.sql")
 
 
 def migrate(connection, target=len(MIGRATIONS)):

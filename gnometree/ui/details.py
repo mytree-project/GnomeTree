@@ -1,7 +1,8 @@
 from ..dates import GeneDate
 from ..family import TYPES, name
 from .forms import EventForm
-from .gtk import Adw, Gdk, GdkPixbuf, GLib, Gtk
+from .gtk import Adw, Gdk, GLib, Gtk
+from .portrait import portrait_pixbuf
 from .widgets import Dialog, box, button, choose, confirm, label, scroll, section
 
 
@@ -50,9 +51,7 @@ class Details(Gtk.Box):
         avatar.set_halign(Gtk.Align.CENTER)
         if p["portrait"]:
             try:
-                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                    str(win.lib.path(p["portrait"])), 140, 140, True
-                )
+                pix = portrait_pixbuf(win.lib.path(p["portrait"]), p, 140)
                 avatar.set_custom_image(Gdk.Texture.new_for_pixbuf(pix))
             except GLib.Error:
                 pass
@@ -60,6 +59,8 @@ class Details(Gtk.Box):
         heading = label(name(p), "title-2", True)
         heading.set_halign(Gtk.Align.CENTER)
         body.append(heading)
+        if p["married_surname"]:
+            body.append(label("Nazwisko po ślubie · " + p["married_surname"], wrap=True))
         body.append(button("Edytuj", lambda: win.person_form(pid), "pill"))
         if win.nav.center != pid or win.view != "tree":
             body.append(button("Pokaż na drzewie", lambda: win.focus_person(pid)))

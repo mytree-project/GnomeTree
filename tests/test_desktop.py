@@ -22,7 +22,8 @@ except (ValueError, ImportError):
 else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
-    from gnometree.ui.library import MediaDialog
+    from gnometree.ui.library import MediaDialog, Thumbnail
+    from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
 
     Adw.init()
@@ -268,10 +269,17 @@ class Desktop(unittest.TestCase):
         a, b = self.s.save_person("Jan"), self.s.save_person("Anna")
         self.w.changed(a)
         form = self.w.person_form(relation=(a, "spouse"))
+        form.wedding.date.mode.set_selected(1)
+        form.wedding.date.fields[0][0].set_text("1978")
+        form.wedding.place.set_text("Kraków")
+        form.married_surname.set_text("Nowak")
         click(form.dialog, "Wybierz istniejącą osobę")
         click(self.w.get_visible_dialog(), "Anna")
         self.assertEqual(len(self.s.people()), 2)
         self.assertEqual(self.s.relatives(a)["Małżonkowie"], [b])
+        wedding = self.s.event(self.s.one("SELECT event_id FROM spouses WHERE a=?", (a,))[0])
+        self.assertEqual((wedding["year"], wedding["place"]), (1978, "Kraków"))
+        self.assertEqual([p["id"] for p in self.s.people("Nowak")], [b])
         f = EventForm(self.w, a).open()
         f.title.set_text("Podróż")
         f.description.get_buffer().set_text("Wspólny wyjazd do Krakowa.")
@@ -394,6 +402,55 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         mid = self.s.person(pid)["portrait"]
         self.assertEqual(self.w.lib.item(mid)["name"], path.name)
+
+    def test_wedding_fields_in_person_relationship_editor(self):
+        a = self.s.save_person("Jan")
+        b = self.s.save_person("Anna")
+        self.w.changed(a)
+        form = self.w.person_form(a)
+        form.action.set_selected(form.available_actions.index("spouse"))
+        click(form.dialog, "Wybierz osobę")
+        click(self.w.get_visible_dialog(), "Anna")
+        wedding = form.pending_weddings[b]
+        wedding.date.mode.set_selected(1)
+        wedding.date.fields[0][0].set_text("1950")
+        wedding.place.set_text("Opole")
+        click(form.dialog, "Zapisz")
+        event = self.s.event(self.s.one("SELECT event_id FROM spouses WHERE a=?", (a,))[0])
+        self.assertEqual((event["year"], event["place"]), (1950, "Opole"))
+
+    def test_crop_and_thumbnail_use_the_selected_source_pixels(self):
+        pid = self.s.save_person("Anna")
+        path = Path(self.temp.name) / "panorama.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 200) as surface:
+            cr = cairo.Context(surface)
+            cr.set_source_rgb(1, 0, 0)
+            cr.paint()
+            cr.rectangle(600, 0, 200, 200)
+            cr.set_source_rgb(0, 1, 0)
+            cr.fill()
+            surface.write_to_png(str(path))
+        original = path.read_bytes()
+        self.w.changed(pid)
+        form = self.w.person_form(pid)
+        form.set_image(str(path))
+        form.crop.zoom.set_value(2)
+        pump()
+        form.crop.begin()
+        form.crop.move(None, 1000, 0)
+        click(form.dialog, "Zapisz")
+        person = self.s.person(pid)
+        self.assertEqual((person["crop_x"], person["crop_zoom"]), (1, 2))
+        stored = self.w.lib.path(person["portrait"])
+        self.assertEqual(stored.read_bytes(), original)
+        self.assertEqual(portrait_pixbuf(stored, person, 24).get_pixels()[:3], bytes([0, 255, 0]))
+
+        self.w.stack.set_visible_child_name("media")
+        pump()
+        tile = next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail))
+        factor = tile.get_scale_factor()
+        expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
+        self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
 
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
