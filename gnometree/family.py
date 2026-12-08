@@ -275,10 +275,11 @@ class Family(Database):
         if not updated.rowcount:
             raise ValueError("Wybrane miejsce już nie istnieje.")
 
-    def suggest_places(self, text):
+    def suggest_places(self, text, *, mapped_only=False):
         return self.rows(
-            "SELECT * FROM place WHERE instr(casefold(name), ?) > 0 ORDER BY name,id LIMIT 12",
-            (text.strip().casefold(),),
+            "SELECT * FROM place WHERE instr(casefold(name), ?) > 0 "
+            "AND (NOT ? OR latitude IS NOT NULL) ORDER BY name,id LIMIT 12",
+            (text.strip().casefold(), mapped_only),
         )
 
     def save_event(self, kind, people, when=GeneDate(), place="", title="", description="", eid=None):
