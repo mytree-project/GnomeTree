@@ -388,6 +388,7 @@ class MediaDialog(Dialog):
                 )
             )
             self.links.append(row)
+        has_people = self.s.one("SELECT 1 FROM person_media WHERE media_id=? LIMIT 1", (self.mid,))
         for entity, title, add_title in (
             ("person", "Powiązane osoby", "Przypisz do osoby"),
             ("event", "Powiązane wydarzenia", "Przypisz do wydarzenia"),
@@ -421,7 +422,11 @@ class MediaDialog(Dialog):
                     )
                 )
                 self.links.append(row)
-            self.links.append(button(add_title, lambda e=entity: self.add_link(e)))
+            add = button(add_title, lambda e=entity: self.add_link(e))
+            if entity == "event" and not has_people:
+                add.set_sensitive(False)
+                self.links.append(label("Najpierw przypisz medium do osoby.", "dim-label", True))
+            self.links.append(add)
         self.links.append(button("Usuń medium", self.delete, "destructive-action"))
 
     def remove_tag(self, aid):
@@ -437,7 +442,12 @@ class MediaDialog(Dialog):
         if entity == "person":
             choose_person(self.win, picked)
         else:
-            choose(self.win, "Wybierz wydarzenie", self.win.find_events, picked)
+            choose(
+                self.win,
+                "Wybierz wydarzenie",
+                lambda q: self.win.find_events(q, media_id=self.mid),
+                lambda k: self.win.guarded(lambda: picked(k)),
+            )
 
     def detach(self, entity, target):
         def apply():

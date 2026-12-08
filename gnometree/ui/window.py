@@ -218,11 +218,8 @@ class Window(Adw.ApplicationWindow):
             filter(None, (e["title"] or TYPES[e["type"]], str(GeneDate.from_row(e)), names))
         )
 
-    def find_events(self, q):
-        items = [
-            (eid, self.event_caption(eid))
-            for (eid,) in self.store.rows("SELECT id FROM event ORDER BY id DESC")
-        ]
+    def find_events(self, q, *, media_id):
+        items = [(eid, self.event_caption(eid)) for eid in self.lib.eligible_events(media_id)]
         return [(eid, t) for eid, t in items if q.casefold() in t.casefold()]
 
     def guarded(self, fn):

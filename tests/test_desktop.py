@@ -745,6 +745,62 @@ class Desktop(unittest.TestCase):
         expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
         self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
 
+    def test_assign_media_to_events_with_linked_participants(self):
+        source = Path(self.temp.name) / "akt.pdf"
+        with cairo.PDFSurface(str(source), 200, 100) as surface:
+            cairo.Context(surface).show_page()
+        mid = self.w.import_validated(str(source))
+        jan = self.s.save_person("Jan")
+        ewa = self.s.save_person("Ewa")
+        baptism = self.s.save_event("baptism", {ewa: "subject", jan: "participant"})
+        ewa_birth = self.s.vital(ewa, "birth")["id"]
+        jan_birth = self.s.vital(jan, "birth")["id"]
+        medium = self.w.medium(mid).dialog
+        pump()
+        assign_event = next(
+            w for w in descendants(medium)
+            if isinstance(w, Gtk.Button) and w.get_label() == "Przypisz do wydarzenia"
+        )
+        self.assertFalse(assign_event.get_sensitive())
+
+        click(medium, "Przypisz do osoby")
+        click(self.w.get_visible_dialog(), "Jan")
+        assign_event = click(medium, "Przypisz do wydarzenia")
+        self.assertTrue(assign_event.get_sensitive())
+        chooser = self.w.get_visible_dialog()
+        captions = [w.get_label() for w in descendants(chooser) if isinstance(w, Gtk.Button)]
+        self.assertIn(self.w.event_caption(jan_birth), captions)
+        self.assertIn(self.w.event_caption(baptism), captions)
+        self.assertNotIn(self.w.event_caption(ewa_birth), captions)
+
+        search = next(w for w in descendants(chooser) if isinstance(w, Gtk.SearchEntry))
+        search.set_text("Ewa")
+        pump(0.25)
+        captions = [w.get_label() for w in descendants(chooser) if isinstance(w, Gtk.Button)]
+        self.assertNotIn(self.w.event_caption(jan_birth), captions)
+        self.assertNotIn(self.w.event_caption(ewa_birth), captions)
+        click(chooser, self.w.event_caption(baptism))
+        self.assertEqual(
+            self.s.one("SELECT event_id FROM event_media WHERE media_id=?", (mid,))[0], baptism
+        )
+        click(medium, "Zamknij")
+
+        unrelated = self.w.event_detail(ewa_birth).dialog
+        click(unrelated, "Powiąż medium")
+        chooser = self.w.get_visible_dialog()
+        self.assertTrue(any(
+            isinstance(w, Gtk.Label) and w.get_label() == "Brak wyników" for w in descendants(chooser)
+        ))
+        click(chooser, "Anuluj")
+        click(unrelated, "Zamknij")
+
+        click(self.w.event_detail(jan_birth).dialog, "Powiąż medium")
+        click(self.w.get_visible_dialog(), source.name)
+        self.assertEqual(
+            {eid for (eid,) in self.s.rows("SELECT event_id FROM event_media WHERE media_id=?", (mid,))},
+            {baptism, jan_birth},
+        )
+
     def test_rename_media_from_library(self):
         source = Path(self.temp.name) / "akt.pdf"
         with cairo.PDFSurface(str(source), 200, 100) as surface:
@@ -752,6 +808,7 @@ class Desktop(unittest.TestCase):
         mid = self.w.import_validated(str(source))
         pid = self.s.save_person("Teresa")
         eid = self.s.vital(pid, "birth")["id"]
+        self.w.lib.assign(mid, "person", pid)
         self.w.lib.assign(mid, "event", eid)
         original_item = dict(self.w.lib.item(mid))
         stored = self.w.lib.path(mid)
@@ -859,6 +916,7 @@ class Desktop(unittest.TestCase):
                 cr.show_page()
         pdf = self.w.import_validated(str(doc))
         eid = self.s.vital(pid, "birth")["id"]
+        self.w.lib.assign(pdf, "person", pid)
         self.w.lib.assign(pdf, "event", eid)
         details = self.w.event_detail(eid)
         click(details.dialog, "akt.pdf")

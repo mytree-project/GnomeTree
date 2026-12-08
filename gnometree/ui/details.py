@@ -193,8 +193,8 @@ class EventDetails(Dialog):
                 lambda: choose(
                     win,
                     "Wybierz medium",
-                    lambda q: [(r["id"], r["name"]) for r in win.lib.items(q)],
-                    add,
+                    lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
+                    lambda mid: win.guarded(lambda: add(mid)),
                 ),
             )
         )
