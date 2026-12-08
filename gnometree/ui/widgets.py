@@ -86,7 +86,7 @@ def section(parent, title):
 
 
 class Dialog:
-    def __init__(self, win, title, width=500, height=610, dismiss="Anuluj"):
+    def __init__(self, win, title, width=720, height=780, dismiss="Anuluj"):
         self.win = win
         self.dialog = Adw.Dialog(title=_(title), content_width=width, content_height=height)
         frame = Adw.ToolbarView()
@@ -123,7 +123,7 @@ class Dialog:
 
 
 def choose(win, title, lookup, picked):
-    d = Dialog(win, title, 440, 440)
+    d = Dialog(win, title, 560, 680)
     search = Gtk.SearchEntry(placeholder_text=_("Szukaj…"))
     d.body.append(search)
     results = box(spacing=3)

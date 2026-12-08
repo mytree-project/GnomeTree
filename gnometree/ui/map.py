@@ -6,9 +6,9 @@ from ..dates import GeneDate
 from ..family import TYPES
 from ..places import Place
 from .details import person_link
-from .gtk import Gdk, Gtk
+from .gtk import Gdk, Gtk, Pango
 from .map_picker import MapPicker, Shumate, street_map
-from .widgets import Dialog, box, button, confirm, entry, label, scroll
+from .widgets import Dialog, box, button, confirm, entry, label
 
 FILTERS = {
     "birth": "Narodziny", "baptism": "Chrzty", "marriage": "Małżeństwa",
@@ -210,29 +210,29 @@ class EventMap(Gtk.Box):
             marker.set_location(first["latitude"], first["longitude"])
             self.layer.add_marker(marker)
 
-    def update_place(self, event, coordinates):
-        self.win.store.set_place_coordinates(event["place_id"], coordinates)
+    def update_place(self, point, coordinates):
+        self.win.store.set_place_coordinates(point["place_id"], coordinates)
         self.win.changed()
         if coordinates[0] is not None:
             self.viewport.set_location(*coordinates)
 
-    def move_place(self, event):
+    def move_place(self, point):
         MapPicker(
-            self.win, f'Zmień położenie · {event["place"]}',
-            (event["latitude"], event["longitude"]),
-            lambda coordinates: self.update_place(event, coordinates),
-            shared=event["type"] is not None,
+            self.win, f'Zmień położenie · {point["place"]}',
+            (point["latitude"], point["longitude"]),
+            lambda coordinates: self.update_place(point, coordinates),
+            shared=point["type"] is not None,
         ).open()
 
-    def remove_point(self, event):
-        message = f'Współrzędne miejsca „{event["place"]}” zostaną usunięte'
-        if event["type"] is not None:
+    def remove_point(self, point):
+        message = f'Współrzędne miejsca „{point["place"]}” zostaną usunięte'
+        if point["type"] is not None:
             message += " ze wszystkich powiązanych wydarzeń"
         confirm(
             self.win, "Usunąć punkt z mapy?",
             message + ". Nazwa miejsca pozostanie w archiwum.",
             "Usuń punkt",
-            lambda: self.update_place(event, (None, None)),
+            lambda: self.update_place(point, (None, None)),
         )
 
     def open_popup(self, pin, group):
@@ -241,11 +241,26 @@ class EventMap(Gtk.Box):
         popup.connect("closed", lambda *_: pin.set_popover(None))
 
         def content(body):
-            pane = scroll(body)
-            pane.set_min_content_width(230)
-            pane.set_max_content_height(290)
-            pane.set_propagate_natural_height(True)
+            available_width = max(1, self.map.get_width() - 48)
+            pane = Gtk.ScrolledWindow(
+                child=body,
+                min_content_width=min(460, available_width),
+                max_content_width=available_width,
+                max_content_height=290,
+                propagate_natural_width=True,
+                propagate_natural_height=True,
+            )
             popup.set_child(pane)
+
+        def place_action(action, point):
+            pin.popdown()
+            action(point)
+
+        def add_place_actions(body, point):
+            row = box(False)
+            row.append(button("Zmień położenie", lambda: place_action(self.move_place, point), "flat"))
+            row.append(button("Usuń punkt", lambda: place_action(self.remove_point, point), "flat"))
+            body.append(row)
 
         def show_point(point):
             body = box(margin=8)
@@ -253,22 +268,19 @@ class EventMap(Gtk.Box):
                 body.append(button("Wróć do listy", show_group, "flat"))
             if point["type"] is None:
                 body.append(label(point["place"], "heading", True))
+                add_place_actions(body, point)
                 body.append(label("Brak powiązanych wydarzeń", "dim-label"))
             else:
                 body.append(label(point["title"] or TYPES[point["type"]], "heading", True))
                 body.append(label(str(GeneDate.from_row(point)) or "Data nieznana", wrap=True))
                 body.append(label(point["place"], wrap=True))
+                if len(group) == 1:
+                    add_place_actions(body, point)
                 if point["description"]:
                     body.append(label(point["description"], wrap=True))
                 for pid in self.win.store.participants(point["id"]):
                     body.append(person_link(self.win, pid, open_person))
-            body.append(button("Zmień położenie", lambda: place_action(self.move_place, point), "flat"))
-            body.append(button("Usuń punkt", lambda: place_action(self.remove_point, point), "flat"))
             content(body)
-
-        def place_action(action, event):
-            pin.popdown()
-            action(event)
 
         def open_person(pid):
             pin.popdown()
@@ -276,14 +288,26 @@ class EventMap(Gtk.Box):
 
         def show_group():
             body = box(margin=8)
-            body.append(label("Punkty na mapie", "heading"))
+            places = defaultdict(list)
             for point in group:
-                caption = (f'{point["place"]} · 0 wydarzeń' if point["type"] is None
-                           else self.win.event_caption(point["id"]))
-                item = button(caption, lambda p=point: show_point(p), "flat")
-                item.get_child().set_wrap(True)
-                item.get_child().set_xalign(0)
-                body.append(item)
+                places[point["place_id"]].append(point)
+            for points in places.values():
+                place = points[0]
+                body.append(label(place["place"], "heading", True))
+                if len(places) > 1:
+                    body.append(label(f'{place["latitude"]}°, {place["longitude"]}°', "dim-label"))
+                add_place_actions(body, place)
+                if place["type"] is None:
+                    body.append(label("Brak powiązanych wydarzeń", "dim-label"))
+                    continue
+                for point in points:
+                    caption = self.win.event_caption(point["id"])
+                    item = button(caption, lambda p=point: show_point(p), "flat")
+                    text = item.get_child()
+                    text.set_wrap(True)
+                    text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                    text.set_xalign(0)
+                    body.append(item)
             content(body)
 
         if len(group) > 1:

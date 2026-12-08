@@ -156,7 +156,7 @@ class EventDetails(Dialog):
     def __init__(self, win, eid):
         s = win.store
         e = s.event(eid)
-        super().__init__(win, e["title"] or TYPES[e["type"]], 490, 540, "Zamknij")
+        super().__init__(win, e["title"] or TYPES[e["type"]], dismiss="Zamknij")
         self.body.append(label(str(GeneDate.from_row(e)) or "Data nieznana", "title-3", True))
         if e["place"]:
             self.body.append(place_link(win, e, self.close))

@@ -166,6 +166,29 @@ class Desktop(unittest.TestCase):
         pin = group.get_child()
         pin.popup()
         pump()
+        popup = pin.get_popover()
+        map_labels = [w.get_label() for w in descendants(popup) if isinstance(w, Gtk.Label)]
+        self.assertIn("52.1°, 19.94°", map_labels)
+        self.assertIn("52.12°, 19.96°", map_labels)
+        move_buttons = [
+            w for w in descendants(popup) if isinstance(w, Gtk.Button) and w.get_label() == "Zmień położenie"
+        ]
+        self.assertEqual(len(move_buttons), 2)
+        self.assertEqual(map_labels.count("Usuń punkt"), 2)
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            move_buttons[1].emit("clicked")
+            pump()
+        picker = self.w.get_visible_dialog()
+        surface = next(w for w in descendants(picker) if isinstance(w, Shumate.Map))
+        self.choose_map_point(surface, 52.13, 19.97)
+        click(picker, "Użyj tego położenia")
+        self.assertAlmostEqual(self.s.event(event)["latitude"], 52.13, places=5)
+        self.assertAlmostEqual(self.s.vital(pid, "birth")["latitude"], 52.1, places=5)
+
+        group, = page.layer.get_markers()
+        pin = group.get_child()
+        pin.popup()
+        pump()
         click(pin.get_popover(), self.w.event_caption(event))
         click(pin.get_popover(), "Ewa")
         self.assertEqual((self.w.view, self.w.nav.detail), ("map", witness))
@@ -179,16 +202,6 @@ class Desktop(unittest.TestCase):
         self.assertEqual((self.w.view, self.w.nav.center), ("tree", pid))
 
         self.w.stack.set_visible_child_name("map")
-        pin = page.layer.get_markers()[0].get_child()
-        pin.popup()
-        pump()
-        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
-            click(pin.get_popover(), "Zmień położenie")
-        picker = self.w.get_visible_dialog()
-        surface = next(w for w in descendants(picker) if isinstance(w, Shumate.Map))
-        self.choose_map_point(surface, 52.13, 19.97)
-        click(picker, "Użyj tego położenia")
-        self.assertAlmostEqual(self.s.event(event)["latitude"], 52.13, places=5)
         pin = page.layer.get_markers()[0].get_child()
         pin.popup()
         pump()
@@ -210,6 +223,59 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(self.s.vital(pid, "death"))
         click(form.dialog, "Zapisz")
         self.assertAlmostEqual(self.s.vital(pid, "death")["latitude"], 54.52, places=5)
+
+    def test_shared_map_pin_fits_event_caption_and_edits_place_from_list(self):
+        pid = self.s.save_person("Jan Kowalski")
+        self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))
+        birth = self.s.vital(pid, "birth")
+        event = self.s.save_event(
+            "custom", {pid: "participant"},
+            title="Uroczyste rodzinne spotkanie z krewnymi z Warszawy, Gdańska i Wrocławia",
+            place=Place("Łowicz", id=birth["place_id"]),
+            description="Spotkanie rodzinne",
+        )
+        source = self.local_map_source()
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            self.w.stack.set_visible_child_name("map")
+        pump()
+        page = self.w.map_page
+        marker, = page.layer.get_markers()
+        pin = marker.get_child()
+        pin.popup()
+        pump()
+        popup = pin.get_popover()
+        caption = self.w.event_caption(event)
+        event_label = next(
+            w for w in descendants(popup) if isinstance(w, Gtk.Label) and w.get_label() == caption
+        )
+        self.assertEqual(event_label.get_layout().get_line_count(), 1)
+        actions = [w.get_label() for w in descendants(popup) if isinstance(w, Gtk.Button)]
+        self.assertEqual(actions.count("Zmień położenie"), 1)
+        self.assertEqual(actions.count("Usuń punkt"), 1)
+        click(popup, caption)
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() in ("Zmień położenie", "Usuń punkt")
+            for w in descendants(popup)
+        ))
+        click(popup, "Wróć do listy")
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
+            click(popup, "Zmień położenie")
+        picker = self.w.get_visible_dialog()
+        surface = next(w for w in descendants(picker) if isinstance(w, Shumate.Map))
+        self.choose_map_point(surface, 52.13, 19.97)
+        click(picker, "Użyj tego położenia")
+        for eid in (birth["id"], event):
+            self.assertAlmostEqual(self.s.event(eid)["latitude"], 52.13, places=5)
+
+        marker, = page.layer.get_markers()
+        pin = marker.get_child()
+        pin.popup()
+        pump()
+        click(pin.get_popover(), "Usuń punkt")
+        click(self.w.get_visible_dialog(), "Usuń punkt")
+        for eid in (birth["id"], event):
+            self.assertIsNone(self.s.event(eid)["latitude"])
+            self.assertEqual(self.s.event(eid)["place"], "Łowicz")
 
     def choose_map_point(self, surface, latitude, longitude):
         x, y = surface.get_viewport().location_to_widget_coords(surface, latitude, longitude)
@@ -234,6 +300,24 @@ class Desktop(unittest.TestCase):
         birth = self.s.vital(pid, "birth")
         self.assertAlmostEqual(birth["latitude"], 59 + 43 / 60 + 8 / 3600)
         self.assertAlmostEqual(birth["longitude"], -19.46)
+
+    def test_person_dialog_grows_with_main_window(self):
+        self.w.set_default_size(700, 500)
+        pump()
+        form = self.w.person_form()
+        pump()
+        frame = form.dialog.get_child()
+        scroller = form.body.get_ancestor(Gtk.ScrolledWindow)
+        adjustment = scroller.get_vadjustment()
+        self.assertLessEqual(frame.get_width(), self.w.get_width())
+        self.assertLessEqual(frame.get_height(), self.w.get_height())
+        self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+
+        self.w.set_default_size(1140, 900)
+        pump()
+        self.assertGreater(frame.get_width(), 500)
+        self.assertGreater(adjustment.get_page_size(), 610)
+        click(form.dialog, "Anuluj")
 
     def test_first_person_edit_modal_and_cancel(self):
         self.assertTrue(self.w.get_mapped())

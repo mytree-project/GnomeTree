@@ -117,7 +117,7 @@ class MediaPage(Gtk.Box):
 
 class Preview(Gtk.DrawingArea):
     def __init__(self, dialog, item, path):
-        super().__init__(height_request=295, hexpand=True)
+        super().__init__(height_request=295, hexpand=True, vexpand=True)
         self.d = dialog
         self.pic = self.pdf = None
         self.page = 0
@@ -221,7 +221,7 @@ class MediaDialog(Dialog):
     def __init__(self, win, mid):
         self.mid = mid
         self.item = win.lib.item(mid)
-        super().__init__(win, self.item["name"], 650, 700, "Zamknij")
+        super().__init__(win, self.item["name"], 1040, 1000, "Zamknij")
         self.s = win.store
         self.annotations = []
         self.preview = Preview(self, self.item, win.lib.path(mid))
