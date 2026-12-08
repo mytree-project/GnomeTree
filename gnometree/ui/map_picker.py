@@ -18,7 +18,7 @@ def street_map():
 
 class MapPicker(Dialog):
     def __init__(self, win, title, initial, picked, *, shared=False):
-        super().__init__(win, title, 680, 540)
+        super().__init__(win, title, 1040, 920)
         self.coordinates = initial
         self.map = street_map()
         self.viewport = self.map.get_viewport()

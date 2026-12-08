@@ -36,7 +36,9 @@ class WeddingFields(Gtk.Box):
 class PersonForm(Dialog):
     def __init__(self, win, pid=None, relation=None):
         super().__init__(
-            win, "Edytuj osobę" if pid else ACTIONS[relation[1]] if relation else "Dodaj osobę"
+            win,
+            "Edytuj osobę" if pid else ACTIONS[relation[1]] if relation else "Dodaj osobę",
+            height=1400,
         )
         self.pid, self.relation = pid, relation
         self.s = win.store

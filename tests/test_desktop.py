@@ -235,6 +235,24 @@ class Desktop(unittest.TestCase):
         self.assertAlmostEqual(birth["latitude"], 59 + 43 / 60 + 8 / 3600)
         self.assertAlmostEqual(birth["longitude"], -19.46)
 
+    def test_person_dialog_grows_with_main_window(self):
+        self.w.set_default_size(700, 500)
+        pump()
+        form = self.w.person_form()
+        pump()
+        frame = form.dialog.get_child()
+        scroller = form.body.get_ancestor(Gtk.ScrolledWindow)
+        adjustment = scroller.get_vadjustment()
+        self.assertLessEqual(frame.get_width(), self.w.get_width())
+        self.assertLessEqual(frame.get_height(), self.w.get_height())
+        self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+
+        self.w.set_default_size(1140, 900)
+        pump()
+        self.assertGreater(frame.get_width(), 500)
+        self.assertGreater(adjustment.get_page_size(), 610)
+        click(form.dialog, "Anuluj")
+
     def test_first_person_edit_modal_and_cancel(self):
         self.assertTrue(self.w.get_mapped())
         self.assertTrue(self.w.empty.get_mapped())
