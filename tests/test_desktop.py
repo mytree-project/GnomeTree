@@ -751,17 +751,18 @@ class Desktop(unittest.TestCase):
         )
         timeline = anchor.get_next_sibling()
         expected = (
-            (["1940", "Kraków"], ["Narodziny", "Teresa Nowak"]),
-            (["1958", "Kraków"], ["Ślub", "Jan Nowak"]),
-            (["1960", "Kraków"], ["Narodziny", "Anna Nowak"]),
+            (["1940", "Kraków"], ["Narodziny"]),
+            (["1958", "Kraków"], ["Zawarcie małżeństwa", "Jan Nowak"]),
+            (["1960", "Kraków"], ["Narodziny dziecka", "Anna Nowak"]),
             (["1970", "Gdańsk"], ["Przeprowadzka"]),
             (["Data nieznana", "Bochnia"], ["Chrzest", "Teresa Nowak"]),
-            (["2020", "Gdańsk"], ["Śmierć", "Teresa Nowak"]),
+            (["2020", "Gdańsk"], ["Śmierć"]),
         )
         for row, (date_place, caption) in zip(timeline.observe_children(), expected, strict=True):
             marker, card = row.observe_children()
             self.assertIsInstance(marker, Gtk.DrawingArea)
             metadata, title = card.observe_children()
+            self.assertEqual(title.get_orientation(), Gtk.Orientation.VERTICAL)
             self.assertEqual([w.get_label() for w in metadata.observe_children()], date_place)
             self.assertEqual([w.get_label() for w in title.observe_children()], caption)
         click(timeline, "Chrzest")

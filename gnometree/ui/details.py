@@ -86,12 +86,12 @@ def timeline_marker(date_row, first, last, birth_known, death_known, dot):
     return marker
 
 
-def timeline_event(win, pid, event):
+def timeline_event(win, pid, event, child):
     kind = event["type"]
-    title = "Ślub" if kind == "marriage" else TYPES[kind]
+    title = "Narodziny dziecka" if child else TYPES[kind]
     if kind == "custom" and event["title"]:
         title = event["title"]
-    row = box(False, 4)
+    row = box(spacing=2)
     link = button(title, lambda: win.event_detail(event["id"]), "flat")
     link.get_child().set_wrap(True)
     link.get_child().set_xalign(0)
@@ -102,7 +102,7 @@ def timeline_event(win, pid, event):
 
     role = "spouse" if kind == "marriage" else "subject"
     for participant, event_role in win.store.participants(event["id"]).items():
-        if event_role != role or (kind == "marriage" and participant == pid):
+        if event_role != role or (participant == pid and kind != "baptism"):
             continue
         if participant == pid:
             person = label(name(win.store.person(participant)), wrap=True)
@@ -249,14 +249,14 @@ class Details(Gtk.Box):
         win = self.win
         timeline = box(spacing=0)
         bounds = {vital["id"] for vital in (birth, death) if vital}
-        events = [event for event, _ in win.store.timeline(pid) if event["id"] not in bounds]
+        events = [(event, child) for event, child in win.store.timeline(pid) if event["id"] not in bounds]
         if birth:
-            events.insert(0, birth)
+            events.insert(0, (birth, None))
         if death:
-            events.append(death)
+            events.append((death, None))
         birth_known = birth is not None and birth["year"] is not None
         death_known = death is not None and death["year"] is not None
-        for i, event in enumerate(events):
+        for i, (event, child) in enumerate(events):
             row = box(False, 4)
             dot = event["id"] not in bounds or event["year"] is not None
             date_row = date_and_place(win, event)
@@ -266,7 +266,7 @@ class Details(Gtk.Box):
             card.set_hexpand(True)
             card.set_margin_bottom(6)
             card.append(date_row)
-            card.append(timeline_event(win, pid, event))
+            card.append(timeline_event(win, pid, event, child))
             row.append(card)
             timeline.append(row)
         return timeline

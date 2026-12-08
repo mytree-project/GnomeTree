@@ -53,7 +53,7 @@ Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na d
 
 Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Datę i miejsce ślubu można podać już przy dodawaniu małżonka, a później zmienić we wpisie ślubu na osi życia. W profilu każdej osoby można podać także nazwisko używane po ślubie. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
 
-Linia życia pokazuje datę i miejsce obok kropki. Poniżej widać typ wydarzenia i osobę, której dotyczy, a przy ślubie drugiego małżonka. Wydarzenia własne wyświetlają podaną nazwę. Znane daty narodzin i śmierci zamykają linię kropką. Przy braku daty linia zanika odpowiednio u góry lub u dołu.
+Linia życia pokazuje datę i miejsce obok kropki. Poniżej widać typ wydarzenia, a w kolejnym wierszu powiązaną osobę, na przykład dziecko lub drugiego małżonka. Własne narodziny i śmierć mają samą nazwę typu. Wydarzenia własne wyświetlają podaną nazwę. Znane daty narodzin i śmierci zamykają linię kropką. Przy braku daty linia zanika odpowiednio u góry lub u dołu.
 
 Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około** lub **Między**. W znanej dacie wymagany jest tylko rok. Przy przedziale każda granica ma własną precyzję. Na przykład „między majem 1850 a 1860” zachowuje miesiąc na pierwszej granicy i sam rok na drugiej. Reguły sortowania opisuje [dokumentacja techniczna](docs/architektura.md).
 
