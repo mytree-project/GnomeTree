@@ -757,6 +757,7 @@ class Desktop(unittest.TestCase):
         jan_birth = self.s.vital(jan, "birth")["id"]
         medium = self.w.medium(mid).dialog
         pump()
+        click(medium, "Edytuj medium")
         assign_event = next(
             w for w in descendants(medium)
             if isinstance(w, Gtk.Button) and w.get_label() == "Przypisz do wydarzenia"
@@ -821,6 +822,7 @@ class Desktop(unittest.TestCase):
         pump()
         medium = self.w.get_visible_dialog()
 
+        click(medium, "Edytuj medium")
         click(medium, "Zmień nazwę")
         editor = self.w.get_visible_dialog()
         field = next(w for w in descendants(editor) if isinstance(w, Gtk.Entry))
@@ -855,8 +857,73 @@ class Desktop(unittest.TestCase):
             for w in descendants(self.w.media_page.cards)
         ))
 
+    def test_media_preview_and_editing_with_independent_annotation_visibility(self):
+        source = Path(self.temp.name) / "rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 150) as surface:
+            surface.write_to_png(str(source))
+        mid = self.w.import_validated(str(source))
+        person = self.s.save_person("Teresa")
+        event = self.s.vital(person, "birth")["id"]
+        self.w.lib.annotate(mid, person, (0.25, 0.25, 0.5, 0.5))
+        self.w.lib.assign(mid, "event", event)
+        medium = self.w.medium(mid)
+        pump()
+        dialog = medium.dialog
+        preview = medium.preview
+        toggle = next(w for w in descendants(dialog) if isinstance(w, Gtk.CheckButton))
+        edit_actions = {
+            "Zmień nazwę", "Zaznacz osobę na zdjęciu", "Zmień oznaczenie", "Usuń oznaczenie",
+            "Przypisz do osoby", "Przypisz do wydarzenia", "Odłącz powiązanie", "Usuń medium",
+        }
+
+        def visible_actions():
+            return {
+                w.get_label() or w.get_tooltip_text() for w in descendants(dialog)
+                if isinstance(w, Gtk.Button) and w.get_visible()
+            }
+
+        def render():
+            w, h = preview.get_width(), preview.get_height()
+            with cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h) as surface:
+                preview.draw(preview, cairo.Context(surface), w, h)
+                surface.flush()
+                return bytes(surface.get_data())
+
+        self.assertIn("Teresa", visible_actions())
+        self.assertIn(self.w.event_caption(event), visible_actions())
+        self.assertFalse(edit_actions & visible_actions())
+        self.assertTrue(toggle.get_active())
+        with_annotations = render()
+        toggle.set_active(False)
+        self.assertNotEqual(render(), with_annotations)
+        x, y, w, h = preview.bounds
+        preview.hit(None, 1, x + w / 2, y + h / 2)
+        self.assertEqual(self.w.get_visible_dialog(), dialog)
+
+        pencil = click(dialog, "Edytuj medium")
+        self.assertEqual(pencil.get_icon_name(), "document-edit-symbolic")
+        self.assertTrue(edit_actions <= visible_actions())
+        self.assertFalse(toggle.get_active())
+        without_annotations = render()
+        toggle.set_active(True)
+        self.assertNotEqual(render(), without_annotations)
+        toggle.set_active(False)
+        click(dialog, "Zaznacz osobę na zdjęciu")
+        x, y, w, h = preview.bounds
+        preview.begin(None, x + w / 4, y + h / 4)
+        preview.update(None, w / 4, h / 4)
+        self.assertIsNotNone(preview.draft)
+
+        click(dialog, "Zakończ edycję")
+        self.assertFalse(edit_actions & visible_actions())
+        self.assertFalse(toggle.get_active())
+        self.assertFalse(preview.mode)
+        self.assertIsNone(preview.draft)
+        self.assertTrue(self.s.one("SELECT 1 FROM annotation WHERE media_id=?", (mid,)))
+
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
+        unrelated = self.s.save_person("Teresa Nowak")
         self.w.changed()
         self.w.stack.set_visible_child_name("media")
         path = Path(self.temp.name) / "rodzina.png"
@@ -884,14 +951,39 @@ class Desktop(unittest.TestCase):
         )
         x, y, w, h = v.bounds
         self.assertGreater(w, fitted_width)
-        d.mode(True)
+        click(d.dialog, "Edytuj medium")
+        self.assertFalse(d.tag_btn.get_sensitive())
+        click(d.dialog, "Przypisz do osoby")
+        click(self.w.get_visible_dialog(), "Teresa")
+        self.assertTrue(d.tag_btn.get_sensitive())
+        click(d.dialog, "Zaznacz osobę na zdjęciu")
+        x, y, w, h = v.bounds
         v.begin(None, x + 0.1 * w, y + 0.1 * h)
         v.end(None, 0.3 * w, 0.4 * h)
         pump()
-        click(self.w.get_visible_dialog(), "Teresa")
+        chooser = self.w.get_visible_dialog()
+        search = next(w for w in descendants(chooser) if isinstance(w, Gtk.SearchEntry))
+        search.set_text("Teresa")
+        pump(0.25)
+        excluded_caption = self.w.person_caption(self.s.person(unrelated))
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
+        ))
+        click(chooser, "Teresa")
         rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
         for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
             self.assertAlmostEqual(rect[key], n)
+
+        click(d.dialog, "Zmień oznaczenie")
+        x, y, w, h = v.bounds
+        v.begin(None, x + 0.2 * w, y + 0.2 * h)
+        v.end(None, 0.3 * w, 0.4 * h)
+        pump()
+        chooser = self.w.get_visible_dialog()
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
+        ))
+        click(chooser, "Anuluj")
 
         click(d.dialog, "Przybliż")
         x, y, w, h = v.bounds

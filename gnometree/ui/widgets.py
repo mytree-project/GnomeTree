@@ -152,7 +152,7 @@ def choose(win, title, lookup, picked):
     search.grab_focus()
 
 
-def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None):
+def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None, include=None):
     births = {}
     if child_birth and child_birth.start:
         births = {
@@ -164,7 +164,8 @@ def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None):
         rows = win.store.people(query)
         return [
             (p["id"], win.person_caption(p)) for p in rows
-            if p["id"] not in exclude and (sex is None or p["sex"] in (sex, "unknown"))
+            if (include is None or p["id"] in include)
+            and p["id"] not in exclude and (sex is None or p["sex"] in (sex, "unknown"))
             and possible_parent_age(births.get(p["id"]), child_birth)
         ]
 
