@@ -63,10 +63,11 @@ def date_and_place(win, event):
 
 def timeline_marker(date_row, first, last, birth_known, death_known, dot):
     marker = Gtk.DrawingArea(width_request=14)
+    marker.add_css_class("timeline-marker")
 
     def draw(area, cr, width, height):
         x, y = width / 2, date_row.get_height() / 2
-        color = area.get_color()
+        color = area.get_parent().get_color()
         rgb = (color.red, color.green, color.blue)
         line = cairo.LinearGradient(0, 0, 0, height)
         line.add_color_stop_rgba(0, *rgb, 0 if first and not birth_known else 0.4)
@@ -78,7 +79,7 @@ def timeline_marker(date_row, first, last, birth_known, death_known, dot):
         cr.line_to(x, y if last and death_known else height)
         cr.stroke()
         if dot:
-            cr.set_source_rgba(*rgb, 0.85)
+            Gdk.cairo_set_source_rgba(cr, area.get_color())
             cr.arc(x, y, 3.5, 0, tau)
             cr.fill()
 
