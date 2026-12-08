@@ -40,3 +40,5 @@ Przetestuj przenośny katalog dist/GnomeTree: uruchom GnomeTree.cmd lub w zwykł
 Rezultat: dist/GnomeTree-Setup-x86_64.exe. Sprawdź instalację, tryb demo, zapis/odczyt danych, zdjęcia, PDF, mapy (HTTPS), skalowanie DPI, motyw oraz backup i restore na czystej maszynie bez MSYS2. Przywracanie archiwum podczas blokady plików przez inny program może zakończyć się błędem; nie usuwaj ręcznie katalogu .restore-old. Podgląd PDF na Windows używa pamięci zamiast utrzymywać otwarty uchwyt do pliku. Nie przechowuj aktywnego archiwum na współdzielonym dysku sieciowym.
 
 Pakiet jest celowo szeroki (kopiuje runtime z czystego UCRT64); optymalizacja rozmiaru, podpisywanie i automatyczna publikacja Releases to osobne zadania.
+
+Test wyboru zdjęcia automatyzuje odpowiedzi asynchronicznego Gtk.FileDialog (anulowanie, zamknięcie i wybór pliku), a nie kontrolki natywnego okna systemowego. Przed wydaniem ręcznie sprawdź otwieranie okna wyboru pliku, anulowanie, wybór zdjęcia oraz zapis i przywracanie kopii na Windows i GNOME.

@@ -1,4 +1,4 @@
-"""Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
+"""Exercise real GTK widgets under GNOME, Xvfb or native Windows."""
 
 import io
 import sys
@@ -12,6 +12,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES
 from gnometree.places import Place
+from gnometree.tree import layout
 
 try:
     import gi
@@ -417,12 +418,33 @@ class Desktop(unittest.TestCase):
         self.w.inspect(home)
         pump()
         before = canvas.scene
+        before_viewport = canvas.viewport
+        before_navigation = (self.w.nav.center, self.w.nav.page, self.w.nav.earlier, self.w.nav.collapsed)
+        before_transform = (canvas.zoom, canvas.pan)
         parent = self.s.relatives(home)["Rodzice"][0]
         from gnometree.family import name
 
         click(self.w.details, name(self.s.person(parent)))
         self.assertEqual(self.w.nav.detail, parent)
-        self.assertIs(canvas.scene, before)
+        # GTK may allocate the pane again when the details change. A redraw
+        # can replace Layout even if its contents are identical.
+        self.assertEqual(
+            (self.w.nav.center, self.w.nav.page, self.w.nav.earlier, self.w.nav.collapsed),
+            before_navigation,
+        )
+        self.assertEqual((canvas.zoom, canvas.pan), before_transform)
+        if canvas.viewport == before_viewport:
+            self.assertEqual(canvas.scene, before)
+        else:
+            width, height = canvas.viewport[:2]
+            nav = self.w.nav
+            self.assertEqual(
+                canvas.scene,
+                layout(
+                    canvas.graph, nav.center, width, height - 48, nav.page, nav.earlier, canvas.spouses,
+                    sexes=canvas.sexes, names=canvas.names, births=canvas.births, collapsed=nav.collapsed,
+                ),
+            )
         self.assertEqual(self.w.nav.center, pid)
         if parent == pid:
             self.w.inspect(home)
@@ -776,28 +798,38 @@ class Desktop(unittest.TestCase):
         with cairo.ImageSurface(cairo.FORMAT_ARGB32, 32, 32) as surface:
             surface.write_to_png(str(path))
 
-        def open_chooser():
-            click(form.dialog, "Z pliku")
-            chooser = next(
-                w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.FileChooserDialog)
-            )
-            self.assertTrue(chooser.get_mapped())
-            return chooser
-
-        open_chooser().close()
-        pump()
-        self.assertIsNone(form.portrait)
-        chooser = open_chooser()
+        # Gtk.FileDialog can use a native chooser or a portal rather than a
+        # Gtk.FileChooserDialog. Exercise the real asynchronous response handler
+        # with simulated OS responses; do not enumerate or manipulate native windows.
         selected = Gio.File.new_for_path(str(path))
-        chooser.set_file(selected)
-        for _ in range(20):
-            pump()
-            file = chooser.get_file()
-            if file and file.equal(selected):
-                break
-        chooser.emit("response", Gtk.ResponseType.ACCEPT)
-        pump()
-        self.assertEqual(form.portrait, str(path))
+        responses = iter((Gtk.DialogError.DISMISSED, Gtk.DialogError.CANCELLED, selected))
+        opened = []
+        finished = []
+
+        def open_dialog(dialog, parent, cancellable, callback):
+            opened.append(parent)
+            result = Gio.Task.new(dialog, cancellable, None, None)
+            GLib.idle_add(callback, dialog, result)
+
+        def finish_dialog(dialog, result):
+            self.assertTrue(Gio.Task.is_valid(result, dialog))
+            response = next(responses)
+            finished.append(response)
+            if isinstance(response, Gio.File):
+                return response
+            raise GLib.Error.new_literal(Gtk.dialog_error_quark(), "Anulowano", response)
+
+        with patch.object(Gtk.FileDialog, "open", open_dialog), patch.object(
+            Gtk.FileDialog, "open_finish", finish_dialog
+        ):
+            click(form.dialog, "Z pliku")
+            self.assertIsNone(form.portrait)
+            click(form.dialog, "Z pliku")
+            self.assertIsNone(form.portrait)
+            click(form.dialog, "Z pliku")
+            self.assertEqual(form.portrait, selected.get_path())
+        self.assertEqual(opened, [self.w] * 3)
+        self.assertEqual(finished, [Gtk.DialogError.DISMISSED, Gtk.DialogError.CANCELLED, selected])
         click(form.dialog, "Zapisz")
         mid = self.s.person(pid)["portrait"]
         self.assertEqual(self.w.lib.item(mid)["name"], path.name)
