@@ -35,7 +35,7 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 
 1. W widoku **Drzewo** wybierz **Dodaj pierwszą osobę**. Możesz zacząć od samego nazwiska. Pola są opcjonalne. Profil bez danych osobowych jest identyfikowany numerem.
 2. Kliknij **+** pod kartą osoby i wybierz ikonę relacji, np. **Dodaj matkę**. Brak ikony ojca lub matki oznacza, że dany rodzic jest już przypisany. Wpisz dane lub użyj **Wybierz istniejącą osobę**. Zapis osoby i relacji odbywa się w jednej transakcji. Przycisk **Dodaj osobę** w nagłówku tworzy także osoby niepowiązane.
-3. Kliknij kartę lewym przyciskiem, aby otworzyć profil po prawej. Przycisk **Edytuj** otwiera formularz w obrębie głównego okna. Można w nim również zmienić zdjęcie i powiązania rodzinne. **Anuluj** odrzuca zmiany formularza.
+3. Kliknij kartę lewym przyciskiem, aby otworzyć profil po prawej. Ołówek obok imienia i nazwiska otwiera formularz edycji. Kliknięcie awatara otwiera menu zdjęcia profilowego. Możesz wybrać zdjęcie z biblioteki lub z pliku, ustawić kadr albo odłączyć bieżące zdjęcie. **Anuluj** odrzuca zmiany formularza.
 4. W zakładce **Osoby** szukaj po imieniu, nazwisku, dacie lub roku urodzenia i śmierci. Wyszukiwarka przyjmuje m.in. `maj 1850`, `1850-05` i `12.05.1850`. Te same kryteria działają w selektorach osób.
 5. W profilu wybierz **Dodaj wydarzenie**. Przy wspólnym wydarzeniu dodaj pozostałe osoby w sekcji **Uczestnicy**. Kliknij wpis na linii życia, aby zobaczyć uczestników i dokumenty lub zmienić jego dane.
 
@@ -47,11 +47,13 @@ Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące k
 
 Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. Na dolnym pasku są także przyciski dopasowania i powrotu do osoby wyróżnionej. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
-Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków, dzieci i rodzeństwo. Wystarczy jeden wspólny rodzic, aby osoby pojawiły się w sekcji rodzeństwa. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
+Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków i dzieci. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
 
 ### Wydarzenia i daty
 
 Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Narodziny dziecka pojawiają się również u rodziców. Datę i miejsce ślubu można podać już przy dodawaniu małżonka, a później zmienić we wpisie ślubu na osi życia. W profilu każdej osoby można podać także nazwisko używane po ślubie. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.
+
+Linia życia pokazuje datę i miejsce obok kropki. Poniżej widać typ wydarzenia, a w kolejnym wierszu powiązaną osobę, na przykład dziecko lub drugiego małżonka. Własne narodziny i śmierć mają samą nazwę typu. Wydarzenia własne wyświetlają podaną nazwę. Znane daty narodzin i śmierci zamykają linię kropką. Przy braku daty linia zanika odpowiednio u góry lub u dołu.
 
 Wybierz **Nieznana**, **Dokładna lub częściowa**, **Przed**, **Po**, **Około** lub **Między**. W znanej dacie wymagany jest tylko rok. Przy przedziale każda granica ma własną precyzję. Na przykład „między majem 1850 a 1860” zachowuje miesiąc na pierwszej granicy i sam rok na drugiej. Reguły sortowania opisuje [dokumentacja techniczna](docs/architektura.md).
 
