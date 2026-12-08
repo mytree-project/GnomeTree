@@ -61,11 +61,11 @@ def date_and_place(win, event):
     return row
 
 
-def timeline_marker(first, last, birth_known, death_known, dot):
+def timeline_marker(date_row, first, last, birth_known, death_known, dot):
     marker = Gtk.DrawingArea(width_request=14)
 
     def draw(area, cr, width, height):
-        x, y = width / 2, min(14, height / 2)
+        x, y = width / 2, date_row.get_height() / 2
         color = area.get_color()
         rgb = (color.red, color.green, color.blue)
         line = cairo.LinearGradient(0, 0, 0, height)
@@ -84,6 +84,34 @@ def timeline_marker(first, last, birth_known, death_known, dot):
 
     marker.set_draw_func(draw)
     return marker
+
+
+def timeline_event(win, pid, event):
+    kind = event["type"]
+    title = "Ślub" if kind == "marriage" else TYPES[kind]
+    if kind == "custom" and event["title"]:
+        title = event["title"]
+    row = box(False, 4)
+    link = button(title, lambda: win.event_detail(event["id"]), "flat")
+    link.get_child().set_wrap(True)
+    link.get_child().set_xalign(0)
+    link.set_valign(Gtk.Align.START)
+    row.append(link)
+    if kind == "custom":
+        return row
+
+    role = "spouse" if kind == "marriage" else "subject"
+    for participant, event_role in win.store.participants(event["id"]).items():
+        if event_role != role or (kind == "marriage" and participant == pid):
+            continue
+        if participant == pid:
+            person = label(name(win.store.person(participant)), wrap=True)
+            person.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        else:
+            person = person_link(win, participant)
+            person.get_child().set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        row.append(person)
+    return row
 
 
 class Details(Gtk.Box):
@@ -221,29 +249,24 @@ class Details(Gtk.Box):
         win = self.win
         timeline = box(spacing=0)
         bounds = {vital["id"] for vital in (birth, death) if vital}
-        events = [(event, child) for event, child in win.store.timeline(pid) if event["id"] not in bounds]
+        events = [event for event, _ in win.store.timeline(pid) if event["id"] not in bounds]
         if birth:
-            events.insert(0, (birth, None))
+            events.insert(0, birth)
         if death:
-            events.append((death, None))
+            events.append(death)
         birth_known = birth is not None and birth["year"] is not None
         death_known = death is not None and death["year"] is not None
-        for i, (event, child) in enumerate(events):
+        for i, event in enumerate(events):
             row = box(False, 4)
             dot = event["id"] not in bounds or event["year"] is not None
-            row.append(timeline_marker(i == 0, i == len(events) - 1, birth_known, death_known, dot))
+            date_row = date_and_place(win, event)
+            row.append(timeline_marker(date_row, i == 0, i == len(events) - 1, birth_known, death_known, dot))
             card = box(spacing=2)
             card.add_css_class("timeline-entry")
             card.set_hexpand(True)
             card.set_margin_bottom(6)
-            text = "Narodziny dziecka" if child else event["title"] or TYPES[event["type"]]
-            link = button(text, lambda k=event["id"]: win.event_detail(k), "flat")
-            link.get_child().set_wrap(True)
-            link.get_child().set_xalign(0)
-            card.append(link)
-            card.append(date_and_place(win, event))
-            if child:
-                card.append(person_link(win, child))
+            card.append(date_row)
+            card.append(timeline_event(win, pid, event))
             row.append(card)
             timeline.append(row)
         return timeline

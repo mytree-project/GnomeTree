@@ -710,6 +710,19 @@ class Desktop(unittest.TestCase):
         self.s.set_vital(pid, "birth", GeneDate("exact", Point(1940)), "Kraków")
         self.s.set_vital(pid, "death", GeneDate("exact", Point(2020)), "Gdańsk")
         self.s.save_event("baptism", {pid: "subject"}, place="Bochnia")
+        spouse = self.s.save_person("Jan", "Nowak")
+        witness = self.s.save_person("Świadek")
+        self.s.save_event(
+            "marriage", {pid: "spouse", spouse: "spouse", witness: "participant"},
+            GeneDate("exact", Point(1958)), "Kraków",
+        )
+        child = self.s.save_person("Anna", "Nowak")
+        self.s.relate(pid, "daughter", child)
+        self.s.set_vital(child, "birth", GeneDate("exact", Point(1960)), "Kraków")
+        self.s.save_event(
+            "custom", {pid: "participant", spouse: "participant"}, GeneDate("exact", Point(1970)),
+            "Gdańsk", "Przeprowadzka", "Przeprowadzka nad morze.",
+        )
         photo = Path(self.temp.name) / "zdjęcie.png"
         with cairo.ImageSurface(cairo.FORMAT_ARGB32, 24, 24) as surface:
             surface.write_to_png(str(photo))
@@ -737,8 +750,20 @@ class Desktop(unittest.TestCase):
             w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
         )
         timeline = anchor.get_next_sibling()
-        titles = [w.get_label() for w in descendants(timeline) if isinstance(w, Gtk.Button)]
-        self.assertEqual(titles, ["Narodziny", "Chrzest", "Śmierć"])
+        expected = (
+            (["1940", "Kraków"], ["Narodziny", "Teresa Nowak"]),
+            (["1958", "Kraków"], ["Ślub", "Jan Nowak"]),
+            (["1960", "Kraków"], ["Narodziny", "Anna Nowak"]),
+            (["1970", "Gdańsk"], ["Przeprowadzka"]),
+            (["Data nieznana", "Bochnia"], ["Chrzest", "Teresa Nowak"]),
+            (["2020", "Gdańsk"], ["Śmierć", "Teresa Nowak"]),
+        )
+        for row, (date_place, caption) in zip(timeline.observe_children(), expected, strict=True):
+            marker, card = row.observe_children()
+            self.assertIsInstance(marker, Gtk.DrawingArea)
+            metadata, title = card.observe_children()
+            self.assertEqual([w.get_label() for w in metadata.observe_children()], date_place)
+            self.assertEqual([w.get_label() for w in title.observe_children()], caption)
         click(timeline, "Chrzest")
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Chrzest")
 
