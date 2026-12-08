@@ -62,6 +62,15 @@ class Library:
     def path(self, mid):
         return managed_path(self.s.root, self.item(mid)["digest"])
 
+    def rename(self, mid, name):
+        name = name.strip()
+        if not name:
+            raise ValueError("Podaj nazwę medium.")
+        updated = self.s.db.execute("UPDATE media SET name=? WHERE id=?", (name, mid))
+        if not updated.rowcount:
+            raise ValueError("Wybrane medium już nie istnieje.")
+        return name
+
     def items(self, query="", kind=None, unassigned=False):
         rows = self.s.rows(
             "SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "

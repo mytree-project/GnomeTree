@@ -68,7 +68,7 @@ Kliknij mapę prawym przyciskiem, wybierz **Dodaj punkt** i wpisz nazwę miejsca
 ### Fotografie i dokumenty
 
 - W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.
-- Otwórz miniaturę, aby powiązać materiał z osobami lub wydarzeniami. PDF można przeglądać strona po stronie. Z filtra **Nieprzypisane** można przypisać lub usunąć materiał.
+- Otwórz miniaturę, aby powiązać materiał z osobami lub wydarzeniami. Przycisk **Zmień nazwę** w nagłówku podglądu pozwala zmienić nazwę w bibliotece. PDF można przeglądać strona po stronie. Z filtra **Nieprzypisane** można przypisać lub usunąć materiał.
 - W podglądzie zdjęcia wybierz **Zaznacz osobę na zdjęciu**, przeciągnij prostokąt i wybierz osobę. Kliknięcie wewnątrz oznaczenia otwiera jej profil. Ikona ołówka pozwala narysować prostokąt ponownie i wybrać osobę. Kosz przy oznaczeniu usuwa zaznaczenie.
 - Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
