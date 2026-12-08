@@ -10,6 +10,7 @@ from .widgets import (
     clear,
     combo,
     confirm,
+    entry,
     label,
     scroll,
     section,
@@ -220,11 +221,12 @@ class Preview(Gtk.DrawingArea):
 class MediaDialog(Dialog):
     def __init__(self, win, mid):
         self.mid = mid
-        self.item = win.lib.item(mid)
-        super().__init__(win, self.item["name"], 1040, 1000, "Zamknij")
+        item = win.lib.item(mid)
+        super().__init__(win, item["name"], 1040, 1000, "Zamknij")
+        self.header.pack_end(button("Zmień nazwę", self.rename, "flat"))
         self.s = win.store
         self.annotations = []
-        self.preview = Preview(self, self.item, win.lib.path(mid))
+        self.preview = Preview(self, item, win.lib.path(mid))
         self.body.append(self.preview)
         bar = box(False)
         self.body.append(bar)
@@ -242,6 +244,20 @@ class MediaDialog(Dialog):
         self.links = box()
         self.body.append(self.links)
         self.refresh()
+
+    def rename(self):
+        editor = Dialog(self.win, "Zmień nazwę medium", 460, 180)
+        field = entry(editor.body, "Nazwa w bibliotece", self.dialog.get_title())
+
+        def save():
+            new_name = self.win.lib.rename(self.mid, field.get_text())
+            self.dialog.set_title(new_name)
+            self.win.changed()
+
+        save_button = editor.save(save)
+        field.connect("activate", lambda *_: save_button.emit("clicked"))
+        editor.open()
+        field.grab_focus()
 
     def turn(self, delta):
         n = self.preview.pdf.get_n_pages()

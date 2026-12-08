@@ -695,6 +695,59 @@ class Desktop(unittest.TestCase):
         expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
         self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
 
+    def test_rename_media_from_library(self):
+        source = Path(self.temp.name) / "akt.pdf"
+        with cairo.PDFSurface(str(source), 200, 100) as surface:
+            cairo.Context(surface).show_page()
+        mid = self.w.import_validated(str(source))
+        pid = self.s.save_person("Teresa")
+        eid = self.s.vital(pid, "birth")["id"]
+        self.w.lib.assign(mid, "event", eid)
+        original_item = dict(self.w.lib.item(mid))
+        stored = self.w.lib.path(mid)
+        self.w.stack.set_visible_child_name("media")
+        tile = next(
+            w for w in descendants(self.w.media_page.cards)
+            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == source.name
+        )
+        tile.emit("clicked")
+        pump()
+        medium = self.w.get_visible_dialog()
+
+        click(medium, "Zmień nazwę")
+        editor = self.w.get_visible_dialog()
+        field = next(w for w in descendants(editor) if isinstance(w, Gtk.Entry))
+        self.assertEqual(field.get_text(), source.name)
+        field.set_text("Anulowana nazwa")
+        click(editor, "Anuluj")
+        self.assertEqual(dict(self.w.lib.item(mid)), original_item)
+
+        click(medium, "Zmień nazwę")
+        editor = self.w.get_visible_dialog()
+        field = next(w for w in descendants(editor) if isinstance(w, Gtk.Entry))
+        field.set_text("  ")
+        click(editor, "Zapisz")
+        self.assertEqual(self.w.get_visible_dialog(), editor)
+        self.assertEqual(dict(self.w.lib.item(mid)), original_item)
+
+        new_name = "Świadectwo urodzenia Teresy"
+        field.set_text(f" {new_name} ")
+        field.emit("activate")
+        pump()
+        self.assertEqual(self.w.get_visible_dialog(), medium)
+        self.assertEqual(medium.get_title(), new_name)
+        self.assertEqual(dict(self.w.lib.item(mid)), original_item | {"name": new_name})
+        self.assertEqual([r["id"] for r in self.w.lib.items("świadectwo")], [mid])
+        self.assertEqual(self.w.lib.path(mid), stored)
+        self.assertEqual(stored.read_bytes(), source.read_bytes())
+        self.assertEqual(self.s.one("SELECT media_id FROM event_media WHERE event_id=?", (eid,))[0], mid)
+
+        click(medium, "Zamknij")
+        self.assertTrue(any(
+            isinstance(w, Gtk.Button) and w.get_tooltip_text() == new_name
+            for w in descendants(self.w.media_page.cards)
+        ))
+
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
         self.w.changed()
