@@ -267,7 +267,12 @@ class Preview(Gtk.DrawingArea):
                 self.d.win.changed()
 
             self.d.mode(False)
-            choose_person(self.d.win, picked)
+            linked = {
+                pid for (pid,) in self.d.s.rows(
+                    "SELECT person_id FROM person_media WHERE media_id=?", (self.d.mid,)
+                )
+            }
+            choose_person(self.d.win, picked, include=linked)
         self.queue_draw()
 
     def hit(self, _g, _n, x, y):
@@ -431,6 +436,9 @@ class MediaDialog(Dialog):
             self.links.append(row)
         linked_people = self.s.rows("SELECT person_id FROM person_media WHERE media_id=?", (self.mid,))
         linked_events = self.s.rows("SELECT event_id FROM event_media WHERE media_id=?", (self.mid,))
+        if self.tag_btn is not None:
+            self.tag_btn.set_sensitive(bool(linked_people))
+            self.tag_btn.set_tooltip_text(None if linked_people else "Najpierw przypisz medium do osoby.")
         for entity, title, add_title in (
             ("person", "Powiązane osoby", "Przypisz do osoby"),
             ("event", "Powiązane wydarzenia", "Przypisz do wydarzenia"),

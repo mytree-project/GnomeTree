@@ -923,6 +923,7 @@ class Desktop(unittest.TestCase):
 
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
+        unrelated = self.s.save_person("Teresa Nowak")
         self.w.changed()
         self.w.stack.set_visible_child_name("media")
         path = Path(self.temp.name) / "rodzina.png"
@@ -951,15 +952,38 @@ class Desktop(unittest.TestCase):
         x, y, w, h = v.bounds
         self.assertGreater(w, fitted_width)
         click(d.dialog, "Edytuj medium")
+        self.assertFalse(d.tag_btn.get_sensitive())
+        click(d.dialog, "Przypisz do osoby")
+        click(self.w.get_visible_dialog(), "Teresa")
+        self.assertTrue(d.tag_btn.get_sensitive())
         click(d.dialog, "Zaznacz osobę na zdjęciu")
         x, y, w, h = v.bounds
         v.begin(None, x + 0.1 * w, y + 0.1 * h)
         v.end(None, 0.3 * w, 0.4 * h)
         pump()
-        click(self.w.get_visible_dialog(), "Teresa")
+        chooser = self.w.get_visible_dialog()
+        search = next(w for w in descendants(chooser) if isinstance(w, Gtk.SearchEntry))
+        search.set_text("Teresa")
+        pump(0.25)
+        excluded_caption = self.w.person_caption(self.s.person(unrelated))
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
+        ))
+        click(chooser, "Teresa")
         rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
         for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
             self.assertAlmostEqual(rect[key], n)
+
+        click(d.dialog, "Zmień oznaczenie")
+        x, y, w, h = v.bounds
+        v.begin(None, x + 0.2 * w, y + 0.2 * h)
+        v.end(None, 0.3 * w, 0.4 * h)
+        pump()
+        chooser = self.w.get_visible_dialog()
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
+        ))
+        click(chooser, "Anuluj")
 
         click(d.dialog, "Przybliż")
         x, y, w, h = v.bounds
