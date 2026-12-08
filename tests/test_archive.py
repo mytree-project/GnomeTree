@@ -1,4 +1,5 @@
 import base64
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family
 from gnometree.media import Library
+from gnometree.places import Place
 from gnometree.tree import Navigation, layout
 
 PNG = base64.b64decode(
@@ -68,6 +70,71 @@ class Archive(unittest.TestCase):
         path = self.base / "fikcyjny.png"
         path.write_bytes(PNG)
         return path, self.lib.import_file(path)
+
+    def test_populated_v2_archive_migrates_with_foreign_keys(self):
+        root = self.base / "old-data"
+        root.mkdir()
+        with closing(sqlite3.connect(root / "archive.sqlite")) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            migrate(db, 2)
+            db.execute("INSERT INTO person(id,given,sex) VALUES(3,'Anna','female'),(8,'Jan','male')")
+            db.execute("UPDATE settings SET home=3")
+            db.execute("INSERT INTO relationship VALUES('parent',3,8,'mother')")
+            db.execute("INSERT INTO event(id,type,place) VALUES(6,'birth','Łódź')")
+            db.execute("INSERT INTO event_participant VALUES(6,8,'subject')")
+            db.execute("INSERT INTO genealogical_date(event_id,kind) VALUES(6,'unknown')")
+            db.execute("INSERT INTO media VALUES(7,'test','Zdjęcie','image')")
+            db.execute("INSERT INTO person_media VALUES(3,7)")
+            db.execute("UPDATE person SET portrait=7 WHERE id=3")
+
+        old = Family(root)
+        try:
+            self.assertEqual(old.home, 3)
+            profile = old.person(3)
+            self.assertEqual((profile["sex"], profile["portrait"], profile["crop_x"], profile["crop_y"]),
+                             ("female", 7, 0.5, 0.5))
+            self.assertEqual(old.relatives(8)["Rodzice"], [3])
+            self.assertEqual(old.vital(8, "birth")["place"], "Łódź")
+            self.assertEqual(old.one("PRAGMA foreign_keys")[0], 1)
+            self.assertEqual(old.rows("PRAGMA foreign_key_check"), [])
+            old.db.execute("DELETE FROM person_media WHERE person_id=3 AND media_id=7")
+            self.assertIsNone(old.person(3)["portrait"])
+        finally:
+            old.close()
+
+    def test_place_migration_from_named_events(self):
+        with closing(sqlite3.connect(":memory:")) as db, db:
+            migrate(db, 3)
+            for place in ("Toruń", "Toruń", ""):
+                db.execute("INSERT INTO event(type,place) VALUES('baptism',?)", (place,))
+            migrate(db)
+            self.assertEqual(list(db.execute("SELECT name,latitude,longitude FROM place")),
+                             [("Toruń", None, None)])
+            self.assertEqual(list(db.execute("SELECT place_id FROM event ORDER BY id")),
+                             [(1,), (1,), (None,)])
+
+    def test_shared_coordinates_ambiguous_names_and_atomic_edits(self):
+        pid = self.person()
+        people = {pid: "subject"}
+        event = self.s.save_event("baptism", people, place="Łąki")
+        place_id = self.s.event(event)["place_id"]
+        self.s.set_vital(pid, "birth", GeneDate(), "łąki")
+        self.s.save_event("baptism", people, place=Place("Łąki", (0, 0), place_id), eid=event)
+        self.assertEqual(len(self.s.mapped_events()), 2)
+        self.assertEqual(self.s.vital(pid, "birth")["latitude"], 0)
+        for coords in ((20, None), (91, 0), (0, -181), (float("nan"), 0)):
+            with self.assertRaises(ValueError):
+                self.s.save_event("baptism", people, place=Place("Łąki", coords, place_id), eid=event)
+        self.assertEqual(self.s.event(event)["longitude"], 0)
+        self.s.set_vital(pid, "death", GeneDate(), "Łąki")
+        self.assertIsNone(self.s.vital(pid, "death")["latitude"])
+        self.assertEqual(len(self.s.suggest_places("ŁĄ")), 2)
+        copy = self.base / "places.gtree"
+        backup(self.s, copy)
+        self.s.save_event("baptism", people, place=Place("Łąki", (None, None), place_id), eid=event)
+        self.assertEqual(self.s.mapped_events(), [])
+        restore(self.s, copy)
+        self.assertEqual(len(self.s.mapped_events()), 2)
 
     def test_empty_first_home_reopen(self):
         self.assertIsNone(self.s.home)

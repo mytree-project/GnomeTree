@@ -3,6 +3,7 @@ from collections import defaultdict
 
 from .database import Database
 from .dates import GeneDate
+from .places import Place, validate_coordinates
 
 TYPES = {
     "birth": "Narodziny",
@@ -133,9 +134,11 @@ class Family(Database):
                     raise ValueError("Wybrana relacja nie zgadza się z płcią zapisaną w profilu.")
                 self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex, other))
             if action == "spouse":
+                if isinstance(wedding_place, str):
+                    wedding_place = Place(wedding_place)
                 if not self.one("SELECT 1 FROM spouses WHERE a=? AND b=?", (anchor, other)):
                     self.save_event("marriage", {anchor: "spouse", other: "spouse"}, wedding_date, wedding_place)
-                elif wedding_date.start or wedding_place.strip():
+                elif wedding_date.start or wedding_place:
                     raise ValueError("To małżeństwo jest już zapisane. Datę i miejsce można zmienić w wydarzeniu ślubu.")
             elif action in ("brother", "sister"):
                 self._link_sibling(anchor, other, share_parents)
@@ -252,9 +255,30 @@ class Family(Database):
         return dict(self.rows("SELECT person_id,role FROM event_participant WHERE event_id=?", (eid,)))
 
     def event(self, eid):
-        return self.one(
-            "SELECT e.*,d.* FROM event e JOIN genealogical_date d ON d.event_id=e.id WHERE e.id=?",
-            (eid,),
+        return self.one("SELECT * FROM event_details WHERE id=?", (eid,))
+
+    def mapped_events(self):
+        return self.rows("SELECT * FROM event_details WHERE latitude IS NOT NULL ORDER BY id")
+
+    def mapped_places_without_events(self):
+        return self.rows(
+            "SELECT id AS place_id, name AS place, latitude, longitude, NULL AS type FROM place p "
+            "WHERE latitude IS NOT NULL AND NOT EXISTS (SELECT 1 FROM event WHERE place_id=p.id) "
+            "ORDER BY p.id"
+        )
+
+    def set_place_coordinates(self, place_id, coordinates):
+        validate_coordinates(*coordinates)
+        updated = self.db.execute(
+            "UPDATE place SET latitude=?, longitude=? WHERE id=?", (*coordinates, place_id)
+        )
+        if not updated.rowcount:
+            raise ValueError("Wybrane miejsce już nie istnieje.")
+
+    def suggest_places(self, text):
+        return self.rows(
+            "SELECT * FROM place WHERE instr(casefold(name), ?) > 0 ORDER BY name,id LIMIT 12",
+            (text.strip().casefold(),),
         )
 
     def save_event(self, kind, people, when=GeneDate(), place="", title="", description="", eid=None):
@@ -287,9 +311,10 @@ class Family(Database):
                         raise ValueError("Osoba ma już takie wydarzenie. Edytuj istniejący wpis.")
             if eid is None:
                 eid = self.db.execute("INSERT INTO event(type) VALUES(?)", (kind,)).lastrowid
+            location = Place(place) if isinstance(place, str) else place
             self.db.execute(
-                "UPDATE event SET type=?,title=?,place=?,description=? WHERE id=?",
-                (kind, title.strip(), place.strip(), description.strip(), eid),
+                "UPDATE event SET type=?,title=?,place_id=?,description=? WHERE id=?",
+                (kind, title.strip(), location.resolve(self), description.strip(), eid),
             )
             self.db.execute(
                 "INSERT OR REPLACE INTO genealogical_date VALUES(?,?,?,?,?,?,?,?)",
@@ -307,7 +332,9 @@ class Family(Database):
 
     def set_vital(self, pid, kind, when, place):
         row = self.vital(pid, kind)
-        if row or when.start or place.strip():
+        if isinstance(place, str):
+            place = Place(place)
+        if row or when.start or place:
             eid = row["id"] if row else None
             self.save_event(
                 kind,

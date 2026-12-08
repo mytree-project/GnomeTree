@@ -113,7 +113,9 @@ class Dialog:
                 return
             self.close()
 
-        self.header.pack_end(button(caption, submit, "suggested-action"))
+        save_button = button(caption, submit, "suggested-action")
+        self.header.pack_end(save_button)
+        return save_button
 
     def open(self):
         self.dialog.present(self.win)

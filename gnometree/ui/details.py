@@ -15,6 +15,23 @@ def person_link(win, pid, on_click=None):
     return w
 
 
+def place_link(win, event, on_click=None):
+    if event["latitude"] is None:
+        return label(event["place"], "dim-label", True)
+
+    def locate():
+        if on_click:
+            on_click()
+        win.show_place(event)
+
+    link = button(event["place"], locate, "flat")
+    link.add_css_class("person-link")
+    link.get_child().set_xalign(0)
+    link.get_child().set_wrap(True)
+    link.set_tooltip_text("Pokaż miejsce na mapie")
+    return link
+
+
 def media_links(win, parent, entity, target, open_medium=None):
     for mid, title in win.store.rows(
         f"SELECT m.id,m.name FROM media m JOIN {entity}_media l "
@@ -70,13 +87,9 @@ class Details(Gtk.Box):
             v = s.vital(pid, key)
             if v:
                 section(body, title)
-                body.append(
-                    label(
-                        " · ".join(filter(None, (str(GeneDate.from_row(v)), v["place"])))
-                        or "Data nieznana",
-                        wrap=True,
-                    )
-                )
+                body.append(label(str(GeneDate.from_row(v)) or "Data nieznana", wrap=True))
+                if v["place"]:
+                    body.append(place_link(win, v))
         section(body, "Relacje rodzinne")
         groups = s.relatives(pid)
         if not any(groups.values()):
@@ -120,7 +133,7 @@ class Details(Gtk.Box):
             if child:
                 card.append(person_link(win, child))
             if event["place"]:
-                card.append(label(event["place"], "dim-label", True))
+                card.append(place_link(win, event))
             body.append(card)
         body.append(button("Dodaj wydarzenie", lambda: EventForm(win, pid).open()))
 
@@ -146,7 +159,7 @@ class EventDetails(Dialog):
         super().__init__(win, e["title"] or TYPES[e["type"]], 490, 540, "Zamknij")
         self.body.append(label(str(GeneDate.from_row(e)) or "Data nieznana", "title-3", True))
         if e["place"]:
-            self.body.append(label(e["place"], wrap=True))
+            self.body.append(place_link(win, e, self.close))
         if e["description"]:
             self.body.append(label(e["description"], wrap=True))
         section(self.body, "Uczestnicy")

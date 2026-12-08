@@ -9,7 +9,7 @@ def data_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
 
 
-MIGRATIONS = ("schema.sql", "002-person-sex.sql", "003-person-portrait.sql")
+MIGRATIONS = ("schema.sql", "002-person-sex.sql", "003-person-portrait.sql", "004-places.sql")
 
 
 def migrate(connection, target=len(MIGRATIONS)):
@@ -18,7 +18,19 @@ def migrate(connection, target=len(MIGRATIONS)):
         raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
     for number, name in enumerate(MIGRATIONS[version:target], version + 1):
         script = Path(__file__).with_name(name).read_text()
-        connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
+        rebuilds_person = name == "003-person-portrait.sql"
+        restore_foreign_keys = rebuilds_person and connection.execute("PRAGMA foreign_keys").fetchone()[0]
+        if restore_foreign_keys:
+            connection.commit()
+            connection.execute("PRAGMA foreign_keys=OFF")
+        try:
+            connection.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version={number}; COMMIT;")
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+        finally:
+            if restore_foreign_keys:
+                connection.execute("PRAGMA foreign_keys=ON")
 
 
 class Database:
@@ -49,6 +61,7 @@ class Database:
     def connect(self):
         self.db = sqlite3.connect(self.root / "archive.sqlite", isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        self.db.create_function("casefold", 1, str.casefold, deterministic=True)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA trusted_schema=OFF")
         migrate(self.db)
