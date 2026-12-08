@@ -57,7 +57,7 @@ class PersonForm(Dialog):
         self.given = entry(self.body, "Imię lub imiona", p["given"] if pid else "")
         self.surname = entry(self.body, "Nazwisko", p["surname"] if pid else "")
         self.married_surname = entry(
-            self.body, "Nazwisko po ślubie (opcjonalne)", p["married_surname"] if pid else ""
+            self.body, "Nazwisko po ślubie", p["married_surname"] if pid else ""
         )
         if self.wedding is not None:
             self.body.append(button("Wybierz istniejącą osobę", self.existing))
