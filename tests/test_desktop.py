@@ -146,6 +146,56 @@ class Desktop(unittest.TestCase):
         page.filters["birth"].set_active(False)
         self.assertFalse(page.layer.get_markers())
 
+    def test_map_search_only_suggests_places_with_coordinates(self):
+        pid = self.s.save_person("Jan")
+        self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))
+        with self.s.atomic():
+            Place("Łowicz", (51.1, 18.94)).resolve(self.s)
+            Place("Łowicz bez współrzędnych").resolve(self.s)
+            Place("Bochnia", (49.97, 20.43)).resolve(self.s)
+        with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=self.local_map_source()):
+            self.w.stack.set_visible_child_name("map")
+        page = self.w.map_page
+        page.filters["birth"].set_active(False)
+        page.viewport.set_location(50, 20)
+        page.search.set_text("  ŁOW  ")
+        pump(0.25)
+        results = page.search_results
+        first = results.get_row_at_index(0)
+        second = results.get_row_at_index(1)
+        self.assertEqual((first.get_title(), second.get_title()), ("Łowicz", "Łowicz"))
+        self.assertEqual(first.get_subtitle(), "52.1°, 19.94°")
+        self.assertEqual(second.get_subtitle(), "51.1°, 18.94°")
+        self.assertIsNone(results.get_row_at_index(2))
+        self.assertAlmostEqual(page.viewport.get_latitude(), 50)
+
+        results.emit("row-activated", second)
+        self.assertAlmostEqual(page.viewport.get_latitude(), 51.1)
+        self.assertAlmostEqual(page.viewport.get_longitude(), 18.94)
+        self.assertFalse(page.filters["birth"].get_active())
+        self.assertFalse(page.search_panel.get_visible())
+
+        page.search.set_text("bez współrzędnych")
+        page.search.emit("activate")
+        self.assertIsNone(results.get_row_at_index(0))
+        self.assertAlmostEqual(page.viewport.get_latitude(), 51.1)
+
+        page.search.set_text("Łowicz")
+        page.search.emit("activate")
+        self.assertAlmostEqual(page.viewport.get_latitude(), 51.1)
+        results.emit("row-activated", results.get_row_at_index(0))
+        self.assertAlmostEqual(page.viewport.get_latitude(), 52.1)
+        self.assertAlmostEqual(page.viewport.get_longitude(), 19.94)
+        self.assertEqual(page.viewport.get_zoom_level(), 14)
+        self.assertTrue(page.filters["birth"].get_active())
+        self.assertFalse(page.search_panel.get_visible())
+
+        page.search.set_text("Boch")
+        page.search.emit("activate")
+        self.assertAlmostEqual(page.viewport.get_latitude(), 49.97)
+        self.assertAlmostEqual(page.viewport.get_longitude(), 20.43)
+        self.assertFalse(page.search_panel.get_visible())
+
     def test_map_clusters_filters_and_profile_navigation(self):
         pid = self.s.save_person("Jan")
         self.s.set_vital(pid, "birth", GeneDate(), Place("Łowicz", (52.1, 19.94)))

@@ -6,9 +6,9 @@ from ..dates import GeneDate
 from ..family import TYPES
 from ..places import Place
 from .details import person_link
-from .gtk import Gdk, Gtk, Pango
+from .gtk import Adw, Gdk, Gtk, Pango
 from .map_picker import MapPicker, Shumate, street_map
-from .widgets import Dialog, box, button, confirm, entry, label
+from .widgets import Dialog, box, button, confirm, entry, label, scroll
 
 FILTERS = {
     "birth": "Narodziny", "baptism": "Chrzty", "marriage": "Małżeństwa",
@@ -54,8 +54,12 @@ class EventMap(Gtk.Box):
         self.positioned = False
         bar = box(False, 8, 12)
         title = label("Mapa wydarzeń", "title-2")
-        title.set_hexpand(True)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
         bar.append(title)
+        self.search = Gtk.SearchEntry(placeholder_text="Szukaj miejsca…", hexpand=True)
+        self.search.connect("search-changed", self.refresh_search)
+        self.search.connect("activate", self.activate_search)
+        bar.append(self.search)
         filters = box(margin=8)
         self.filters = {}
         for kind, caption in FILTERS.items():
@@ -67,10 +71,58 @@ class EventMap(Gtk.Box):
         bar.append(menu)
         bar.append(button("Dopasuj mapę", self.fit, "flat", "zoom-fit-best-symbolic"))
         self.append(bar)
+        self.search_results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.search_results.add_css_class("boxed-list")
+        self.search_results.connect("row-activated", self.select_search_result)
+        self.search_results.set_placeholder(label("Brak pasujących miejsc na mapie", "dim-label"))
+        self.search_panel = scroll(self.search_results)
+        self.search_panel.set_vexpand(False)
+        self.search_panel.set_propagate_natural_height(True)
+        self.search_panel.set_max_content_height(220)
+        self.search_panel.set_margin_start(12)
+        self.search_panel.set_margin_end(12)
+        self.search_panel.set_margin_bottom(8)
+        self.search_panel.set_visible(False)
+        self.append(self.search_panel)
         self.notice = label("", "dim-label", True)
         self.notice.set_halign(Gtk.Align.CENTER)
         self.append(self.notice)
         self.map = None
+
+    def refresh_search(self, *_):
+        query = self.search.get_text().strip()
+        while (row := self.search_results.get_row_at_index(0)) is not None:
+            self.search_results.remove(row)
+        self.search_panel.set_visible(bool(query))
+        if not query:
+            return
+        for place in self.win.store.suggest_places(query, mapped_only=True):
+            row = Adw.ActionRow(activatable=True, use_markup=False)
+            row.set_title(place["name"])
+            row.set_subtitle(f'{place["latitude"]}°, {place["longitude"]}°')
+            row.place = place
+            self.search_results.append(row)
+
+    def activate_search(self, *_):
+        self.refresh_search()
+        first = self.search_results.get_row_at_index(0)
+        if first is None:
+            return
+        if self.search_results.get_row_at_index(1) is None:
+            self.select_search_result(self.search_results, first)
+        else:
+            first.grab_focus()
+
+    def select_search_result(self, _results, row):
+        place = row.place
+        events = [event for event in self.events if event["place_id"] == place["id"]]
+        if events and not any(self.filters[event["type"]].get_active() for event in events):
+            self.focus(events[0])
+        else:
+            self.center_on(place)
+        self.search.set_text("")
+        self.refresh_search()
+        self.search.grab_focus()
 
     def build_map(self):
         self.map = street_map()
@@ -140,6 +192,7 @@ class EventMap(Gtk.Box):
         if not self.positioned:
             self.fit()
         self.render()
+        self.refresh_search()
 
     def visible_points(self):
         events = [event for event in self.events if self.filters[event["type"]].get_active()]
@@ -169,8 +222,11 @@ class EventMap(Gtk.Box):
 
     def focus(self, event):
         self.filters[event["type"]].set_active(True)
+        self.center_on(event)
+
+    def center_on(self, place):
         self.viewport.set_zoom_level(14)
-        self.viewport.set_location(event["latitude"], event["longitude"])
+        self.viewport.set_location(place["latitude"], place["longitude"])
         self.positioned = True
 
     def zoom_changed(self, *_):

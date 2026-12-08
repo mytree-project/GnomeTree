@@ -65,6 +65,8 @@ W zakładce **Mapa** wybierz **Rodzaje wydarzeń**, aby zmienić filtry. Kliknij
 
 Kliknij mapę prawym przyciskiem, wybierz **Dodaj punkt** i wpisz nazwę miejsca. Miejsce bez wydarzeń jest oznaczone szarą pinezką z liczbą 0 i pojawia się w podpowiedziach miejsc w formularzach.
 
+W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmują zapisane miejsca ze współrzędnymi. Wybierz wynik, aby przybliżyć i wyśrodkować mapę. Współrzędne w podpowiedziach pomagają odróżnić miejsca o tej samej nazwie.
+
 ### Fotografie i dokumenty
 
 - W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.
