@@ -26,7 +26,7 @@ except (ValueError, ImportError):
 else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
-    from gnometree.ui.library import MediaDialog, Thumbnail
+    from gnometree.ui.library import MediaDialog, Preview, Thumbnail
     from gnometree.ui.map_picker import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
@@ -763,7 +763,10 @@ class Desktop(unittest.TestCase):
         d = MediaDialog(self.w, mid).open()
         pump()
         v = d.preview
+        fitted_width = v.bounds[2]
+        click(d.dialog, "Przybliż")
         x, y, w, h = v.bounds
+        self.assertGreater(w, fitted_width)
         d.mode(True)
         v.begin(None, x + 0.1 * w, y + 0.1 * h)
         v.end(None, 0.3 * w, 0.4 * h)
@@ -772,6 +775,17 @@ class Desktop(unittest.TestCase):
         rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
         for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
             self.assertAlmostEqual(rect[key], n)
+
+        click(d.dialog, "Przybliż")
+        x, y, w, h = v.bounds
+        v.begin(None, x + 0.2 * w, y + 0.25 * h)
+        v.update(None, 0, 30)
+        pump()
+        self.assertGreater(v.bounds[1], y)
+        x, y, w, h = v.bounds
+        v.hit(None, 1, x + 0.2 * w, y + 0.25 * h)
+        self.assertEqual(self.w.get_visible_dialog(), d.dialog)
+
         v.begin(None, x + 0.2 * w, y + 0.2 * h)
         v.hit(None, 1, x + 0.2 * w, y + 0.2 * h)
         pump()
@@ -793,6 +807,22 @@ class Desktop(unittest.TestCase):
         self.assertTrue(
             any(isinstance(w, Gtk.Label) and w.get_label() == "1 / 2" for w in descendants(d))
         )
+        v = next(w for w in descendants(d) if isinstance(w, Preview))
+        fitted_width = v.bounds[2]
+        click(d, "Przybliż")
+        self.assertGreater(v.bounds[2], fitted_width)
+        next_page = next(
+            w for w in descendants(d)
+            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Następna strona"
+        )
+        next_page.emit("clicked")
+        pump()
+        self.assertEqual(v.page, 1)
+        self.assertGreater(v.bounds[2], fitted_width)
+        click(d, "Dopasuj")
+        self.assertAlmostEqual(v.bounds[2], fitted_width)
+        click(d, "Oddal")
+        self.assertLess(v.bounds[2], fitted_width)
         d.close()
 
     def test_themes_and_new_relative_on_tree(self):
