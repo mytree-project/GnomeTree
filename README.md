@@ -61,7 +61,7 @@ W formularzu osoby, ślubu lub wydarzenia zacznij wpisywać nazwę miejscowości
 
 Rozwiń **Współrzędne geograficzne**, aby podać szerokość i długość w stopniach dziesiętnych lub w zapisie stopnie, minuty i sekundy, np. `59,43'8" N`. Przycisk **Wybierz na mapie** pozwala wskazać punkt bez wpisywania liczb. Uzupełnienie lub poprawienie współrzędnych wybranego miejsca aktualizuje jego położenie dla wszystkich powiązanych wydarzeń. Miejsca bez współrzędnych pozostają widoczne na linii życia.
 
-W zakładce **Mapa** wybierz **Rodzaje wydarzeń**, aby zmienić filtry. Kliknij pinezkę, aby przeczytać o wydarzeniu. Z jego dymka możesz zmienić położenie miejsca lub usunąć punkt, zachowując nazwę miejsca w archiwum. Liczba na pinezce oznacza grupę wydarzeń. Kliknij ją i wybierz wpis z listy. Imię uczestnika w dymku otwiera jego profil. **Pokaż na drzewie** przenosi do tej osoby w drzewie, a kliknięcie nazwy miejsca w profilu przybliża je na mapie.
+W zakładce **Mapa** wybierz **Rodzaje wydarzeń**, aby zmienić filtry. Kliknij pinezkę, aby zobaczyć wydarzenia i akcje przypisane do każdego miejsca. Możesz zmienić położenie miejsca lub usunąć punkt, zachowując nazwę miejsca w archiwum. Liczba na pinezce oznacza grupę wydarzeń. Wybierz wpis z listy, aby zobaczyć jego szczegóły. Imię uczestnika w dymku otwiera jego profil. **Pokaż na drzewie** przenosi do tej osoby w drzewie, a kliknięcie nazwy miejsca w profilu przybliża je na mapie.
 
 Kliknij mapę prawym przyciskiem, wybierz **Dodaj punkt** i wpisz nazwę miejsca. Miejsce bez wydarzeń jest oznaczone szarą pinezką z liczbą 0 i pojawia się w podpowiedziach miejsc w formularzach.
 
