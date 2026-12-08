@@ -39,27 +39,30 @@ class Library:
     def import_file(self, source):
         source = Path(source)
         folder = self.s.root / "media"
-        with source.open("rb") as src, tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
-            stage = Path(tmp.name)
-            try:
+        stage = None
+        try:
+            with source.open("rb") as src, tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
+                stage = Path(tmp.name)
                 kind = file_type(src.read(16))
                 src.seek(0)
                 shutil.copyfileobj(src, tmp)
                 tmp.flush()
                 os.fsync(tmp.fileno())
-                with stage.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                path = managed_path(self.s.root, digest)
-                with self.s.atomic():
-                    if not path.exists():
-                        stage.replace(path)
-                        self.s.on_rollback(lambda: path.unlink(missing_ok=True))
-                    self.s.db.execute(
-                        "INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
-                        (source.name, digest, kind),
-                    )
-                    return self.s.one("SELECT id FROM media WHERE digest=?", (digest,))[0]
-            finally:
+            # NTFS may reject rename or unlink while any handle is open.
+            with stage.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            path = managed_path(self.s.root, digest)
+            with self.s.atomic():
+                if not path.exists():
+                    stage.replace(path)
+                    self.s.on_rollback(lambda: path.unlink(missing_ok=True))
+                self.s.db.execute(
+                    "INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
+                    (source.name, digest, kind),
+                )
+                return self.s.one("SELECT id FROM media WHERE digest=?", (digest,))[0]
+        finally:
+            if stage is not None:
                 stage.unlink(missing_ok=True)
 
     def item(self, mid):

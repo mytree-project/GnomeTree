@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
@@ -8,7 +6,7 @@ from ..tree import Navigation
 from .canvas import TreeCanvas, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
-from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
+from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, open_pdf
 from .library import MediaDialog, MediaPage
 from .map import EventMap
 from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
@@ -234,7 +232,7 @@ class Window(Adw.ApplicationWindow):
         if expected and expected != kind:
             raise ValueError("Wybierz plik graficzny.")
         if kind == "pdf":
-            doc = Poppler.Document.new_from_file(Path(path).absolute().as_uri(), None)
+            doc = open_pdf(path)
             if doc.get_n_pages() < 1:
                 raise ValueError("Dokument nie ma stron.")
         else:

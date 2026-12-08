@@ -1,8 +1,10 @@
 # GnomeTree
 
-GnomeTree jest lokalnym archiwum genealogicznym dla Linuksa. Interaktywne drzewo, mapa wydarzeń, kartoteka osób i biblioteka zdjęć oraz dokumentów korzystają z jednej bazy SQLite. Aplikacja używa polskiego interfejsu GTK 4 i libadwaita oraz ustawionego w GNOME jasnego lub ciemnego motywu. Do prowadzenia archiwum wystarcza konto użytkownika na komputerze.
+GnomeTree jest lokalnym archiwum genealogicznym dla Linuksa i Windowsa. Interaktywne drzewo, mapa wydarzeń, kartoteka osób i biblioteka zdjęć oraz dokumentów korzystają z jednej bazy SQLite. Aplikacja używa polskiego interfejsu GTK 4 i libadwaita oraz ustawionego w GNOME jasnego lub ciemnego motywu. Do prowadzenia archiwum wystarcza konto użytkownika na komputerze.
 
 ## Uruchomienie
+
+Na Windows 11 x86-64 można użyć instalatora generowanego przez GitHub Actions. Instrukcje budowania i uruchamiania znajdują się w [dokumentacji Windows](docs/windows.md). Poniższe polecenia dotyczą Linuksa.
 
 Potrzebne są Python 3.11 lub nowszy, PyGObject, GTK 4, libadwaita **1.5 lub nowsza**, Pycairo z integracją GI, Poppler GLib oraz libshumate 1.x. Odpowiednie wersje tych bibliotek są dostępne m.in. w Ubuntu 24.04 i Debianie 13. Użyj systemowego interpretera Python, który widzi pakiety GI dystrybucji.
 
@@ -81,7 +83,7 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 
 ## Przechowywanie i przenoszenie danych
 
-Właściwe archiwum znajduje się w `$XDG_DATA_HOME/gnometree/`. Zawiera `archive.sqlite` i katalog `media/`. Identyczne bajtowo pliki mają jedną kopię, nawet po wielokrotnym zaimportowaniu. Importowany oryginał pozostaje własnością użytkownika. Jednocześnie archiwum otwiera jeden proces.
+Właściwe archiwum znajduje się w `$XDG_DATA_HOME/gnometree/` na Linuksie i `%LOCALAPPDATA%\\gnometree\\` na Windows. Zawiera `archive.sqlite` i katalog `media/`. Identyczne bajtowo pliki mają jedną kopię, nawet po wielokrotnym zaimportowaniu. Importowany oryginał pozostaje własnością użytkownika. Jednocześnie archiwum otwiera jeden proces.
 
 W menu głównego okna wybierz **Utwórz kopię zapasową**. Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Zawiera również oznaczenia, uczestników, zdjęcia profilowe i wybór osoby wyróżnionej. Kopię przechowuj jak prywatne dokumenty rodzinne.
 

@@ -15,7 +15,9 @@ from .media import managed_path
 
 def outside(store, location):
     path = Path(location).resolve()
-    if path == store.root.parent / (store.root.name + ".lock") or path.is_relative_to(store.root):
+    root = store.root.resolve()
+    lock = (store.root.parent / (store.root.name + ".lock")).resolve()
+    if path == lock or path.is_relative_to(root):
         raise ValueError("Wybierz plik poza katalogiem danych aplikacji.")
     return path
 

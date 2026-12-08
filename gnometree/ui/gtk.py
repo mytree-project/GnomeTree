@@ -1,5 +1,8 @@
 """Versioned PyGObject imports shared by all native views."""
 
+import os
+from pathlib import Path
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -22,3 +25,12 @@ from gi.repository import (
 )
 
 __all__ = ["Adw", "Gdk", "GdkPixbuf", "Gio", "GLib", "Gtk", "Pango", "PangoCairo", "Poppler"]
+
+
+def open_pdf(path):
+    path = Path(path).absolute()
+    if os.name == "nt":
+        # Poppler can retain a file mapping while a preview lives. On Windows this
+        # can block media deletion and whole-directory restore; own the bytes instead.
+        return Poppler.Document.new_from_bytes(GLib.Bytes.new(path.read_bytes()), None)
+    return Poppler.Document.new_from_file(path.as_uri(), None)

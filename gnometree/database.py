@@ -1,12 +1,9 @@
-import fcntl
-import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
 
-def data_root():
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
+from .platform_support import ArchiveLock, data_root
 
 
 MIGRATIONS = ("schema.sql", "002-person-sex.sql", "003-person-portrait.sql", "004-places.sql")
@@ -17,7 +14,7 @@ def migrate(connection, target=len(MIGRATIONS)):
     if not 0 <= version <= target <= len(MIGRATIONS):
         raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
     for number, name in enumerate(MIGRATIONS[version:target], version + 1):
-        script = Path(__file__).with_name(name).read_text()
+        script = Path(__file__).with_name(name).read_text(encoding="utf-8")
         rebuilds_person = name == "003-person-portrait.sql"
         restore_foreign_keys = rebuilds_person and connection.execute("PRAGMA foreign_keys").fetchone()[0]
         if restore_foreign_keys:
@@ -39,20 +36,15 @@ class Database:
     def __init__(self, root=None):
         self.root = Path(root or data_root()).absolute()
         self.root.parent.mkdir(parents=True, exist_ok=True)
-        self.lock = (self.root.parent / (self.root.name + ".lock")).open("a")
+        self.lock = ArchiveLock(self.root.parent / (self.root.name + ".lock"))
         try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self.lock.close()
-            raise ValueError("To archiwum jest otwarte w innej instancji aplikacji.") from None
-        self.rollback_actions = []
-        self.commit_actions = []
-        self.previous = self.root.with_name(self.root.name + ".restore-old")
-        if self.previous.exists() and not self.root.exists():
-            self.previous.rename(self.root)
-        self.root.mkdir(mode=0o700, exist_ok=True)
-        (self.root / "media").mkdir(mode=0o700, exist_ok=True)
-        try:
+            self.rollback_actions = []
+            self.commit_actions = []
+            self.previous = self.root.with_name(self.root.name + ".restore-old")
+            if self.previous.exists() and not self.root.exists():
+                self.previous.rename(self.root)
+            self.root.mkdir(mode=0o700, exist_ok=True)
+            (self.root / "media").mkdir(mode=0o700, exist_ok=True)
             self.connect()
         except BaseException:
             self.close()
@@ -67,9 +59,11 @@ class Database:
         migrate(self.db)
 
     def close(self):
-        if hasattr(self, "db"):
-            self.db.close()
-        self.lock.close()
+        try:
+            if hasattr(self, "db"):
+                self.db.close()
+        finally:
+            self.lock.close()
 
     @contextmanager
     def atomic(self):

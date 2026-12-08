@@ -1,5 +1,5 @@
 from ..family import name
-from .gtk import Gdk, GdkPixbuf, GLib, Gtk, Pango, Poppler
+from .gtk import Gdk, GdkPixbuf, GLib, Gtk, Pango, open_pdf
 from .widgets import (
     Dialog,
     box,
@@ -132,7 +132,7 @@ class Preview(Gtk.DrawingArea):
                 image_path, min(width or max_size, max_size), min(height or max_size, max_size), True
             )
         else:
-            self.pdf = Poppler.Document.new_from_file(path.as_uri(), None)
+            self.pdf = open_pdf(path)
         self.zoom = 1.0
         self.pan = (0, 0)
         self.show_annotations = True

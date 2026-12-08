@@ -1,12 +1,12 @@
 import argparse
 import gettext
-import os
 import sys
 import tempfile
 from pathlib import Path
 
 from .demo import populate
 from .family import Family
+from .platform_support import private_defaults
 
 
 def main():
@@ -16,7 +16,7 @@ def main():
     )
     args = parser.parse_args()
     gettext.textdomain("gnometree")
-    os.umask(0o077)
+    private_defaults()
     try:
         from .ui.gtk import Adw, Gdk, Gio, Gtk
         from .ui.window import Window

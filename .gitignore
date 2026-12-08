@@ -33,3 +33,5 @@ secrets*
 *.backup
 *.p12
 .netrc
+
+/dist/
