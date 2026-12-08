@@ -135,6 +135,7 @@ class Preview(Gtk.DrawingArea):
             self.pdf = Poppler.Document.new_from_file(path.as_uri(), None)
         self.zoom = 1.0
         self.pan = (0, 0)
+        self.show_annotations = True
         self.mode = False
         self.edit_id = None
         self.draft = None
@@ -214,9 +215,11 @@ class Preview(Gtk.DrawingArea):
             Gdk.cairo_set_source_pixbuf(cr, self.pic, 0, 0)
             cr.paint()
         cr.restore()
-        for rect in [tuple(a[k] for k in ("x", "y", "w", "h")) for a in self.d.annotations] + (
-            [self.draft] if self.draft else []
-        ):
+        annotations = self.d.annotations if self.show_annotations else ()
+        rectangles = [tuple(a[k] for k in ("x", "y", "w", "h")) for a in annotations]
+        if self.draft:
+            rectangles.append(self.draft)
+        for rect in rectangles:
             left, t, rw, rh = rect
             cr.rectangle(x + left * ww, y + t * hh, rw * ww, rh * hh)
             cr.set_source_rgba(0.15, 0.80, 0.52, 0.16)
@@ -268,7 +271,7 @@ class Preview(Gtk.DrawingArea):
         self.queue_draw()
 
     def hit(self, _g, _n, x, y):
-        if self.mode or self.started or self.dragged:
+        if not self.show_annotations or self.mode or self.started or self.dragged:
             return
         nx, ny = self.normalized(x, y)
         for a in self.d.annotations:
@@ -282,7 +285,15 @@ class MediaDialog(Dialog):
         self.mid = mid
         item = win.lib.item(mid)
         super().__init__(win, item["name"], 1040, 1000, "Zamknij")
-        self.header.pack_end(button("Zmień nazwę", self.rename, "flat"))
+        self.edit_button = Gtk.ToggleButton(
+            icon_name="document-edit-symbolic", tooltip_text="Edytuj medium"
+        )
+        self.edit_button.add_css_class("flat")
+        self.edit_button.update_property([Gtk.AccessibleProperty.LABEL], ["Edytuj medium"])
+        self.header.pack_end(self.edit_button)
+        self.rename_button = button("Zmień nazwę", self.rename, "flat")
+        self.rename_button.set_visible(False)
+        self.header.pack_end(self.rename_button)
         self.s = win.store
         self.annotations = []
         self.preview = Preview(self, item, win.lib.path(mid))
@@ -303,6 +314,7 @@ class MediaDialog(Dialog):
         self.body.append(surface)
         bar = box(False)
         self.body.append(bar)
+        self.tag_btn = None
         if self.preview.pdf:
             self.page_label = label("")
             bar.append(
@@ -312,11 +324,33 @@ class MediaDialog(Dialog):
             bar.append(button("Następna strona", lambda: self.turn(1), "flat", "go-next-symbolic"))
             self.turn(0)
         else:
+            show_annotations = Gtk.CheckButton(label="Pokaż oznaczenia na zdjęciu", active=True)
+            show_annotations.connect("toggled", self.toggle_annotations)
+            bar.append(show_annotations)
             self.tag_btn = button("Zaznacz osobę na zdjęciu", lambda: self.mode(not self.preview.mode))
-            bar.append(self.tag_btn)
+            self.tag_btn.set_halign(Gtk.Align.START)
+            self.tag_btn.set_visible(False)
+            self.body.append(self.tag_btn)
         self.links = box()
         self.body.append(self.links)
+        self.edit_button.connect("toggled", self.toggle_editing)
         self.refresh()
+
+    def toggle_editing(self, toggle):
+        editing = toggle.get_active()
+        caption = "Zakończ edycję" if editing else "Edytuj medium"
+        toggle.set_tooltip_text(caption)
+        toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
+        self.rename_button.set_visible(editing)
+        if self.tag_btn is not None:
+            self.tag_btn.set_visible(editing)
+            if not editing:
+                self.mode(False)
+        self.refresh()
+
+    def toggle_annotations(self, toggle):
+        self.preview.show_annotations = toggle.get_active()
+        self.preview.queue_draw()
 
     def rename(self):
         editor = Dialog(self.win, "Zmień nazwę medium", 460, 180)
@@ -344,6 +378,9 @@ class MediaDialog(Dialog):
     def mode(self, on, aid=None):
         self.preview.mode = on
         self.preview.edit_id = aid
+        self.preview.started = False
+        self.preview.draft = None
+        self.preview.queue_draw()
         self.preview.set_cursor_from_name("crosshair" if on else "default")
         self.tag_btn.set_label(
             "Przeciągnij prostokąt na zdjęciu · Anuluj" if on else "Zaznacz osobę na zdjęciu"
@@ -360,10 +397,13 @@ class MediaDialog(Dialog):
 
     def refresh(self):
         clear(self.links)
+        editing = self.edit_button.get_active()
         self.annotations = self.s.rows(
             "SELECT * FROM annotation WHERE media_id=? ORDER BY id DESC", (self.mid,)
         )
         self.preview.queue_draw()
+        if self.annotations:
+            section(self.links, "Oznaczenia osób")
         for a in self.annotations:
             aid = a["id"]
             row = box(False)
@@ -374,30 +414,32 @@ class MediaDialog(Dialog):
                     "flat",
                 )
             )
-            row.append(
-                button(
-                    "Zmień oznaczenie",
-                    lambda k=aid: self.mode(True, k),
-                    "flat",
-                    "document-edit-symbolic",
+            if editing:
+                row.append(
+                    button(
+                        "Zmień oznaczenie",
+                        lambda k=aid: self.mode(True, k),
+                        "flat",
+                        "document-edit-symbolic",
+                    )
                 )
-            )
-            row.append(
-                button(
-                    "Usuń oznaczenie", lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
+                row.append(
+                    button(
+                        "Usuń oznaczenie", lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
+                    )
                 )
-            )
             self.links.append(row)
-        has_people = self.s.one("SELECT 1 FROM person_media WHERE media_id=? LIMIT 1", (self.mid,))
+        linked_people = self.s.rows("SELECT person_id FROM person_media WHERE media_id=?", (self.mid,))
+        linked_events = self.s.rows("SELECT event_id FROM event_media WHERE media_id=?", (self.mid,))
         for entity, title, add_title in (
             ("person", "Powiązane osoby", "Przypisz do osoby"),
             ("event", "Powiązane wydarzenia", "Przypisz do wydarzenia"),
         ):
+            linked = linked_people if entity == "person" else linked_events
+            if not editing and not linked:
+                continue
             section(self.links, title)
-            col = entity + "_id"
-            for (target,) in self.s.rows(
-                f"SELECT {col} FROM {entity}_media WHERE media_id=?", (self.mid,)
-            ):
+            for (target,) in linked:
                 row = box(False)
                 caption = (
                     name(self.s.person(target))
@@ -413,21 +455,24 @@ class MediaDialog(Dialog):
                         self.win.event_detail(k)
 
                 row.append(button(caption, view, "flat"))
-                row.append(
-                    button(
-                        "Odłącz powiązanie",
-                        lambda t=entity, k=target: self.detach(t, k),
-                        "flat",
-                        "list-remove-symbolic",
+                if editing:
+                    row.append(
+                        button(
+                            "Odłącz powiązanie",
+                            lambda t=entity, k=target: self.detach(t, k),
+                            "flat",
+                            "list-remove-symbolic",
+                        )
                     )
-                )
                 self.links.append(row)
-            add = button(add_title, lambda e=entity: self.add_link(e))
-            if entity == "event" and not has_people:
-                add.set_sensitive(False)
-                self.links.append(label("Najpierw przypisz medium do osoby.", "dim-label", True))
-            self.links.append(add)
-        self.links.append(button("Usuń medium", self.delete, "destructive-action"))
+            if editing:
+                add = button(add_title, lambda e=entity: self.add_link(e))
+                if entity == "event" and not linked_people:
+                    add.set_sensitive(False)
+                    self.links.append(label("Najpierw przypisz medium do osoby.", "dim-label", True))
+                self.links.append(add)
+        if editing:
+            self.links.append(button("Usuń medium", self.delete, "destructive-action"))
 
     def remove_tag(self, aid):
         self.s.db.execute("DELETE FROM annotation WHERE id=? AND media_id=?", (aid, self.mid))
