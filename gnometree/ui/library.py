@@ -117,37 +117,90 @@ class MediaPage(Gtk.Box):
 
 
 class Preview(Gtk.DrawingArea):
+    ZOOM_STEP = 1.25
+
     def __init__(self, dialog, item, path):
         super().__init__(height_request=295, hexpand=True, vexpand=True)
         self.d = dialog
         self.pic = self.pdf = None
         self.page = 0
         if item["type"] == "image":
-            self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 1600, 1200, True)
+            image_path = str(path)
+            _, width, height = GdkPixbuf.Pixbuf.get_file_info(image_path)
+            max_size = 4096
+            self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                image_path, min(width or max_size, max_size), min(height or max_size, max_size), True
+            )
         else:
             self.pdf = Poppler.Document.new_from_file(path.as_uri(), None)
+        self.zoom = 1.0
+        self.pan = (0, 0)
         self.mode = False
         self.edit_id = None
         self.draft = None
+        self.started = False
+        self.dragged = False
         self.bounds = (0, 0, 1, 1)
         self.set_draw_func(self.draw)
-        drag = Gtk.GestureDrag(button=1)
+        drag = Gtk.GestureDrag(button=Gdk.BUTTON_PRIMARY)
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
         drag.connect("drag-end", self.end)
         self.add_controller(drag)
-        click = Gtk.GestureClick(button=1)
+        pan = Gtk.GestureDrag(button=Gdk.BUTTON_MIDDLE)
+        pan.connect("drag-begin", self.start_pan)
+        pan.connect("drag-update", self.pan_by)
+        self.add_controller(pan)
+        click = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY)
         click.connect("released", self.hit)
         self.add_controller(click)
+        wheel = Gtk.EventControllerScroll.new(
+            Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.DISCRETE
+        )
+        wheel.connect("scroll", self.scroll)
+        self.add_controller(wheel)
+
+    def fit(self):
+        self.zoom = 1.0
+        self.pan = (0, 0)
+        self.queue_draw()
+
+    def scale_by(self, factor):
+        zoom = min(6, max(0.5, self.zoom * factor))
+        ratio = zoom / self.zoom
+        self.pan = (self.pan[0] * ratio, self.pan[1] * ratio)
+        self.zoom = zoom
+        self.queue_draw()
+
+    def scroll(self, controller, _dx, dy):
+        if not dy or not controller.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        self.scale_by(self.ZOOM_STEP if dy < 0 else 1 / self.ZOOM_STEP)
+        return True
+
+    def start_pan(self, *_):
+        self.pan_origin = self.pan
+        self.dragged = False
+
+    def pan_by(self, _gesture, dx, dy):
+        if not self.dragged and abs(dx) + abs(dy) <= 4:
+            return
+        self.dragged = True
+        self.pan = (self.pan_origin[0] + dx, self.pan_origin[1] + dy)
+        self.queue_draw()
 
     def draw(self, _w, cr, w, h):
         cr.set_source_rgb(0.19, 0.21, 0.20)
         cr.paint()
         page = self.pdf.get_page(self.page) if self.pdf else None
         iw, ih = page.get_size() if page else (self.pic.get_width(), self.pic.get_height())
-        scale = min(w / iw, h / ih)
+        scale = self.zoom * min(w / iw, h / ih)
         ww, hh = iw * scale, ih * scale
-        x, y = (w - ww) / 2, (h - hh) / 2
+        margin_x, margin_y = (w - ww) / 2, (h - hh) / 2
+        limit_x, limit_y = max(0, -margin_x), max(0, -margin_y)
+        dx, dy = self.pan
+        self.pan = (max(-limit_x, min(limit_x, dx)), max(-limit_y, min(limit_y, dy)))
+        x, y = margin_x + self.pan[0], margin_y + self.pan[1]
         self.bounds = x, y, ww, hh
         cr.save()
         cr.translate(x, y)
@@ -177,11 +230,15 @@ class Preview(Gtk.DrawingArea):
         return (px - x) / w, (py - y) / h
 
     def begin(self, _g, x, y):
+        self.start_pan()
         self.origin = (x, y)
         nx, ny = self.normalized(x, y)
         self.started = self.mode and 0 <= nx <= 1 and 0 <= ny <= 1
 
     def update(self, _g, dx, dy):
+        if not self.mode:
+            self.pan_by(_g, dx, dy)
+            return
         if not self.started:
             return
         x, y = self.origin
@@ -195,9 +252,11 @@ class Preview(Gtk.DrawingArea):
         if not self.started:
             return
         self.update(g, dx, dy)
+        self.started = False
         rect, aid = self.draft, self.edit_id
         self.draft = None
         if rect and abs(dx) > 3 and abs(dy) > 3:
+            self.dragged = True
 
             def picked(pid):
                 self.d.win.lib.annotate(self.d.mid, pid, rect, aid)
@@ -209,7 +268,7 @@ class Preview(Gtk.DrawingArea):
         self.queue_draw()
 
     def hit(self, _g, _n, x, y):
-        if self.mode or getattr(self, "started", False):
+        if self.mode or self.started or self.dragged:
             return
         nx, ny = self.normalized(x, y)
         for a in self.d.annotations:
@@ -227,7 +286,21 @@ class MediaDialog(Dialog):
         self.s = win.store
         self.annotations = []
         self.preview = Preview(self, item, win.lib.path(mid))
-        self.body.append(self.preview)
+        surface = Gtk.Overlay(child=self.preview, vexpand=True)
+        zoom = box(False, 2, 12)
+        zoom.set_halign(Gtk.Align.END)
+        zoom.set_valign(Gtk.Align.END)
+        zoom.add_css_class("overlay-tools")
+        for caption, icon, action in (
+            ("Przybliż", "zoom-in-symbolic", lambda: self.preview.scale_by(Preview.ZOOM_STEP)),
+            ("Oddal", "zoom-out-symbolic", lambda: self.preview.scale_by(1 / Preview.ZOOM_STEP)),
+            ("Dopasuj", "zoom-fit-best-symbolic", self.preview.fit),
+        ):
+            control = button(caption, action, "flat", icon)
+            control.update_property([Gtk.AccessibleProperty.LABEL], [control.get_tooltip_text()])
+            zoom.append(control)
+        surface.add_overlay(zoom)
+        self.body.append(surface)
         bar = box(False)
         self.body.append(bar)
         if self.preview.pdf:
@@ -261,8 +334,11 @@ class MediaDialog(Dialog):
 
     def turn(self, delta):
         n = self.preview.pdf.get_n_pages()
-        self.preview.page = max(0, min(n - 1, self.preview.page + delta))
-        self.page_label.set_label(f"{self.preview.page + 1} / {n}")
+        page = max(0, min(n - 1, self.preview.page + delta))
+        if page != self.preview.page:
+            self.preview.page = page
+            self.preview.pan = (0, 0)
+        self.page_label.set_label(f"{page + 1} / {n}")
         self.preview.queue_draw()
 
     def mode(self, on, aid=None):

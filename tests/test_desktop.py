@@ -26,7 +26,7 @@ except (ValueError, ImportError):
 else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
-    from gnometree.ui.library import MediaDialog, Thumbnail
+    from gnometree.ui.library import MediaDialog, Preview, Thumbnail
     from gnometree.ui.map_picker import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
@@ -54,10 +54,10 @@ def descendants(w):
 
 def click(w, title):
     for child in descendants(w):
-        if isinstance(child, Gtk.Button) and child.get_label() == title:
+        if isinstance(child, Gtk.Button) and title in (child.get_label(), child.get_tooltip_text()):
             child.emit("clicked")
             pump()
-            return
+            return child
     raise AssertionError(f"Brak przycisku {title}")
 
 
@@ -763,7 +763,20 @@ class Desktop(unittest.TestCase):
         d = MediaDialog(self.w, mid).open()
         pump()
         v = d.preview
+        fitted_width = v.bounds[2]
+        zoom_in = click(d.dialog, "Przybliż")
+        self.assertEqual(zoom_in.get_icon_name(), "zoom-in-symbolic")
+        controls = zoom_in.get_parent()
+        positioned, bounds = controls.compute_bounds(v)
+        self.assertTrue(positioned)
+        self.assertAlmostEqual(
+            bounds.get_x() + bounds.get_width() + controls.get_margin_end(), v.get_width()
+        )
+        self.assertAlmostEqual(
+            bounds.get_y() + bounds.get_height() + controls.get_margin_bottom(), v.get_height()
+        )
         x, y, w, h = v.bounds
+        self.assertGreater(w, fitted_width)
         d.mode(True)
         v.begin(None, x + 0.1 * w, y + 0.1 * h)
         v.end(None, 0.3 * w, 0.4 * h)
@@ -772,6 +785,17 @@ class Desktop(unittest.TestCase):
         rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
         for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
             self.assertAlmostEqual(rect[key], n)
+
+        click(d.dialog, "Przybliż")
+        x, y, w, h = v.bounds
+        v.begin(None, x + 0.2 * w, y + 0.25 * h)
+        v.update(None, 0, 30)
+        pump()
+        self.assertGreater(v.bounds[1], y)
+        x, y, w, h = v.bounds
+        v.hit(None, 1, x + 0.2 * w, y + 0.25 * h)
+        self.assertEqual(self.w.get_visible_dialog(), d.dialog)
+
         v.begin(None, x + 0.2 * w, y + 0.2 * h)
         v.hit(None, 1, x + 0.2 * w, y + 0.2 * h)
         pump()
@@ -793,6 +817,19 @@ class Desktop(unittest.TestCase):
         self.assertTrue(
             any(isinstance(w, Gtk.Label) and w.get_label() == "1 / 2" for w in descendants(d))
         )
+        v = next(w for w in descendants(d) if isinstance(w, Preview))
+        fitted_width = v.bounds[2]
+        click(d, "Przybliż")
+        self.assertGreater(v.bounds[2], fitted_width)
+        click(d, "Następna strona")
+        self.assertEqual(v.page, 1)
+        self.assertGreater(v.bounds[2], fitted_width)
+        fit = click(d, "Dopasuj")
+        self.assertEqual(fit.get_icon_name(), "zoom-fit-best-symbolic")
+        self.assertAlmostEqual(v.bounds[2], fitted_width)
+        zoom_out = click(d, "Oddal")
+        self.assertEqual(zoom_out.get_icon_name(), "zoom-out-symbolic")
+        self.assertLess(v.bounds[2], fitted_width)
         d.close()
 
     def test_themes_and_new_relative_on_tree(self):
