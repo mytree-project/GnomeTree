@@ -1,0 +1,58 @@
+name: Linux and Windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-poppler-0.18 gir1.2-shumate-1.0 xvfb dbus-x11
+      - run: /usr/bin/python3 -m unittest -v tests.test_archive tests.test_tree_connections tests.test_platform
+      - run: |
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 -c 'from tests.test_desktop import DISPLAY; assert DISPLAY, "GTK display unavailable"'
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 -m unittest -v tests.test_desktop
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+      - name: Install runtime dependencies
+        shell: msys2 {0}
+        run: bash packaging/windows/install-deps.sh
+      - name: Archive and tree tests
+        shell: msys2 {0}
+        run: python -m unittest -v tests.test_archive tests.test_tree_connections tests.test_platform
+      - name: GTK tests (fail rather than silently skip without a display)
+        shell: msys2 {0}
+        run: |
+          python -c 'from tests.test_desktop import DISPLAY; assert DISPLAY, "GTK display unavailable"'
+          python -m unittest -v tests.test_desktop
+      - name: Assemble Windows bundle
+        shell: msys2 {0}
+        run: bash packaging/windows/build.sh
+      - name: Smoke test relocated runtime and build installer
+        shell: pwsh
+        run: |
+          $bundle = (Resolve-Path 'dist/GnomeTree').Path
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          & "$bundle\bin\python.exe" -I "$bundle\launcher.pyw" --smoke-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup 6 is required on the runner" }
+          & $iscc 'packaging/windows/installer.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GnomeTree-Windows-x86_64
+          path: dist/GnomeTree-Setup-x86_64.exe
+          if-no-files-found: error

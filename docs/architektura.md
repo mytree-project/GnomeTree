@@ -4,7 +4,8 @@ Punktem wejścia jest `python3 -m gnometree`. Proces aplikacji otwiera jedno lok
 
 | Moduł | Odpowiedzialność |
 | --- | --- |
-| `database.py`, pliki SQL | Lokalizacja XDG, blokada procesu, połączenie SQLite, transakcje, migracje |
+| `database.py`, pliki SQL | Połączenie SQLite, transakcje, migracje |
+| `platform_support.py` | Lokalizacja danych XDG/LocalAppData, blokada procesu POSIX/Windows i domyślne uprawnienia |
 | `family.py` | Profile, walidacja relacji, współdzielone wydarzenia, wyszukiwanie i budowa linii życia |
 | `dates.py` | Typy wartości `Point` i `GeneDate`, precyzja, odmiana nazw miesięcy i sortowanie |
 | `tree.py` | Stan centrum i panelu, ograniczenie liczby węzłów, współrzędne kart i zbiór znaczników |
@@ -63,3 +64,7 @@ W razie nagłego zatrzymania procesu podczas importu lub usuwania na dysku może
 ## Dalszy rozwój
 
 Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i walidacji dat. Osobne encje źródeł i cytowań mogą wskazywać współdzielone wydarzenia i media. Zmiany układu, eksport drzewa oraz przyszłe testy przycinania można oprzeć na wyniku `layout` bez zależności od okna GTK.
+
+## Wsparcie Windows
+
+Warstwa domenowa nadal nie zależy od GTK. Linux zachowuje XDG i flock; Windows używa LocalAppData i nieblokującej blokady pierwszego bajtu pliku blokady. Nie zmieniamy formatu archiwum. Na Windowsie prywatność katalogu zależy od ACL profilu użytkownika. Import zamyka uchwyty przed podmianą pliku. Podgląd PDF na Windowsie używa danych w pamięci, aby nie utrzymywać uchwytu do archiwum kosztem dodatkowej pamięci dla dużych dokumentów. Szczegóły: [Windows](windows.md).
