@@ -73,6 +73,7 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 - Otwórz miniaturę, aby powiązać materiał z osobami lub wydarzeniami. Przycisk **Zmień nazwę** w nagłówku podglądu pozwala zmienić nazwę w bibliotece. PDF można przeglądać strona po stronie. Z filtra **Nieprzypisane** można przypisać lub usunąć materiał.
 - W prawym dolnym rogu podglądu zdjęcia lub PDF użyj ikon **Przybliż**, **Oddal** i **Dopasuj**. Skalę można też zmienić kółkiem myszy z wciśniętym Ctrl. Powiększony obraz lub stronę przeciągnij, aby obejrzeć inny fragment. Podczas oznaczania osoby użyj do przesuwania środkowego przycisku myszy.
 - W podglądzie zdjęcia wybierz **Zaznacz osobę na zdjęciu**, przeciągnij prostokąt i wybierz osobę. Kliknięcie wewnątrz oznaczenia otwiera jej profil. Ikona ołówka pozwala narysować prostokąt ponownie i wybrać osobę. Kosz przy oznaczeniu usuwa zaznaczenie.
+- Aby przypisać medium do wydarzenia, powiąż je najpierw z co najmniej jednym uczestnikiem tego wydarzenia. Lista wyboru pokazuje wydarzenia, które spełniają ten warunek.
 - Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
 

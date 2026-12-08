@@ -297,9 +297,19 @@ class Archive(unittest.TestCase):
         mid = self.lib.import_file(doc)
         e = self.s.save_event("marriage", {a: "spouse", b: "spouse"})
         f = self.s.save_event("baptism", {b: "subject"})
+        self.assertEqual(self.lib.items(event_id=e), [])
+        with self.assertRaisesRegex(ValueError, "powiąż medium z uczestnikiem"):
+            self.lib.assign(mid, "event", e)
+        self.lib.assign(mid, "person", a)
+        self.assertEqual([item["id"] for item in self.lib.items(event_id=e)], [mid])
+        self.assertEqual(self.lib.items(event_id=f), [])
+        with self.assertRaises(ValueError):
+            self.lib.assign(mid, "event", f)
+        self.lib.assign(mid, "person", b)
+        self.assertEqual(self.lib.eligible_events(mid).count(e), 1)
         for event in (e, f):
             self.lib.assign(mid, "event", event)
-        self.lib.assign(mid, "person", a)
+        self.lib.assign(mid, "person", b, False)
         self.s.delete_person(a)
         self.assertEqual(self.s.participants(e), {b: "spouse"})
         self.assertEqual(len(self.lib.items(unassigned=True)), 0)

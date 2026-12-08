@@ -6,6 +6,12 @@ import tempfile
 from pathlib import Path
 
 
+EVENT_MEDIA_CANDIDATES = (
+    "SELECT DISTINCT pm.media_id, ep.event_id FROM person_media pm "
+    "JOIN event_participant ep USING (person_id)"
+)
+
+
 def managed_path(root, digest):
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Nieprawidłowy identyfikator pliku w archiwum.")
@@ -71,11 +77,14 @@ class Library:
             raise ValueError("Wybrane medium już nie istnieje.")
         return name
 
-    def items(self, query="", kind=None, unassigned=False):
+    def items(self, query="", kind=None, unassigned=False, *, event_id=None):
         rows = self.s.rows(
             "SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "
             "AND NOT EXISTS(SELECT 1 FROM event_media WHERE media_id=m.id) AS unused "
-            "FROM media m ORDER BY id DESC"
+            "FROM media m WHERE ? IS NULL OR EXISTS ("
+            f"{EVENT_MEDIA_CANDIDATES} WHERE pm.media_id=m.id AND ep.event_id=?"
+            ") ORDER BY id DESC",
+            (event_id, event_id),
         )
         return [
             r
@@ -85,9 +94,28 @@ class Library:
             and (not unassigned or r["unused"])
         ]
 
+    def eligible_events(self, mid):
+        return [
+            eid for _, eid in self.s.rows(
+                f"{EVENT_MEDIA_CANDIDATES} WHERE pm.media_id=? ORDER BY ep.event_id DESC", (mid,)
+            )
+        ]
+
     def assign(self, mid, entity, target, add=True):
         if entity not in ("person", "event"):
             raise ValueError("Nieznany rodzaj powiązania.")
+        if entity == "event" and add:
+            keys = (mid, target)
+            inserted = self.s.db.execute(
+                "INSERT OR IGNORE INTO event_media(media_id,event_id) "
+                f"{EVENT_MEDIA_CANDIDATES} WHERE pm.media_id=? AND ep.event_id=?",
+                keys,
+            )
+            if not inserted.rowcount and not self.s.one(
+                "SELECT 1 FROM event_media WHERE media_id=? AND event_id=?", keys
+            ):
+                raise ValueError("Najpierw powiąż medium z uczestnikiem tego wydarzenia.")
+            return
         table, col = entity + "_media", entity + "_id"
         sql = (
             f"INSERT OR IGNORE INTO {table}(media_id,{col}) VALUES(?,?)"
