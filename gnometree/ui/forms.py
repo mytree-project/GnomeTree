@@ -4,13 +4,12 @@ from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
 from .gtk import Gtk
 from .place_input import PlaceInput
-from .portrait import PortraitCrop
+from .portrait import PortraitCrop, choose_image
 from .widgets import (
     DateInput,
     Dialog,
     box,
     button,
-    choose,
     choose_file,
     choose_person,
     clear,
@@ -83,7 +82,7 @@ class PersonForm(Dialog):
         self.portrait_label = label("", wrap=True)
         self.body.append(self.portrait_label)
         controls = box(False)
-        controls.append(button("Z biblioteki", self.pick_image))
+        controls.append(button("Z biblioteki", lambda: choose_image(win, self.set_image)))
         controls.append(button("Z pliku", lambda: choose_file(win, "Wybierz zdjęcie", self.set_image)))
         controls.append(button("Odłącz", lambda: self.set_image(None)))
         self.body.append(controls)
@@ -113,14 +112,6 @@ class PersonForm(Dialog):
         caption = self.win.lib.item(value)["name"] if isinstance(value, int) else value
         self.crop.load(self.win.lib.path(value) if isinstance(value, int) else value, crop)
         self.portrait_label.set_label(str(caption or "Brak zdjęcia"))
-
-    def pick_image(self):
-        choose(
-            self.win,
-            "Zdjęcie profilowe",
-            lambda q: [(m["id"], m["name"]) for m in self.win.lib.items(q, "image")],
-            self.set_image,
-        )
 
     def existing(self):
         anchor, action = self.relation

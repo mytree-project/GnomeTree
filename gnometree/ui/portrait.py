@@ -1,7 +1,16 @@
 import math
 
 from .gtk import Gdk, GdkPixbuf, GLib, Gtk
-from .widgets import box, label
+from .widgets import box, choose, label
+
+
+def choose_image(win, picked):
+    choose(
+        win,
+        "Zdjęcie profilowe",
+        lambda q: [(m["id"], m["name"]) for m in win.lib.items(q, "image")],
+        picked,
+    )
 
 
 def crop_square(width, height, x, y, zoom):

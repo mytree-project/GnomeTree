@@ -1,9 +1,13 @@
+from math import tau
+
+import cairo
+
 from ..dates import GeneDate
 from ..family import TYPES, name, person_initials
 from .forms import EventForm
-from .gtk import Adw, Gdk, GLib, Gtk
-from .portrait import portrait_pixbuf
-from .widgets import Dialog, box, button, choose, confirm, label, scroll, section
+from .gtk import Adw, Gdk, GLib, Gtk, Pango
+from .portrait import PortraitCrop, choose_image, portrait_pixbuf
+from .widgets import Dialog, box, button, choose, choose_file, confirm, label, scroll, section
 
 
 def person_link(win, pid, on_click=None):
@@ -43,6 +47,45 @@ def media_links(win, parent, entity, target, open_medium=None):
         parent.append(w)
 
 
+def date_and_place(win, event):
+    row = box(False, 4)
+    row.add_css_class("profile-date-place")
+    date = label(str(GeneDate.from_row(event)) or "Data nieznana", "caption-heading", True)
+    row.append(date)
+    if event["place"]:
+        place = place_link(win, event)
+        text = place.get_child() if isinstance(place, Gtk.Button) else place
+        text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        place.set_hexpand(True)
+        row.append(place)
+    return row
+
+
+def timeline_marker(first, last, birth_known, death_known, dot):
+    marker = Gtk.DrawingArea(width_request=14)
+
+    def draw(area, cr, width, height):
+        x, y = width / 2, min(14, height / 2)
+        color = area.get_color()
+        rgb = (color.red, color.green, color.blue)
+        line = cairo.LinearGradient(0, 0, 0, height)
+        line.add_color_stop_rgba(0, *rgb, 0 if first and not birth_known else 0.4)
+        line.add_color_stop_rgba(y / height, *rgb, 0.4)
+        line.add_color_stop_rgba(1, *rgb, 0 if last and not death_known else 0.4)
+        cr.set_source(line)
+        cr.set_line_width(2)
+        cr.move_to(x, y if first and birth_known else 0)
+        cr.line_to(x, y if last and death_known else height)
+        cr.stroke()
+        if dot:
+            cr.set_source_rgba(*rgb, 0.85)
+            cr.arc(x, y, 3.5, 0, tau)
+            cr.fill()
+
+    marker.set_draw_func(draw)
+    return marker
+
+
 class Details(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, width_request=282)
@@ -58,42 +101,36 @@ class Details(Gtk.Box):
         body = box(margin=16)
         self.scroller.set_child(body)
         self.scroller.get_vadjustment().set_value(0)
-        bar = box(False)
-        header = label("Profil osoby", "heading")
-        header.set_hexpand(True)
-        bar.append(header)
-        bar.append(button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic"))
-        body.append(bar)
-        avatar = Adw.Avatar.new(68, " ".join(person_initials(p)), True)
-        avatar.set_halign(Gtk.Align.CENTER)
-        if p["portrait"]:
-            try:
-                pix = portrait_pixbuf(win.lib.path(p["portrait"]), p, 140)
-                avatar.set_custom_image(Gdk.Texture.new_for_pixbuf(pix))
-            except GLib.Error:
-                pass
-        body.append(avatar)
+        portrait = Gtk.Overlay(child=self.portrait_menu(pid, p))
+        close = button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic")
+        close.set_halign(Gtk.Align.END)
+        close.set_valign(Gtk.Align.START)
+        portrait.add_overlay(close)
+        body.append(portrait)
+        name_row = box(False, 4)
+        name_row.set_halign(Gtk.Align.CENTER)
         heading = label(name(p), "title-2", True)
-        heading.set_halign(Gtk.Align.CENTER)
-        body.append(heading)
+        heading.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        name_row.append(heading)
+        edit = button("Edytuj osobę", lambda: win.person_form(pid), "flat", "document-edit-symbolic")
+        edit.set_valign(Gtk.Align.CENTER)
+        name_row.append(edit)
+        body.append(name_row)
         if p["married_surname"]:
             body.append(label("Nazwisko po ślubie · " + p["married_surname"], wrap=True))
-        body.append(button("Edytuj", lambda: win.person_form(pid), "pill"))
         if win.nav.center != pid or win.view != "tree":
             body.append(button("Pokaż na drzewie", lambda: win.focus_person(pid)))
         if s.home != pid:
             body.append(button("Ustaw jako osobę wyróżnioną", lambda: win.set_home(pid), "flat"))
-        for key, title in (("birth", "Narodziny"), ("death", "Śmierć")):
-            v = s.vital(pid, key)
+        birth, death = (s.vital(pid, kind) for kind in ("birth", "death"))
+        for v, title in ((birth, "Narodziny"), (death, "Śmierć")):
             if v:
                 section(body, title)
-                body.append(label(str(GeneDate.from_row(v)) or "Data nieznana", wrap=True))
-                if v["place"]:
-                    body.append(place_link(win, v))
-        section(body, "Relacje rodzinne")
-        groups = s.relatives(pid)
-        if not any(groups.values()):
-            body.append(label("Brak powiązań", "dim-label"))
+                body.append(date_and_place(win, v))
+        groups = s.relatives(pid, include_inferred_siblings=False)
+        groups.pop("Rodzeństwo", None)
+        if any(groups.values()):
+            section(body, "Relacje rodzinne")
         for group, ids in groups.items():
             if ids:
                 body.append(label(group, "caption-heading"))
@@ -102,39 +139,8 @@ class Details(Gtk.Box):
         if p["notes"]:
             section(body, "Notatki")
             body.append(label(p["notes"], wrap=True))
-        section(body, "Fotografie i dokumenty")
-        media_links(win, body, "person", pid)
-
-        def assign(mid):
-            win.lib.assign(mid, "person", pid)
-            win.changed()
-
-        body.append(
-            button(
-                "Powiąż medium",
-                lambda: choose(
-                    win,
-                    "Wybierz medium",
-                    lambda q: [(r["id"], r["name"]) for r in win.lib.items(q)],
-                    assign,
-                ),
-                "flat",
-            )
-        )
         section(body, "Linia życia")
-        for event, child in s.timeline(pid):
-            card = box(spacing=3, margin=4)
-            card.append(label(str(GeneDate.from_row(event)) or "Data nieznana", "caption-heading"))
-            text = "Narodziny dziecka" if child else event["title"] or TYPES[event["type"]]
-            w = button(text, lambda k=event["id"]: win.event_detail(k), "flat")
-            w.get_child().set_wrap(True)
-            w.get_child().set_xalign(0)
-            card.append(w)
-            if child:
-                card.append(person_link(win, child))
-            if event["place"]:
-                card.append(place_link(win, event))
-            body.append(card)
+        body.append(self.timeline(pid, birth, death))
         body.append(button("Dodaj wydarzenie", lambda: EventForm(win, pid).open()))
 
         def delete():
@@ -150,6 +156,97 @@ class Details(Gtk.Box):
             )
 
         body.append(button("Usuń osobę", delete, "flat"))
+
+    def portrait_menu(self, pid, person):
+        win = self.win
+        avatar = Adw.Avatar.new(68, " ".join(person_initials(person)), True)
+        if person["portrait"]:
+            try:
+                pix = portrait_pixbuf(win.lib.path(person["portrait"]), person, 140)
+                avatar.set_custom_image(Gdk.Texture.new_for_pixbuf(pix))
+            except GLib.Error:
+                pass
+        menu = Gtk.MenuButton(
+            child=avatar, has_frame=False, halign=Gtk.Align.CENTER, tooltip_text="Zdjęcie profilowe"
+        )
+        menu.add_css_class("circular")
+        menu.update_property([Gtk.AccessibleProperty.LABEL], ["Zdjęcie profilowe"])
+        actions = box(spacing=2, margin=6)
+        popover = Gtk.Popover(child=actions, position=Gtk.PositionType.BOTTOM)
+        menu.set_popover(popover)
+
+        def picked(value):
+            win.guarded(lambda: self.crop_portrait(pid, person, value))
+
+        def from_library():
+            popover.popdown()
+            choose_image(win, picked)
+
+        def from_file():
+            popover.popdown()
+            choose_file(win, "Wybierz zdjęcie", picked)
+
+        def detach():
+            popover.popdown()
+            win.lib.portrait(pid, None)
+            win.changed(pid)
+
+        actions.append(button("Z biblioteki", from_library, "flat"))
+        actions.append(button("Z pliku", from_file, "flat"))
+        if person["portrait"]:
+            actions.append(button("Odłącz", lambda: win.guarded(detach), "flat"))
+        return menu
+
+    def crop_portrait(self, pid, person, value):
+        win = self.win
+        path = win.lib.path(value) if isinstance(value, int) else value
+        existing = (person["crop_x"], person["crop_y"], person["crop_zoom"])
+        crop = PortraitCrop()
+        crop.load(path, existing if value == person["portrait"] else (0.5, 0.5, 1))
+        if crop.pix is None:
+            raise ValueError("Nie udało się otworzyć zdjęcia.")
+        editor = Dialog(win, "Zdjęcie profilowe", 560, 350)
+        editor.body.append(crop)
+
+        def save():
+            with win.store.atomic():
+                mid = win.import_validated(value, "image") if isinstance(value, str) else value
+                win.lib.portrait(pid, mid, crop.value())
+            win.changed(pid)
+
+        editor.save(save)
+        editor.open()
+
+    def timeline(self, pid, birth, death):
+        win = self.win
+        timeline = box(spacing=0)
+        bounds = {vital["id"] for vital in (birth, death) if vital}
+        events = [(event, child) for event, child in win.store.timeline(pid) if event["id"] not in bounds]
+        if birth:
+            events.insert(0, (birth, None))
+        if death:
+            events.append((death, None))
+        birth_known = birth is not None and birth["year"] is not None
+        death_known = death is not None and death["year"] is not None
+        for i, (event, child) in enumerate(events):
+            row = box(False, 4)
+            dot = event["id"] not in bounds or event["year"] is not None
+            row.append(timeline_marker(i == 0, i == len(events) - 1, birth_known, death_known, dot))
+            card = box(spacing=2)
+            card.add_css_class("timeline-entry")
+            card.set_hexpand(True)
+            card.set_margin_bottom(6)
+            text = "Narodziny dziecka" if child else event["title"] or TYPES[event["type"]]
+            link = button(text, lambda k=event["id"]: win.event_detail(k), "flat")
+            link.get_child().set_wrap(True)
+            link.get_child().set_xalign(0)
+            card.append(link)
+            card.append(date_and_place(win, event))
+            if child:
+                card.append(person_link(win, child))
+            row.append(card)
+            timeline.append(row)
+        return timeline
 
 
 class EventDetails(Dialog):

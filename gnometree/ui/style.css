@@ -7,6 +7,11 @@
 }
 .details { background-color: @window_bg_color; }
 .person-link { color: @accent_color; }
+.timeline-entry button, .profile-date-place button {
+  min-height: 0;
+  min-width: 0;
+  padding: 3px 4px;
+}
 textview { border-radius: 8px; }
 .map-pin > button {
   min-width: 32px;

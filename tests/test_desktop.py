@@ -383,7 +383,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.w.empty.get_visible())
         self.assertEqual(set(self.w.canvas.scene.nodes), {self.s.home})
         self.assertTrue(self.w.details.get_mapped())
-        click(self.w.details, "Edytuj")
+        click(self.w.details, "Edytuj osobę")
         dialog = self.w.get_visible_dialog()
         next(x for x in descendants(dialog) if isinstance(x, Gtk.Entry)).set_text("Anulowana")
         click(dialog, "Anuluj")
@@ -661,6 +661,86 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.canvas.card(pid)[3], "ŁŻ")
         avatar = next(w for w in descendants(self.w.details) if isinstance(w, Adw.Avatar))
         self.assertEqual(avatar.get_text(), "Ł Ż")
+
+    def test_profile_avatar_menu_sets_and_detaches_portrait(self):
+        pid = self.s.save_person("Teresa")
+        self.w.changed(pid)
+        library_image = Path(self.temp.name) / "biblioteka.png"
+        file_image = Path(self.temp.name) / "plik.png"
+        for size, path in ((32, library_image), (24, file_image)):
+            with cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size) as surface:
+                surface.write_to_png(str(path))
+        library_id = self.w.import_validated(str(library_image))
+
+        def menu():
+            portrait = next(
+                w for w in descendants(self.w.details)
+                if isinstance(w, Gtk.MenuButton) and w.get_tooltip_text() == "Zdjęcie profilowe"
+            )
+            portrait.popup()
+            pump()
+            return portrait.get_popover()
+
+        popup = menu()
+        self.assertNotIn("Odłącz", [
+            w.get_label() for w in descendants(popup) if isinstance(w, Gtk.Button)
+        ])
+        click(popup, "Z biblioteki")
+        click(self.w.get_visible_dialog(), library_image.name)
+        click(self.w.get_visible_dialog(), "Zapisz")
+        self.assertEqual(self.s.person(pid)["portrait"], library_id)
+
+        click(menu(), "Odłącz")
+        self.assertIsNone(self.s.person(pid)["portrait"])
+        self.assertTrue(
+            self.s.one("SELECT 1 FROM person_media WHERE person_id=? AND media_id=?", (pid, library_id))
+        )
+
+        with patch(
+            "gnometree.ui.details.choose_file", side_effect=lambda _w, _t, picked: picked(str(file_image))
+        ):
+            click(menu(), "Z pliku")
+        click(self.w.get_visible_dialog(), "Zapisz")
+        self.assertEqual(self.w.lib.item(self.s.person(pid)["portrait"])["name"], file_image.name)
+
+    def test_compact_profile_shows_vital_places_and_timeline_without_siblings_or_media(self):
+        pid = self.s.save_person("Teresa", "Nowak")
+        sibling = self.s.save_person("Jej brat")
+        self.s.relate(pid, "brother", sibling)
+        self.s.set_vital(pid, "birth", GeneDate("exact", Point(1940)), "Kraków")
+        self.s.set_vital(pid, "death", GeneDate("exact", Point(2020)), "Gdańsk")
+        self.s.save_event("baptism", {pid: "subject"}, place="Bochnia")
+        photo = Path(self.temp.name) / "zdjęcie.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 24, 24) as surface:
+            surface.write_to_png(str(photo))
+        self.w.lib.assign(self.w.import_validated(str(photo)), "person", pid)
+        self.w.changed(pid)
+        pump()
+        panel = self.w.details
+        texts = {
+            w.get_label() for w in descendants(panel) if isinstance(w, (Gtk.Label, Gtk.Button))
+        }
+        self.assertFalse({"Profil osoby", "Rodzeństwo", "Jej brat", photo.name} & texts)
+        pencil = next(
+            w for w in descendants(panel)
+            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Edytuj osobę"
+        )
+        self.assertEqual(pencil.get_icon_name(), "document-edit-symbolic")
+        self.assertEqual(pencil.get_prev_sibling().get_label(), "Teresa Nowak")
+        for date, place in (("1940", "Kraków"), ("2020", "Gdańsk"), ("Data nieznana", "Bochnia")):
+            self.assertTrue(any(
+                isinstance(w, Gtk.Label) and w.get_label() == date
+                and isinstance(w.get_next_sibling(), Gtk.Label) and w.get_next_sibling().get_label() == place
+                for w in descendants(panel)
+            ))
+        anchor = next(
+            w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
+        )
+        timeline = anchor.get_next_sibling()
+        titles = [w.get_label() for w in descendants(timeline) if isinstance(w, Gtk.Button)]
+        self.assertEqual(titles, ["Narodziny", "Chrzest", "Śmierć"])
+        click(timeline, "Chrzest")
+        self.assertEqual(self.w.get_visible_dialog().get_title(), "Chrzest")
 
     def test_select_profile_photo_from_file(self):
         pid = self.s.save_person("Teresa")
