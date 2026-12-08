@@ -13,7 +13,7 @@ Wykonaj poniższe polecenia w katalogu źródeł.
 /usr/bin/python3 -m gnometree
 ```
 
-Skrypt instaluje zależności pakietami systemowymi przez APT lub DNF i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Archiwum działa lokalnie. Widok mapy pobiera kafelki OpenStreetMap dla oglądanego obszaru i korzysta z pamięci podręcznej. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
+Skrypt instaluje zależności przez APT, DNF lub Pacman (Arch Linux i Manjaro) i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Archiwum działa lokalnie. Widok mapy pobiera kafelki OpenStreetMap dla oglądanego obszaru i korzysta z pamięci podręcznej. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
 
 Instalacja wpisu menu GNOME dla bieżącego użytkownika jest opcjonalna.
 
