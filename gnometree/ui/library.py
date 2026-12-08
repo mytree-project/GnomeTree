@@ -286,12 +286,21 @@ class MediaDialog(Dialog):
         self.s = win.store
         self.annotations = []
         self.preview = Preview(self, item, win.lib.path(mid))
-        zoom = box(False, 4)
-        zoom.append(button("Oddal", lambda: self.preview.scale_by(1 / Preview.ZOOM_STEP), "flat"))
-        zoom.append(button("Przybliż", lambda: self.preview.scale_by(Preview.ZOOM_STEP), "flat"))
-        zoom.append(button("Dopasuj", self.preview.fit, "flat"))
-        self.body.append(zoom)
-        self.body.append(self.preview)
+        surface = Gtk.Overlay(child=self.preview, vexpand=True)
+        zoom = box(False, 2, 12)
+        zoom.set_halign(Gtk.Align.END)
+        zoom.set_valign(Gtk.Align.END)
+        zoom.add_css_class("overlay-tools")
+        for caption, icon, action in (
+            ("Przybliż", "zoom-in-symbolic", lambda: self.preview.scale_by(Preview.ZOOM_STEP)),
+            ("Oddal", "zoom-out-symbolic", lambda: self.preview.scale_by(1 / Preview.ZOOM_STEP)),
+            ("Dopasuj", "zoom-fit-best-symbolic", self.preview.fit),
+        ):
+            control = button(caption, action, "flat", icon)
+            control.update_property([Gtk.AccessibleProperty.LABEL], [control.get_tooltip_text()])
+            zoom.append(control)
+        surface.add_overlay(zoom)
+        self.body.append(surface)
         bar = box(False)
         self.body.append(bar)
         if self.preview.pdf:

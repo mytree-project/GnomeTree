@@ -54,10 +54,10 @@ def descendants(w):
 
 def click(w, title):
     for child in descendants(w):
-        if isinstance(child, Gtk.Button) and child.get_label() == title:
+        if isinstance(child, Gtk.Button) and title in (child.get_label(), child.get_tooltip_text()):
             child.emit("clicked")
             pump()
-            return
+            return child
     raise AssertionError(f"Brak przycisku {title}")
 
 
@@ -764,7 +764,17 @@ class Desktop(unittest.TestCase):
         pump()
         v = d.preview
         fitted_width = v.bounds[2]
-        click(d.dialog, "Przybliż")
+        zoom_in = click(d.dialog, "Przybliż")
+        self.assertEqual(zoom_in.get_icon_name(), "zoom-in-symbolic")
+        controls = zoom_in.get_parent()
+        positioned, bounds = controls.compute_bounds(v)
+        self.assertTrue(positioned)
+        self.assertAlmostEqual(
+            bounds.get_x() + bounds.get_width() + controls.get_margin_end(), v.get_width()
+        )
+        self.assertAlmostEqual(
+            bounds.get_y() + bounds.get_height() + controls.get_margin_bottom(), v.get_height()
+        )
         x, y, w, h = v.bounds
         self.assertGreater(w, fitted_width)
         d.mode(True)
@@ -811,17 +821,14 @@ class Desktop(unittest.TestCase):
         fitted_width = v.bounds[2]
         click(d, "Przybliż")
         self.assertGreater(v.bounds[2], fitted_width)
-        next_page = next(
-            w for w in descendants(d)
-            if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Następna strona"
-        )
-        next_page.emit("clicked")
-        pump()
+        click(d, "Następna strona")
         self.assertEqual(v.page, 1)
         self.assertGreater(v.bounds[2], fitted_width)
-        click(d, "Dopasuj")
+        fit = click(d, "Dopasuj")
+        self.assertEqual(fit.get_icon_name(), "zoom-fit-best-symbolic")
         self.assertAlmostEqual(v.bounds[2], fitted_width)
-        click(d, "Oddal")
+        zoom_out = click(d, "Oddal")
+        self.assertEqual(zoom_out.get_icon_name(), "zoom-out-symbolic")
         self.assertLess(v.bounds[2], fitted_width)
         d.close()
 

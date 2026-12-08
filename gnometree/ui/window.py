@@ -140,7 +140,7 @@ class Window(Adw.ApplicationWindow):
         self.tools = box(False, 2, 12)
         self.tools.set_halign(Gtk.Align.CENTER)
         self.tools.set_valign(Gtk.Align.END)
-        self.tools.add_css_class("tree-tools")
+        self.tools.add_css_class("overlay-tools")
         for title, icon, fn in (
             (
                 "Powrót do osoby wyróżnionej",
