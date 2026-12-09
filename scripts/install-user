@@ -8,8 +8,9 @@ mkdir -p "$dest" "$bindir" "$prefix/applications" "$prefix/icons/hicolor/scalabl
 cp -R gnometree "$dest/"
 cat > "$bindir/gnometree" <<'LAUNCH'
 #!/bin/sh
-cd "${XDG_DATA_HOME:-"$HOME/.local/share"}/gnometree-app"
-exec /usr/bin/python3 -m gnometree "$@"
+PYTHONPATH="${XDG_DATA_HOME:-"$HOME/.local/share"}/gnometree-app${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec /usr/bin/python3 -P -m gnometree "$@"
 LAUNCH
 chmod +x "$bindir/gnometree"
 # Desktop launchers may inherit a PATH without ~/.local/bin.

@@ -95,11 +95,21 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 
 ## Przechowywanie i przenoszenie danych
 
-Właściwe archiwum znajduje się w `$XDG_DATA_HOME/gnometree/`. Zawiera `archive.sqlite` i katalog `media/`. Identyczne bajtowo pliki mają jedną kopię, nawet po wielokrotnym zaimportowaniu. Importowany oryginał pozostaje własnością użytkownika. Jednocześnie archiwum otwiera jeden proces.
+Uruchom aplikację bez argumentów, aby zacząć nowy dokument. Istniejące archiwum otworzysz z menu **Otwórz dokument…** albo za pomocą polecenia:
 
-W menu głównego okna wybierz **Utwórz kopię zapasową**. Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Zawiera również oznaczenia, uczestników, zdjęcia profilowe i wybór osoby wyróżnionej. Kopię przechowuj jak prywatne dokumenty rodzinne.
+```sh
+/usr/bin/python3 -m gnometree ścieżka/do/rodzina.gtree
+```
 
-Na drugim komputerze zainstaluj GnomeTree, wybierz **Przywróć kopię zapasową** i wskaż plik. Przywracanie zastępuje całe bieżące archiwum po potwierdzeniu. Jeżeli chcesz je zachować, najpierw wykonaj jego kopię. Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przed podmianą katalogu.
+**Ctrl+S** zapisuje bazę i wszystkie powiązane media do bieżącego pliku `.gtree`. Pierwszy zapis nowego dokumentu otwiera okno **Zapisz jako…**. To samo polecenie pozwala zapisać osobną kopię i dalej pracować na niej. Kropka przy nazwie dokumentu oznacza zmiany czekające na zapis. Przed zamknięciem takiego dokumentu możesz zapisać zmiany, odrzucić je lub anulować zamknięcie.
+
+Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przy otwieraniu. GnomeTree blokuje równoczesną edycję tego samego pliku w tym samym profilu danych. Jeśli plik zostanie zmieniony z zewnątrz, użyj **Zapisz jako…**, aby zachować swoją wersję pod inną nazwą.
+
+Kopie robocze znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Po awarii otwórz **Odzyskaj dokument…** i wybierz dokument, także taki, który nie miał jeszcze nazwy. Odzyskanie otwiera kopię roboczą do sprawdzenia. Dopiero polecenie **Zapisz** aktualizuje plik `.gtree`.
+
+Jeśli masz archiwum utworzone przez starszą wersję aplikacji w `$XDG_DATA_HOME/gnometree/`, wybierz **Otwórz poprzednie archiwum lokalne**. Dane zostaną skopiowane do nowego dokumentu, który możesz zapisać jako plik `.gtree`.
+
+Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Możesz nadal użyć **Utwórz kopię zapasową…** do wyeksportowania migawki. **Przywróć kopię zapasową…** wczytuje migawkę do bieżącej kopii roboczej po potwierdzeniu. Kopie i dokumenty przechowuj jak prywatne dokumenty rodzinne.
 
 ## Testy
 

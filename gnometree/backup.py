@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from .database import MIGRATIONS, migrate
+from .database import MIGRATIONS, migrate, sync_directory
 from .dates import GeneDate
 from .media import MEDIA_DIGESTS, managed_path
 
@@ -20,7 +20,7 @@ def outside(store, location):
     return path
 
 
-def backup(store, destination):
+def backup(store, destination, *, before_replace=None):
     destination = outside(store, destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         tmp = Path(temp)
@@ -34,7 +34,13 @@ def backup(store, destination):
             z.write(tmp / "archive.sqlite", "archive.sqlite")
             for (digest,) in hashes:
                 z.write(managed_path(store.root, digest), f"media/{digest}")
-        os.replace(tmp / "archive.zip", destination)
+        snapshot = tmp / "archive.zip"
+        with snapshot.open("rb") as stream:
+            os.fsync(stream.fileno())
+        if before_replace is not None:
+            before_replace()
+        os.replace(snapshot, destination)
+        sync_directory(destination.parent)
 
 
 def restore(store, source):
@@ -47,11 +53,14 @@ def restore(store, source):
             def unpack(member, path):
                 with z.open(member) as src, path.open("xb") as dst:
                     shutil.copyfileobj(src, dst)
+                    dst.flush()
+                    os.fsync(dst.fileno())
 
             unpack("archive.sqlite", stage / "archive.sqlite")
             check = sqlite3.connect(stage / "archive.sqlite")
             try:
                 check.execute("PRAGMA trusted_schema=OFF")
+                check.execute("PRAGMA synchronous=EXTRA")
                 version = check.execute("PRAGMA user_version").fetchone()[0]
                 if not 1 <= version <= len(MIGRATIONS):
                     raise ValueError("Nieobsługiwana wersja kopii zapasowej.")
@@ -88,13 +97,18 @@ def restore(store, source):
                             raise ValueError("Suma kontrolna pliku nie zgadza się z kopią.")
             finally:
                 check.close()
+        sync_directory(stage / "media")
+        sync_directory(stage)
         # The previous directory is also the recovery point if power fails between renames.
         if store.previous.exists():
             shutil.rmtree(store.previous)
         store.db.close()
         try:
             store.root.rename(store.previous)
+            sync_directory(store.root.parent)
             stage.rename(store.root)
+            sync_directory(store.root.parent)
+            sync_directory(stage.parent)
             store.connect()
         except BaseException:
             if store.previous.exists():
