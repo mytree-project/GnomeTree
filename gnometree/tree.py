@@ -2,7 +2,9 @@
 
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from functools import cache
 from itertools import combinations, pairwise, permutations, zip_longest
+from math import atan2, hypot, pi, tau
 
 COLUMN_SPACING = 218
 ROW_SPACING = 156
@@ -12,6 +14,10 @@ ANCESTORS, DESCENDANTS = -1, 1
 HOURGLASS_COLUMN_SPACING = 270
 HOURGLASS_ROW_SPACING = 120
 INITIAL_HOURGLASS_DEPTH = 3
+INITIAL_ROSETTE_DEPTH = 3
+ROSETTE_CENTER_RADIUS = 62
+ROSETTE_RING_WIDTH = 104
+ROSETTE_START_ANGLE = -pi / 2
 
 
 @dataclass
@@ -23,6 +29,7 @@ class Navigation:
     collapsed: frozenset = frozenset()
     revealed: tuple = ()
     hourglass_depths: dict = field(default_factory=dict)
+    rosette_depth: int = INITIAL_ROSETTE_DEPTH
 
     def inspect(self, pid):
         self.detail = pid
@@ -31,6 +38,7 @@ class Navigation:
         if self.center != pid:
             self.revealed = ()
             self.hourglass_depths.clear()
+            self.rosette_depth = INITIAL_ROSETTE_DEPTH
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
@@ -71,6 +79,62 @@ class HourglassLayout(Layout):
 
     def focus_node(self, pid):
         return pid, 0
+
+
+@dataclass
+class AncestorRosette:
+    center: int | None
+    rings: tuple[dict[int, int], ...] = ()
+    can_expand: bool = False
+
+    @property
+    def radius(self):
+        return ROSETTE_CENTER_RADIUS + len(self.rings) * ROSETTE_RING_WIDTH
+
+    def person_at(self, x, y):
+        distance = hypot(x, y)
+        if distance < ROSETTE_CENTER_RADIUS:
+            return self.center
+        generation = 1 + int((distance - ROSETTE_CENTER_RADIUS) // ROSETTE_RING_WIDTH)
+        if generation <= len(self.rings):
+            turn = ((atan2(y, x) - ROSETTE_START_ANGLE) % tau) / tau
+            numerator, denominator = turn.as_integer_ratio()
+            slot = (numerator << generation) // denominator
+            return self.rings[generation - 1].get(slot)
+        return None
+
+
+def layout_ancestor_rosette(parent_roles, center, depth=INITIAL_ROSETTE_DEPTH):
+    if center is None:
+        return AncestorRosette(None)
+
+    @cache
+    def parent_slots(pid):
+        slots = [None, None]
+        other = []
+        for parent, role in sorted(parent_roles(pid).items()):
+            index = {"father": 0, "mother": 1}.get(role)
+            if index is not None and slots[index] is None:
+                slots[index] = parent
+            else:
+                other.append(parent)
+        for index, parent in zip((i for i, occupant in enumerate(slots) if occupant is None), other):
+            slots[index] = parent
+        return slots
+
+    rings = []
+    known = {0: center}
+    # Store only occupied slots. Empty branches still reserve all their sectors.
+    for generation in range(depth + 1):
+        known = {
+            2 * slot + offset: parent
+            for slot, person in known.items()
+            for offset, parent in enumerate(parent_slots(person))
+            if parent is not None
+        }
+        if generation < depth:
+            rings.append(known)
+    return AncestorRosette(center, tuple(rings), bool(known))
 
 
 def layout_hourglass(graph, center, depths=None, *, names=None):

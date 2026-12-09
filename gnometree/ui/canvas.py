@@ -1,8 +1,12 @@
 import math
+from enum import Enum, auto
 
 from ..dates import GeneDate
 from ..family import ACTIONS, name, person_initials
-from ..tree import branch_relatives, layout, layout_hourglass
+from ..tree import (
+    ANCESTORS, ROSETTE_CENTER_RADIUS, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
+    branch_relatives, layout, layout_ancestor_rosette, layout_hourglass,
+)
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .portrait import portrait_pixbuf
 from .widgets import box, button
@@ -21,6 +25,12 @@ RELATION_ICONS = {
     "father": "♂", "mother": "♀", "son": "♂", "daughter": "♀",
     "spouse": "♡", "brother": "♂", "sister": "♀",
 }
+
+
+class TreeView(Enum):
+    VERTICAL = auto()
+    HOURGLASS = auto()
+    ROSETTE = auto()
 
 
 def rounded(cr, x, y, w, h, r):
@@ -79,6 +89,20 @@ def centered_text(cr, text, x, y, family, size):
     PangoCairo.show_layout(cr, p)
 
 
+def annular_sector(cr, inner, outer, start, end):
+    cr.new_sub_path()
+    cr.arc(0, 0, outer, start, end)
+    cr.arc_negative(0, 0, inner, end, start)
+    cr.close_path()
+
+
+def rosette_label(cr, text, x, y, width, bold=False):
+    caption = card_label(cr, text, 14, bold=bold, lines=2, width=width)
+    caption.set_alignment(Pango.Alignment.CENTER)
+    cr.move_to(x - width / 2, y - caption.get_pixel_size()[1] / 2)
+    PangoCairo.show_layout(cr, caption)
+
+
 class TreeCanvas(Gtk.DrawingArea):
     def __init__(self, win):
         super().__init__(hexpand=True, vexpand=True, focusable=True)
@@ -89,8 +113,9 @@ class TreeCanvas(Gtk.DrawingArea):
         self.fit_requested = False
         self.cards = {}
         self.scene = None
+        self.rosette = None
         self.viewport = None
-        self.horizontal = False
+        self.mode = TreeView.VERTICAL
         self.add_owner = None
         self.relation_buttons = {}
         self.set_draw_func(self.draw)
@@ -115,6 +140,7 @@ class TreeCanvas(Gtk.DrawingArea):
         people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
         self.sexes = {p["id"]: p["sex"] for p in people}
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
+        self.person_labels = {p["id"]: (name(p), person_initials(p)) for p in people}
         self.births = {
             row["person_id"]: GeneDate.from_row(row).start.bound().toordinal()
             for row in self.win.store.rows("SELECT * FROM vitals WHERE type='birth' AND year IS NOT NULL")
@@ -126,32 +152,43 @@ class TreeCanvas(Gtk.DrawingArea):
         self.cards.clear()
         self.close_add()
         self.viewport = None
-        if self.horizontal:
-            self.refresh_hourglass()
+        self.refresh_layout()
         self.queue_draw()
 
-    def set_horizontal(self, horizontal):
-        self.horizontal = horizontal
+    def set_tree_view(self, mode):
+        if self.mode is mode:
+            return
+        self.mode = mode
         if self.pop:
             self.pop.popdown()
         self.viewport = None
+        self.scene = None
+        self.rosette = None
         self.recenter(reset_scale=True)
-        if horizontal:
-            self.refresh_hourglass()
+        self.refresh_layout()
+        if mode is not TreeView.VERTICAL:
             self.fit()
-        else:
-            self.scene = None
 
-    def refresh_hourglass(self):
+    def refresh_layout(self):
         nav = self.win.nav
-        self.scene = layout_hourglass(self.graph, nav.center, nav.hourglass_depths, names=self.names)
-        self.win.update_generation_controls(self.scene.generations)
+        if self.mode is TreeView.HOURGLASS:
+            self.scene = layout_hourglass(self.graph, nav.center, nav.hourglass_depths, names=self.names)
+            self.win.update_generation_controls(self.scene.generations)
+        elif self.mode is TreeView.ROSETTE:
+            self.rosette = layout_ancestor_rosette(self.win.store.parent_roles, nav.center, nav.rosette_depth)
+            self.win.update_generation_controls({ANCESTORS: (len(self.rosette.rings), self.rosette.can_expand)})
 
     def change_generation_depth(self, direction, step):
-        depth, can_expand = self.scene.generations[direction]
+        if self.mode is TreeView.ROSETTE:
+            depth, can_expand = len(self.rosette.rings), self.rosette.can_expand
+        else:
+            depth, can_expand = self.scene.generations[direction]
         if (step > 0 and can_expand) or (step < 0 and depth > 0):
-            self.win.nav.hourglass_depths[direction] = depth + step
-            self.refresh_hourglass()
+            if self.mode is TreeView.ROSETTE:
+                self.win.nav.rosette_depth = depth + step
+            else:
+                self.win.nav.hourglass_depths[direction] = depth + step
+            self.refresh_layout()
             self.fit()
 
     def fit(self):
@@ -177,8 +214,11 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def drag_begin(self, *args):
         self.origin = self.view_center
-        if self.origin is None and self.scene:
-            self.origin = self.scene.nodes.get(self.scene.focus_node(self.win.nav.center))
+        if self.origin is None:
+            if self.rosette and self.rosette.center is not None:
+                self.origin = (0, 0)
+            elif self.scene:
+                self.origin = self.scene.nodes.get(self.scene.focus_node(self.win.nav.center))
         self.moved = False
 
     def drag_move(self, _g, dx, dy):
@@ -241,8 +281,19 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.rectangle(x, y, 1.3, 1.3)
         cr.fill()
         nav = self.win.nav
+        if self.mode is TreeView.ROSETTE:
+            if self.rosette.center is not None:
+                if self.fit_requested:
+                    diameter = 2 * self.rosette.radius
+                    self.scale = min(DEFAULT_SCALE, max(1, w - 112) / diameter,
+                                     max(1, h - TOOLS_HEIGHT - 32) / diameter)
+                    self.view_center = None
+                    self.fit_requested = False
+                self.transform(cr, w, h, (0, 0))
+                self.draw_rosette(cr, nav.detail, dark, accent, fg)
+            return
         key = (nav.center, nav.page, nav.earlier, nav.collapsed, nav.revealed)
-        if not self.horizontal and key != self.viewport:
+        if self.mode is TreeView.VERTICAL and key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
                 sexes=self.sexes, names=self.names, births=self.births, collapsed=nav.collapsed,
@@ -256,17 +307,12 @@ class TreeCanvas(Gtk.DrawingArea):
             xs, ys = zip(*scene.nodes.values())
             self.scale = min(
                 DEFAULT_SCALE,
-                max(1, w - (112 if self.horizontal else 32)) / (max(xs) - min(xs) + 248),
+                max(1, w - (112 if self.mode is TreeView.HOURGLASS else 32)) / (max(xs) - min(xs) + 248),
                 max(1, h - TOOLS_HEIGHT - 38) / (max(ys) - min(ys) + 146),
             )
             self.view_center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
             self.fit_requested = False
-        focus = scene.focus_node(nav.center)
-        cx, cy = self.view_center or scene.nodes[focus]
-        self.ox = w / 2 - cx * self.scale
-        self.oy = (h - TOOLS_HEIGHT) / 2 - cy * self.scale
-        cr.translate(self.ox, self.oy)
-        cr.scale(self.scale, self.scale)
+        self.transform(cr, w, h, scene.nodes[scene.focus_node(nav.center)])
         ink(cr, line)
         cr.set_line_width(1.8)
         for paths, dash in ((scene.solid, []), (scene.siblings, [5, 4])):
@@ -336,6 +382,85 @@ class TreeCanvas(Gtk.DrawingArea):
             for action, (dx, dy) in self.relation_buttons.items():
                 icon_button(cr, x + dx, y + dy, RELATION_RADIUS, RELATION_ICONS[action], card, accent)
 
+    def transform(self, cr, width, height, center):
+        cx, cy = self.view_center or center
+        self.ox = width / 2 - cx * self.scale
+        self.oy = (height - TOOLS_HEIGHT) / 2 - cy * self.scale
+        cr.translate(self.ox, self.oy)
+        cr.scale(self.scale, self.scale)
+
+    def draw_rosette(self, cr, detail, dark, accent, fg):
+        empty, paternal, maternal, border, center_fill = (
+            ("29302b", "344a3c", "383e51", "6d7d73", "35473b") if dark else
+            ("edf1eb", "d8eadc", "dfe7f3", "9daf9f", "f8fcf8")
+        )
+        start = ROSETTE_START_ANGLE
+        for generation, known in enumerate(self.rosette.rings, 1):
+            count = 1 << generation
+            inner = ROSETTE_CENTER_RADIUS + (generation - 1) * ROSETTE_RING_WIDTH
+            outer = inner + ROSETTE_RING_WIDTH
+            middle = (inner + outer) / 2
+            annular_sector(cr, inner, outer, start, start + math.tau)
+            ink(cr, empty)
+            cr.fill()
+            for slot in known:
+                first = start + math.tau * (slot / count)
+                last = start + math.tau * ((slot + 1) / count)
+                annular_sector(cr, inner, outer, first, last)
+                ink(cr, paternal if slot < count // 2 else maternal)
+                cr.fill()
+
+            ink(cr, border)
+            cr.set_line_width(1.4)
+            cr.new_sub_path()
+            cr.arc(0, 0, inner, 0, math.tau)
+            # At deep generations only draw dividers that can be distinguished at this zoom.
+            if count <= math.tau * middle * self.scale / 3:
+                for slot in range(count):
+                    angle = start + math.tau * (slot / count)
+                    dx, dy = math.cos(angle), math.sin(angle)
+                    cr.move_to(inner * dx, inner * dy)
+                    cr.line_to(outer * dx, outer * dy)
+            cr.stroke()
+
+            width = min(90, int(2 * middle * math.sin(math.pi * (1 / count)) - 10))
+            for slot, pid in known.items():
+                if pid == detail:
+                    annular_sector(cr, inner, outer, start + math.tau * (slot / count),
+                                   start + math.tau * ((slot + 1) / count))
+                    ink(cr, accent)
+                    cr.set_line_width(2)
+                    cr.stroke()
+                if width * self.scale >= 14 and width >= 24:
+                    angle = start + math.tau * ((2 * slot + 1) / (2 * count))
+                    title, initials = self.person_labels[pid]
+                    ink(cr, fg)
+                    rosette_label(cr, title if width * self.scale >= 38 else initials,
+                                  middle * math.cos(angle), middle * math.sin(angle), width)
+
+        if self.rosette.rings:
+            cr.new_sub_path()
+            cr.arc(0, 0, self.rosette.radius, 0, math.tau)
+            ink(cr, border)
+            cr.set_line_width(1.4)
+            cr.stroke()
+        cr.new_sub_path()
+        cr.arc(0, 0, ROSETTE_CENTER_RADIUS, 0, math.tau)
+        ink(cr, center_fill)
+        cr.fill_preserve()
+        ink(cr, accent)
+        cr.set_line_width(2.4)
+        cr.stroke()
+        title, initials = self.person_labels[self.rosette.center]
+        cr.new_sub_path()
+        cr.arc(0, -19, 16, 0, math.tau)
+        ink(cr, paternal)
+        cr.fill()
+        ink(cr, accent)
+        centered_text(cr, initials, 0, -19, "Cantarell Bold", 14)
+        ink(cr, fg)
+        rosette_label(cr, title, 0, 18, 98, bold=True)
+
     def more_action(self, pid):
         scene = self.scene
         if pid in scene.collapsed:
@@ -345,6 +470,10 @@ class TreeCanvas(Gtk.DrawingArea):
         return None
 
     def target(self, sx, sy):
+        if self.rosette and self.rosette.center is not None:
+            x, y = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
+            pid = self.rosette.person_at(x, y)
+            return (pid, "card") if pid is not None else (None, None)
         if not self.scene or not self.scene.nodes:
             return None, None
         xx, yy = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
@@ -373,7 +502,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 "add": "Zamknij akcje" if node == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
-                title, dates, *_ = self.card(self.scene.person_id(node))
+                title, dates, *_ = self.card(self.scene.person_id(node) if self.scene else node)
                 t.set_text("\n".join([title, *dates]))
             elif kind == "more":
                 families = [
@@ -406,7 +535,7 @@ class TreeCanvas(Gtk.DrawingArea):
         self.queue_draw()
         if node is None:
             return
-        pid = self.scene.person_id(node)
+        pid = self.scene.person_id(node) if self.scene else node
         if kind == "expand":
             self.toggle_branch(pid)
         elif kind == "more":
@@ -421,7 +550,7 @@ class TreeCanvas(Gtk.DrawingArea):
             else:
                 self.win.focus_person(pid, True)
         elif kind == "card" and mouse_button == 3:
-            if self.horizontal:
+            if self.mode is not TreeView.VERTICAL:
                 return
             nav = self.win.nav
             buttons = []

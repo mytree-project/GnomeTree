@@ -27,7 +27,7 @@ except (ValueError, ImportError):
     DISPLAY = False
 else:
     from gnometree.ui.canvas import (
-        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, card_label,
+        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label,
     )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
@@ -494,8 +494,8 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.tree_view.get_halign(), Gtk.Align.END)
         self.assertEqual(self.w.tree_view.get_valign(), Gtk.Align.START)
 
-        click(self.w.tree_view, "Włącz poziomą klepsydrę")
-        self.assertTrue(canvas.horizontal)
+        self.choose_tree_view("Pozioma klepsydra")
+        self.assertIs(canvas.mode, TreeView.HOURGLASS)
         self.assertTrue(left.get_visible())
         self.assertTrue(right.get_visible())
         self.assertFalse(expand_left.get_sensitive())
@@ -521,11 +521,60 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.nav.detail, ancestors[0])
         self.assertEqual(self.w.nav.center, center)
 
-        click(self.w.tree_view, "Włącz drzewo pionowe")
-        self.assertFalse(canvas.horizontal)
+        self.choose_tree_view("Drzewo pionowe")
+        self.assertIs(canvas.mode, TreeView.VERTICAL)
         self.assertEqual(canvas.scene, vertical)
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())
+
+    def choose_tree_view(self, title):
+        self.w.tree_view_button.popup()
+        pump()
+        self.assertTrue(self.w.tree_view_menu.get_mapped())
+        click(self.w.tree_view_menu, title)
+        self.assertFalse(self.w.tree_view_menu.get_mapped())
+        self.assertEqual(self.w.tree_view_button.get_tooltip_text(), f"Układ drzewa · {title}")
+
+    def test_rosette_menu_and_ring_controls_open_ancestors_and_preserve_the_center(self):
+        center = self.s.save_person("Ewa")
+        ancestors = [self.s.save_person(f"Przodek {i}") for i in range(4)]
+        for child, parent in zip([center, *ancestors], ancestors):
+            self.s.relate(child, "mother", parent)
+        self.w.changed()
+        pump()
+
+        canvas = self.w.canvas
+        self.assertEqual(self.w.tree_view_button.get_tooltip_text(), "Układ drzewa · Drzewo pionowe")
+        self.choose_tree_view("Rozeta przodków")
+        self.assertIs(canvas.mode, TreeView.ROSETTE)
+        self.assertTrue(self.w.tree_view_choices[TreeView.ROSETTE].has_css_class("suggested-action"))
+        self.assertEqual(canvas.rosette.rings, tuple({(1 << n) - 1: pid} for n, pid in enumerate(ancestors[:3], 1)))
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+        self.assertFalse(self.w.generation_controls[DESCENDANTS][0].get_visible())
+        right, expand, collapse = self.w.generation_controls[ANCESTORS]
+        self.assertTrue(right.get_visible())
+        self.assertTrue(expand.get_sensitive())
+
+        click(right, "Pokaż kolejne pokolenie przodków")
+        self.assertEqual(canvas.rosette.rings[-1], {15: ancestors[3]})
+        self.assertFalse(expand.get_sensitive())
+        x = canvas.ox - 100 * canvas.scale
+        canvas.hit(canvas.click, 1, x, canvas.oy)
+        pump()
+        self.assertEqual(self.w.nav.detail, ancestors[0])
+        self.assertEqual(self.w.nav.center, center)
+
+        for depth in (3, 2, 1, 0):
+            click(right, "Ukryj ostatnie pokolenie przodków")
+            self.assertEqual(len(canvas.rosette.rings), depth)
+        self.assertFalse(collapse.get_sensitive())
+        self.assertTrue(expand.get_sensitive())
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual(canvas.rosette.center, ancestors[0])
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        self.assertFalse(expand.get_sensitive())
 
     def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
         populate(self.s)
