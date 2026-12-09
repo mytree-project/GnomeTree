@@ -46,7 +46,9 @@ Sortowanie jest porządkiem prezentacji. Datą odniesienia jest pierwsza granica
 
 Baza przechowuje trwały wybór osoby wyróżnionej. Stan `Navigation` przechowuje osobno tymczasowe centrum i otwarty profil. Odczyt profilu lub kliknięcie osoby w panelu nie zmienia centrum. Otwarcie lub zamknięcie panelu wpływa na przestrzeń dostępną dla drzewa.
 
-Funkcja `layout` przyjmuje graf sąsiedztwa, centrum i rozmiar obszaru. Przechodzi wszerz, odkładając rodziców powyżej, a dzieci poniżej osoby. Dopuszcza od 2 do 7 kart na poziom oraz od 1 do 4 pokoleń w każdą stronę, zależnie od okna. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa.
+Funkcja `layout` przechodzi wszerz po grafie sąsiedztwa, odkładając rodziców powyżej, a dzieci poniżej osoby. Limit kart w rzędzie wynosi od 2 do 7 zależnie od szerokości obszaru. Widok obejmuje do siedmiu pokoleń. Jeśli po jednej stronie centrum brakuje pokoleń, wolne rzędy może wykorzystać druga strona. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa.
+
+Najliczniejszy rząd wyznacza szerokość układu. Dodatkowe miejsce w rzadszych rzędach trafia pomiędzy grupy małżonków, współrodziców i pojedyncze karty. Grupy są porządkowane według położenia krewnych w poprzednio ułożonym rzędzie. Poziome odcinki linii do dzieci otrzymują wysokość ograniczającą przecięcia z pionowymi odcinkami innych rodzin.
 
 Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Zwraca jeden identyfikator znacznika na właściciela z ukrytymi powiązaniami. Warstwa Cairo rysuje mały kwadrat i linię, a obsługa myszy obejmuje większy obszar. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
 

@@ -43,7 +43,7 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 
 Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące karty małżonków. Od jej środka odchodzi wspólna linia do ich dzieci, z osobnym odgałęzieniem do każdego dziecka. Linia przerywana oznacza jawnie zapisane rodzeństwo bez znanego wspólnego rodzica. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
 
-**Centrum** jest pokazane w nagłówku. Drzewo dobiera liczbę pokoleń i kart do rozmiaru okna. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
+**Centrum** jest pokazane w nagłówku. Drzewo pokazuje do siedmiu pokoleń, wliczając pokolenie centrum. Szerokość okna decyduje, ile kart zmieści się w rzędzie. W mniej licznych pokoleniach odstępy między rodzinami rosną, a karty małżonków pozostają blisko siebie. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
 
 Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. Na dolnym pasku są także przyciski dopasowania i powrotu do osoby wyróżnionej. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 

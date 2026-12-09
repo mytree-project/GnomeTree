@@ -210,10 +210,10 @@ class TreeCanvas(Gtk.DrawingArea):
             return
         xs, ys = zip(*scene.nodes.values())
         fit = min(
-            1, (w - 32) / max(1, 2 * max(map(abs, xs)) + 248), (h - 80) / max(1, max(ys) - min(ys) + 146)
+            1, (w - 32) / (max(xs) - min(xs) + 248), (h - 80) / (max(ys) - min(ys) + 146)
         )
         self.scale = max(0.1, fit) * self.zoom
-        self.ox = w / 2 + self.pan[0]
+        self.ox = w / 2 + self.pan[0] - (min(xs) + max(xs)) / 2 * self.scale
         self.oy = (h - 42) / 2 + self.pan[1] - (min(ys) + max(ys)) / 2 * self.scale
         cr.translate(self.ox, self.oy)
         cr.scale(self.scale, self.scale)

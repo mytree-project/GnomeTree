@@ -1,10 +1,76 @@
 import unittest
 from collections import defaultdict
 
-from gnometree.tree import Layout, layout, route_connections
+from gnometree.tree import COLUMN_SPACING, ROW_SPACING, Layout, layout, route_connections
 
 
 class Connections(unittest.TestCase):
+    def test_seven_generations_can_extend_toward_either_end_of_the_tree(self):
+        graph = defaultdict(set)
+        for parent in range(10):
+            child = parent + 1
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+
+        for center, generations in ((1, range(-1, 6)), (5, range(-3, 4)), (9, range(-5, 2))):
+            with self.subTest(center=center):
+                scene = layout(graph, center, 800, 480)
+                self.assertEqual({y for _, y in scene.nodes.values()}, {n * ROW_SPACING for n in generations})
+                self.assertEqual(scene.nodes[center], (0, 0))
+
+    def test_sparse_generation_spreads_families_while_spouses_stay_together(self):
+        graph = defaultdict(set)
+        spouses = {(2, 3), (4, 5)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            2: (1,), 4: (1,), 6: (2, 3), 7: (2, 3), 8: (2, 3),
+            9: (4, 5), 10: (4, 5), 11: (4, 5),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        sparse, dense = (
+            sorted(x for x, y in scene.nodes.values() if y == level * ROW_SPACING)
+            for level in (1, 2)
+        )
+        self.assertEqual(dense[-1] - dense[0], 5 * COLUMN_SPACING)
+        self.assertEqual((sparse[0], sparse[-1]), (dense[0], dense[-1]))
+        for a, b in spouses:
+            self.assertEqual(abs(scene.nodes[a][0] - scene.nodes[b][0]), COLUMN_SPACING)
+        self.assertGreater(sparse[2] - sparse[1], COLUMN_SPACING)
+
+    def test_two_visible_spouses_can_flank_the_center(self):
+        graph = {1: {(2, 0), (3, 0)}, 2: {(1, 0)}, 3: {(1, 0)}}
+        scene = layout(
+            graph, 1, 800, 600, spouses={(1, 2), (1, 3)},
+            sexes={1: "male", 2: "female", 3: "female"},
+        )
+        self.assertEqual(sorted(scene.nodes, key=scene.nodes.get)[1], 1)
+        self.assertEqual(len(scene.solid), 2)
+        self.assertTrue(all(y == 0 for path in scene.solid for _, y in path))
+
+    def test_overlapping_family_spans_use_the_order_that_avoids_crossings(self):
+        scene = Layout(nodes={1: (0, 0), 2: (220, 0), 3: (400, ROW_SPACING), 4: (620, ROW_SPACING)})
+        graph = {1: {(3, 1)}, 2: {(4, 1)}, 3: {(1, -1)}, 4: {(2, -1)}}
+        route_connections(scene, graph, frozenset())
+        first_bus = next(end[1] for start, end in scene.solid if start == (-24, 38))
+        second_bus = next(end[1] for start, end in scene.solid if start == (196, 38))
+        self.assertGreater(first_bus, second_bus)
+
+    def test_coparents_have_separate_stems_to_the_same_children(self):
+        scene = Layout(nodes={1: (0, 0), 2: (220, 0), 3: (110, ROW_SPACING)})
+        graph = {1: {(3, 1)}, 2: {(3, 1)}, 3: {(1, -1), (2, -1)}}
+        route_connections(scene, graph, frozenset())
+        first_bus = next(end[1] for start, end in scene.solid if start == (-24, 38))
+        second_bus = next(end[1] for start, end in scene.solid if start == (196, 38))
+        self.assertEqual(first_bus, second_bus)
+        self.assertEqual(scene.solid.count([(110, first_bus), (110, ROW_SPACING - 38)]), 1)
+        self.assertTrue(all(y > 0 for path in scene.solid for _, y in path))
+
     def test_siblings_flank_a_couple_in_the_parents_row_without_recorded_sex(self):
         graph = defaultdict(set)
         for parent, child in (

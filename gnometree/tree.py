@@ -2,9 +2,11 @@
 
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
-from itertools import combinations, zip_longest
+from itertools import combinations, pairwise, permutations, zip_longest
 
 COLUMN_SPACING = 218
+ROW_SPACING = 156
+VISIBLE_GENERATIONS = 7
 
 
 @dataclass
@@ -70,7 +72,6 @@ def layout(
     names = names or {}
     births = births or {}
     columns = max(2, min(7, int(width // 193)))
-    depth = max(1, min(4, int(height // 215)))
 
     def person_key(pid):
         return names.get(pid, ("", "")), pid
@@ -101,37 +102,48 @@ def layout(
         central.append(partner)
         central.sort(key=lambda pid: (sex_key(pid), person_key(pid)))
 
-    levels = defaultdict(list, {0: central.copy()})
-    generation = dict.fromkeys(central, 0)
-    discovered_by = {}
-    branch = {pid: i for i, pid in enumerate(central)}
-    queue = deque([center] if partner is None else [center, partner])
+    def collect(first, last):
+        levels = defaultdict(list, {0: central.copy()})
+        generation = dict.fromkeys(central, 0)
+        discovered_by = {}
+        branch = {pid: i for i, pid in enumerate(central)}
+        queue = deque([center] if partner is None else [center, partner])
 
-    def discover(other, pid, level):
-        generation[other] = level
-        levels[level].append(other)
-        discovered_by[other] = pid
-        branch[other] = branch[pid]
-        queue.append(other)
+        def discover(other, pid, level):
+            generation[other] = level
+            levels[level].append(other)
+            discovered_by[other] = pid
+            branch[other] = branch[pid]
+            queue.append(other)
 
-    if partner is not None:
-        # Give both sides space for their parents when the row can only fit a few cards.
-        for parents in zip_longest(*(neighbors(pid, -1) for pid in central)):
-            for parent, child in zip(parents, central):
-                if parent is not None and parent not in generation and len(levels[-1]) < columns:
-                    discover(parent, child, -1)
+        if partner is not None:
+            # Give both sides space for their parents when the row can only fit a few cards.
+            for parents in zip_longest(*(neighbors(pid, -1) for pid in central)):
+                for parent, child in zip(parents, central):
+                    if parent is not None and parent not in generation and len(levels[-1]) < columns:
+                        discover(parent, child, -1)
 
-    while queue:
-        pid = queue.popleft()
-        for delta in (-1, 1, 0):
-            level = generation[pid] + delta
-            if abs(level) > depth:
-                continue
-            for other in neighbors(pid, delta):
-                if len(levels[level]) >= columns:
-                    break
-                if other not in generation:
-                    discover(other, pid, level)
+        while queue:
+            pid = queue.popleft()
+            for delta in (-1, 1, 0):
+                level = generation[pid] + delta
+                if not first <= level <= last:
+                    continue
+                for other in neighbors(pid, delta):
+                    if len(levels[level]) >= columns:
+                        break
+                    if other not in generation:
+                        discover(other, pid, level)
+        return levels, generation, discovered_by, branch
+
+    radius = VISIBLE_GENERATIONS // 2
+    levels, generation, discovered_by, branch = collect(-radius, radius)
+    first, last = min(generation.values()), max(generation.values())
+    # Lend unused rows to the other side when a branch reaches the edge of the view.
+    if first == -radius and last < radius:
+        levels, generation, discovered_by, branch = collect(last - VISIBLE_GENERATIONS + 1, last)
+    elif last == radius and first > -radius:
+        levels, generation, discovered_by, branch = collect(first, first + VISIBLE_GENERATIONS - 1)
 
     parents_in_graph = {
         pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
@@ -144,6 +156,24 @@ def layout(
         if len(parents) == 2:
             layout_pairs.add(tuple(sorted(parents)))
 
+    central_pair = tuple(sorted(central))
+
+    def arrange_family(members):
+        ordered = sorted(members, key=lambda p: (sex_key(p), person_key(p)))
+        if len(ordered) <= 2:
+            return ordered
+        member_pairs = set(combinations(sorted(members), 2))
+        marriages = spouses & member_pairs
+        coparents = (layout_pairs & member_pairs) - marriages
+
+        def score(order):
+            adjacent = {tuple(sorted(pair)) for pair in pairwise(order)}
+            return central_pair in adjacent, len(adjacent & marriages), len(adjacent & coparents)
+
+        # A row contains at most seven people. Try the stable sex/name order first
+        # and rearrange only if it can put more couples next to each other.
+        return list(max(permutations(ordered), key=score))
+
     def family_blocks(ids):
         blocks = []
         for pid in sorted(ids, key=person_key):
@@ -153,8 +183,8 @@ def layout(
             for block in joined:
                 blocks.remove(block)
             members = [pid, *(p for block in joined for p in block)]
-            blocks.append(sorted(members, key=lambda p: (sex_key(p), person_key(p))))
-        return blocks
+            blocks.append(members)
+        return [arrange_family(block) for block in blocks]
 
     def is_sibling(person, other):
         return (
@@ -202,25 +232,32 @@ def layout(
             ordered.append(blocks[index])
         return ordered
 
-    # Keep the selected pair centered even when the visible branches differ in size.
+    # Use the widest row as the target span. Extra space goes between families,
+    # so a couple always uses the same spacing even in a sparse generation.
+    span = (max(map(len, levels.values())) - 1) * COLUMN_SPACING
+    center_blocks = family_blocks(levels[0])
+    central_block = next(block for block in center_blocks if center in block)
     sides = [[], []]
-    for block in family_blocks(set(levels[0]) - set(central)):
-        side = branch[block[0]]
-        for i, pid in enumerate(central):
-            if any(tuple(sorted((pid, p))) in spouses for p in block):
-                side = 1 - i if len(central) == 2 else int(sex_key(pid) != 2)
-                break
-        sides[side].append(block)
-    blocks = order_sibling_blocks([*sides[0], central, *sides[1]])
-    center_index = blocks.index(central)
-    row = [pid for block in blocks for pid in block]
-    origin = sum(map(len, blocks[:center_index])) + (len(central) - 1) / 2
-    for i, pid in enumerate(row):
-        out.nodes[pid] = ((i - origin) * COLUMN_SPACING, 0)
+    for block in center_blocks:
+        if block is not central_block:
+            sides[branch[block[0]]].append(block)
+    blocks = order_sibling_blocks([*sides[0], central_block, *sides[1]])
+    center_index = blocks.index(central_block)
+    positions = row_positions(blocks)
+    origin = sum(positions[pid] for pid in central) / len(central)
+    left_gap = spread_gap(span / 2 - origin, center_index)
+    right_gap = spread_gap(
+        span / 2 - (positions[blocks[-1][-1]] - origin), len(blocks) - center_index - 1,
+    )
+    for index, block in enumerate(blocks):
+        extra = (index - center_index) * (left_gap if index < center_index else right_gap)
+        for pid in block:
+            out.nodes[pid] = (positions[pid] - origin + extra, 0)
 
     for direction in (-1, 1):
-        for distance in range(1, depth + 1):
-            level = distance * direction
+        for level in sorted((level for level in levels if level * direction > 0), key=abs):
+            if not levels[level]:
+                continue
 
             def block_key(block):
                 # Follow connections toward the center. A spouse or sibling with no direct
@@ -241,27 +278,58 @@ def layout(
                 )
                 return x, sex_key(block[0]) if direction == -1 else 0, person_key(block[0])
 
-            blocks = [(block_key(block), block) for block in family_blocks(levels.get(level, ()))]
-            blocks.sort()
-            row = [pid for block in order_sibling_blocks([block for _, block in blocks]) for pid in block]
-            origin = (len(row) - 1) / 2
-            if direction == -1:
-                # Reserve the space on either side of the central axis for the corresponding
-                # family, including rows where only one side has recorded ancestors.
-                left = sum(len(block) for (x, _, _), block in blocks if x < 0)
-                shared = sum(len(block) for (x, _, _), block in blocks if x == 0)
-                origin = left + (shared - 1) / 2
-            for i, pid in enumerate(row):
-                out.nodes[pid] = ((i - origin) * COLUMN_SPACING, level * 156)
+            blocks = family_blocks(levels[level])
+            anchors = {block[0]: block_key(block) for block in blocks}
+            blocks = order_sibling_blocks(sorted(blocks, key=lambda block: anchors[block[0]]))
+            compact_span = (len(levels[level]) - 1) * COLUMN_SPACING
+            positions = row_positions(blocks, spread_gap(span - compact_span, len(blocks) - 1))
+            origin = positions[blocks[-1][-1]] / 2
+            if len(blocks) == 1:
+                # Align an isolated family with its relative in the next row.
+                room = (span - compact_span) / 2
+                origin -= max(-room, min(room, anchors[blocks[0][0]][0]))
+            elif direction == -1:
+                # Keep both ancestral sides near their own half without pushing
+                # an unbalanced row far away from the rest of the tree.
+                left = [positions[block[-1]] for block in blocks if anchors[block[0]][0] < 0]
+                right = [positions[block[0]] for block in blocks if anchors[block[0]][0] > 0]
+                if left and right and max(left) < min(right):
+                    divide = (max(left) + min(right)) / 2
+                    origin += max(-COLUMN_SPACING, min(COLUMN_SPACING, divide - origin))
+            for pid, x in positions.items():
+                out.nodes[pid] = (x - origin, level * ROW_SPACING)
 
     route_connections(out, graph, spouses, concealed)
     out.collapsed = active.intersection(out.nodes)
     return out
 
 
+def spread_gap(extra_width, gaps):
+    return max(0, extra_width) / gaps if gaps else 0
+
+
+def row_positions(blocks, extra_gap=0):
+    positions = {}
+    x = 0
+    for block in blocks:
+        for pid in block:
+            positions[pid] = x
+            x += COLUMN_SPACING
+        x += extra_gap
+    return positions
+
+
 def route_connections(scene, graph, spouses, concealed=frozenset()):
     nodes = scene.nodes
     junctions = {}
+    rows = defaultdict(list)
+    for pid, (_, y) in nodes.items():
+        rows[y].append(pid)
+    adjacent = {
+        tuple(sorted(pair))
+        for row in rows.values()
+        for pair in pairwise(sorted(row, key=nodes.get))
+    }
     parents = {
         pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
         for pid in nodes
@@ -280,53 +348,84 @@ def route_connections(scene, graph, spouses, concealed=frozenset()):
                 if parents[pid].isdisjoint(parents[other]):
                     scene.siblings.append([(x, y - 38), (x, y - 48), (xx, yy - 48), (xx, yy - 38)])
                 continue
-            if y == yy and abs(x - xx) == COLUMN_SPACING:
+            if pair in adjacent:
                 left, right = sorted((x, xx))
                 scene.solid.append([(left + 90, y), (right - 90, y)])
                 junctions[pair] = ((left + right) / 2, y)
             else:
                 # A third partner or an uneven generation can preclude adjacent cards.
-                rail = max(y, yy) + 46
+                rail = max(y, yy) + 58
                 scene.solid.append(
                     [(x + 20, y + 38), (x + 20, rail), (xx + 20, rail), (xx + 20, yy + 38)]
                 )
                 junctions[pair] = ((x + xx) / 2 + 20, rail)
 
     families = defaultdict(list)
-    for child, all_parents in parents.items():
-        known = all_parents.intersection(nodes)
+    for child, known in parents.items():
+        known = sorted(known.intersection(nodes))
+        if len(known) == 2 and nodes[known[0]][1] == nodes[known[1]][1]:
+            families[tuple(known)].append(child)
+            continue
         paired = set()
-        for pair in combinations(sorted(known), 2):
+        for pair in combinations(known, 2):
             if pair in junctions:
                 families[pair].append(child)
                 paired.update(pair)
-        for parent in known - paired:
-            families[(parent,)].append(child)
+        for parent in known:
+            if parent not in paired:
+                families[(parent,)].append(child)
 
-    # Disjoint families can share a height. Overlapping spans get separate horizontal rails.
-    lanes = defaultdict(list)
+    corridors = defaultdict(list)
     for family, children in sorted(families.items()):
-        if len(family) == 2:
-            x, y = junctions[family]
+        if family in junctions:
+            sources = (junctions[family],)
         else:
-            x, y = nodes[family[0]]
-            x -= 24
-            y += 38
-        targets = [nodes[c] for c in children]
-        low = min([x, *(cx for cx, _ in targets)])
-        high = max([x, *(cx for cx, _ in targets)])
+            sources = tuple((nodes[p][0] - 24, nodes[p][1] + 38) for p in family)
+        targets = [(nodes[c][0], nodes[c][1] - 38) for c in children]
+        xs = [x for x, _ in (*sources, *targets)]
         row = max(nodes[p][1] for p in family)
-        tracks = lanes[row]
-        for lane, spans in enumerate(tracks):
-            if all(high + 4 < left or right + 4 < low for left, right in spans):
-                break
-        else:
-            lane = len(tracks)
-            tracks.append([])
-        tracks[lane].append((low, high))
+        corridors[row].append((sources, targets, min(xs), max(xs)))
+
+    for row, routes in corridors.items():
+        route_corridor(scene.solid, row, routes)
+
+
+def route_corridor(lines, row, routes):
+    def crossings(upper, lower):
+        _, upper_targets, upper_left, upper_right = upper
+        lower_sources, _, lower_left, lower_right = lower
+        # An upper rail can meet another family's stems from above. A lower
+        # rail can meet its drops to the children below.
+        return (
+            sum(upper_left <= x <= upper_right for x, _ in lower_sources)
+            + sum(lower_left <= x <= lower_right for x, _ in upper_targets)
+        )
+
+    ordered = []
+    for route in sorted(routes, key=lambda route: (route[2], route[3])):
+        # Compare each possible vertical slot. Moving past an existing rail
+        # changes only the crossings between that rail and the new one.
+        cost = best_cost = 0
+        slot = 0
+        for index, other in enumerate(ordered, 1):
+            cost += crossings(other, route) - crossings(route, other)
+            if cost <= best_cost:
+                slot, best_cost = index, cost
+        ordered.insert(slot, route)
+
+    placed = []
+    for sources, targets, left, right in ordered:
+        # Disjoint spans can reuse a rail, but intersecting spans must keep
+        # the vertical order chosen above.
+        lane = max(
+            (previous + 1 for low, high, previous in placed if left <= high + 4 and low <= right + 4),
+            default=0,
+        )
+        placed.append((left, right, lane))
         bus = row + 68 + 38 * lane / (lane + 3)
-        scene.solid.append([(x, y), (x, bus)])
-        if low != high:
-            scene.solid.append([(low, bus), (high, bus)])
-        for cx, cy in targets:
-            scene.solid.append([(cx, bus), (cx, cy - 38)])
+        for x, y in sources:
+            lines.append([(x, y), (x, bus)])
+        if left != right:
+            lines.append([(left, bus), (right, bus)])
+        for x, y in targets:
+            lines.append([(x, bus), (x, y)])
