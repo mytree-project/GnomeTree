@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from gnometree import backup
 from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES
@@ -847,9 +848,19 @@ class Desktop(unittest.TestCase):
         self.w.stack.set_visible_child_name("media")
         pump()
         tile = next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail))
+        until = time.monotonic() + 2
+        while tile.pending is not None and time.monotonic() < until:
+            pump()
+        self.assertIsNotNone(tile.pix)
         factor = tile.get_scale_factor()
         expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
         self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
+        cache = stored.parent / ".thumbnails" / stored.name
+        self.assertEqual(len(list(cache.glob("*.png"))), 1)
+        self.w.stack.set_visible_child_name("tree")
+        self.w.stack.set_visible_child_name("media")
+        pump()
+        self.assertIs(tile, next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)))
 
     def test_assign_media_to_events_with_linked_participants(self):
         source = Path(self.temp.name) / "akt.pdf"
@@ -1026,6 +1037,87 @@ class Desktop(unittest.TestCase):
         self.assertFalse(preview.mode)
         self.assertIsNone(preview.draft)
         self.assertTrue(self.s.one("SELECT 1 FROM annotation WHERE media_id=?", (mid,)))
+
+    def test_import_opens_image_editor_and_keeps_edits_in_archive(self):
+        source = Path(self.temp.name) / "rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 100) as surface:
+            cr = cairo.Context(surface)
+            cr.set_source_rgb(1, 0, 0)
+            cr.rectangle(0, 0, 100, 100)
+            cr.fill()
+            cr.set_source_rgb(0, 0, 1)
+            cr.rectangle(100, 0, 100, 100)
+            cr.fill()
+            surface.write_to_png(str(source))
+
+        self.w.stack.set_visible_child_name("media")
+        with patch(
+            "gnometree.ui.library.choose_file",
+            side_effect=lambda _w, _t, picked: picked(str(source)),
+        ):
+            click(self.w, "Importuj")
+        dialog = self.w.get_visible_dialog()
+        mid = self.w.lib.items()[0]["id"]
+        original = self.w.lib.path(mid)
+        pid = self.s.save_person("Teresa")
+        self.w.lib.portrait(pid, mid)
+        aid = self.w.lib.annotate(mid, pid, (0.25, 0.125, 0.5, 0.25))
+        self.w.lib.annotate(mid, pid, (0.75, 0.75, 0.25, 0.25))
+
+        def rect():
+            return tuple(self.s.one("SELECT x,y,w,h FROM annotation WHERE id=?", (aid,)))
+
+        self.assertTrue(any(
+            isinstance(w, Gtk.ToggleButton) and w.get_tooltip_text() == "Zakończ edycję"
+            and w.get_active() for w in descendants(dialog)
+        ))
+        preview = next(w for w in descendants(dialog) if isinstance(w, Preview))
+        def apply_edit(caption):
+            click(dialog, caption)
+            until = time.monotonic() + 2
+            while not dialog.get_can_close() and time.monotonic() < until:
+                pump()
+            self.assertTrue(dialog.get_can_close())
+
+        apply_edit("Obróć o 90° w prawo")
+        self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (100, 200))
+        self.assertEqual(tuple(preview.pic.get_pixels()[:3]), (255, 0, 0))
+        self.assertEqual(rect(), (0.625, 0.25, 0.25, 0.5))
+        apply_edit("Obróć o 90° w lewo")
+        self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (200, 100))
+        self.assertEqual(rect(), (0.25, 0.125, 0.5, 0.25))
+
+        def select_left_half():
+            x, y, w, h = preview.bounds
+            preview.begin(None, x, y)
+            preview.end(None, w / 2, h)
+
+        previous = self.w.lib.path(mid)
+        click(dialog, "Kadruj")
+        select_left_half()
+        click(dialog, "Anuluj kadrowanie")
+        self.assertEqual(self.w.lib.path(mid), previous)
+        click(dialog, "Kadruj")
+        select_left_half()
+        apply_edit("Zastosuj kadr")
+        self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (100, 100))
+        self.assertEqual(rect(), (0.5, 0.125, 0.5, 0.25))
+        self.assertEqual(self.s.one("SELECT count(*) FROM annotation")[0], 1)
+        self.assertEqual(self.s.person(pid)["portrait"], mid)
+        self.assertEqual(self.w.lib.import_file(source), mid)
+        self.assertEqual(original.read_bytes(), source.read_bytes())
+
+        click(dialog, "Zamknij")
+        archive = Path(self.temp.name) / "archiwum.zip"
+        edited = self.w.lib.path(mid)
+        edited_bytes = edited.read_bytes()
+        backup.backup(self.s, archive)
+        self.w.lib.remove(mid)
+        self.assertFalse(edited.exists())
+        self.assertFalse(original.exists())
+        backup.restore(self.s, archive)
+        self.assertEqual(self.w.lib.path(mid).read_bytes(), edited_bytes)
+        self.assertEqual(original.read_bytes(), source.read_bytes())
 
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")

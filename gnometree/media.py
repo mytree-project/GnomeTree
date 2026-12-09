@@ -6,6 +6,11 @@ import tempfile
 from pathlib import Path
 
 
+MEDIA_DIGESTS = (
+    "SELECT digest FROM media UNION SELECT edited_digest FROM media WHERE edited_digest IS NOT NULL"
+)
+
+
 EVENT_MEDIA_CANDIDATES = (
     "SELECT DISTINCT pm.media_id, ep.event_id FROM person_media pm "
     "JOIN event_participant ep USING (person_id)"
@@ -51,9 +56,7 @@ class Library:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
                 path = managed_path(self.s.root, digest)
                 with self.s.atomic():
-                    if not path.exists():
-                        stage.replace(path)
-                        self.s.on_rollback(lambda: path.unlink(missing_ok=True))
+                    self._install(stage, path)
                     self.s.db.execute(
                         "INSERT OR IGNORE INTO media(name,digest,type) VALUES(?,?,?)",
                         (source.name, digest, kind),
@@ -66,7 +69,83 @@ class Library:
         return self.s.one("SELECT * FROM media WHERE id=?", (mid,))
 
     def path(self, mid):
-        return managed_path(self.s.root, self.item(mid)["digest"])
+        item = self.item(mid)
+        return managed_path(self.s.root, item["edited_digest"] or item["digest"])
+
+    def _install(self, stage, path):
+        if not path.exists():
+            stage.replace(path)
+            self.s.on_rollback(lambda: path.unlink(missing_ok=True))
+
+    def _forget(self, digest):
+        if digest is None:
+            return
+
+        def remove_unreferenced_file():
+            if not self.s.one(
+                "SELECT 1 FROM media WHERE digest=? OR edited_digest=?", (digest, digest)
+            ):
+                path = managed_path(self.s.root, digest)
+                path.unlink(missing_ok=True)
+                shutil.rmtree(path.parent / ".thumbnails" / digest, ignore_errors=True)
+
+        self.s.after_commit(remove_unreferenced_file)
+
+    def save_image_edit(self, mid, png, size, new_size, transform):
+        item = self.item(mid)
+        if item is None or item["type"] != "image":
+            raise ValueError("Edycja obrazu jest dostępna tylko dla zdjęć i grafik.")
+        digest = hashlib.sha256(png).hexdigest()
+        path = managed_path(self.s.root, digest)
+        with self.s.atomic():
+            if not path.exists():
+                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                    stage = Path(tmp.name)
+                    try:
+                        tmp.write(png)
+                        tmp.flush()
+                        os.fsync(tmp.fileno())
+                        self._install(stage, path)
+                    finally:
+                        stage.unlink(missing_ok=True)
+            self.s.db.execute("UPDATE media SET edited_digest=? WHERE id=?", (digest, mid))
+            self._transform_regions(mid, size, new_size, transform)
+            self._forget(item["edited_digest"])
+
+    def _transform_regions(self, mid, size, new_size, transform):
+        width, height = size
+        new_width, new_height = new_size
+        for aid, x, y, w, h in self.s.rows(
+            "SELECT id,x,y,w,h FROM annotation WHERE media_id=?", (mid,)
+        ):
+            left, top, right, bottom = transform(
+                x * width, y * height, (x + w) * width, (y + h) * height
+            )
+            left, top = max(0, left), max(0, top)
+            right, bottom = min(new_width, right), min(new_height, bottom)
+            if right <= left or bottom <= top:
+                self.s.db.execute("DELETE FROM annotation WHERE id=?", (aid,))
+                continue
+            self.s.db.execute(
+                "UPDATE annotation SET x=?,y=?,w=?,h=? WHERE id=?",
+                (left / new_width, top / new_height,
+                 (right - left) / new_width, (bottom - top) / new_height, aid),
+            )
+        for pid, x, y, zoom in self.s.rows(
+            "SELECT id,crop_x,crop_y,crop_zoom FROM person WHERE portrait=?", (mid,)
+        ):
+            side = min(size) / zoom
+            left, top = (width - side) * x, (height - side) * y
+            left, top, right, bottom = transform(left, top, left + side, top + side)
+            new_side = min(side, *new_size)
+            span_x, span_y = new_width - new_side, new_height - new_side
+            center_x, center_y = (left + right) / 2, (top + bottom) / 2
+            x = max(0, min(1, (center_x - new_side / 2) / span_x)) if span_x else 0.5
+            y = max(0, min(1, (center_y - new_side / 2) / span_y)) if span_y else 0.5
+            self.s.db.execute(
+                "UPDATE person SET crop_x=?,crop_y=?,crop_zoom=? WHERE id=?",
+                (x, y, min(new_size) / new_side, pid),
+            )
 
     def rename(self, mid, name):
         name = name.strip()
@@ -155,12 +234,8 @@ class Library:
             return aid
 
     def remove(self, mid):
-        path = self.path(mid)
-
-        def remove_unreferenced_file():
-            if not self.s.one("SELECT 1 FROM media WHERE digest=?", (path.name,)):
-                path.unlink(missing_ok=True)
-
+        item = self.item(mid)
         with self.s.atomic():
             self.s.db.execute("DELETE FROM media WHERE id=?", (mid,))
-            self.s.after_commit(remove_unreferenced_file)
+            self._forget(item["digest"])
+            self._forget(item["edited_digest"])
