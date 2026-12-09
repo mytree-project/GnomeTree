@@ -244,7 +244,8 @@ class Archive(unittest.TestCase):
         view = layout(graph, home, 650, 480)
         self.assertLess(len(view.nodes), len(self.s.people()))
         self.assertEqual(
-            view.hidden, {k for k in view.nodes if any(p not in view.nodes for p, _ in graph[k])}
+            view.hidden | view.hidden_children.keys(),
+            {k for k in view.nodes if any(p not in view.nodes for p, _ in graph[k])},
         )
         owner = next(pid for pid in view.hidden if pid != home)
         nav.inspect(owner)
@@ -263,7 +264,7 @@ class Archive(unittest.TestCase):
         seen = set()
         for _ in range(69):
             v = layout(graph, 0, 600, 400, nav.page)
-            self.assertEqual(v.hidden, {0})
+            self.assertEqual(v.hidden_children[0], set(graph) - set(v.nodes))
             seen.update(v.nodes)
             nav.focus(0, True)
         self.assertEqual(seen, set(graph))

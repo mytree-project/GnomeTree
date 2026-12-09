@@ -26,8 +26,7 @@ except (ValueError, ImportError):
     DISPLAY = False
 else:
     from gnometree.ui.canvas import (
-        BRANCH_MARKER_X, BRANCH_MARKER_Y, DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT,
-        card_label,
+        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, card_label,
     )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
@@ -460,7 +459,8 @@ class Desktop(unittest.TestCase):
         pump()
         canvas = self.w.canvas
         home = self.s.home
-        pid = next(p for p in canvas.scene.hidden if p != home)
+        family_markers = canvas.scene.hidden_siblings.keys() | canvas.scene.hidden_children.keys()
+        pid = next(iter(canvas.scene.hidden - family_markers))
         x, y = canvas.scene.nodes[pid]
         sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
         sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
@@ -513,7 +513,10 @@ class Desktop(unittest.TestCase):
         click(canvas.pop, "Zwiń gałąź")
         self.assertEqual(set(canvas.scene.nodes), {center, sibling, parent})
         x, y = canvas.scene.nodes[sibling]
-        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        self.assertEqual(canvas.target(sx, sy), (sibling, "expand"))
+        canvas.hit(canvas.click, 1, sx, sy)
         pump()
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
@@ -529,7 +532,8 @@ class Desktop(unittest.TestCase):
         self.w.changed()
         pump()
         canvas = self.w.canvas
-        self.assertEqual(canvas.scene.ancestor_siblings, {ancestor: 1})
+        self.assertEqual(canvas.scene.hidden_siblings, {ancestor: {sibling}})
+        self.assertEqual(canvas.scene.hidden_children, {grandfather: {sibling}})
         self.assertNotIn(sibling, canvas.scene.nodes)
         self.assertNotIn(cousin, canvas.scene.nodes)
 
@@ -545,21 +549,33 @@ class Desktop(unittest.TestCase):
             self.s.relate(ancestor, "son", child)
         self.w.changed()
         pump()
-        self.assertIn(ancestor, canvas.scene.hidden)
+        self.assertEqual(len(canvas.scene.hidden_children[ancestor]), 1)
         x, y = canvas.scene.nodes[ancestor]
         sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
         sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
         tooltip.reset_mock()
         self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
-        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1) i dalsze powiązania")
-        self.assertEqual(canvas.target(
-            canvas.ox + (x + BRANCH_MARKER_X) * canvas.scale,
-            canvas.oy + (y + BRANCH_MARKER_Y) * canvas.scale,
-        ), (None, None))
+        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1) i dzieci (1)")
+        before = set(canvas.scene.nodes)
         canvas.hit(canvas.click, 1, sx, sy)
         pump()
-        self.assertEqual(self.w.nav.center, ancestor)
+        self.assertEqual(self.w.nav.center, center)
         self.assertIn(sibling, canvas.scene.nodes)
+        self.assertTrue(before < set(canvas.scene.nodes))
+        self.assertNotIn(ancestor, canvas.scene.hidden_children)
+
+        scene = canvas.scene
+        smaller = cairo.ImageSurface(cairo.FORMAT_ARGB32, 600, 450)
+        canvas.draw(canvas, cairo.Context(smaller), 600, 450)
+        self.assertIs(canvas.scene, scene)
+        canvas.queue_draw()
+        pump()
+        x, y = canvas.scene.nodes[ancestor]
+        right_click = Mock()
+        right_click.get_current_button.return_value = 3
+        canvas.hit(right_click, 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+        click(canvas.pop, "Ukryj dodane karty")
+        self.assertEqual(set(canvas.scene.nodes), before)
 
     def test_person_editor_only_offers_unassigned_parent_roles(self):
         person = self.s.save_person("Jan")
