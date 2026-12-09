@@ -19,6 +19,7 @@ TREE_VIEW_LABELS = {
     TreeView.VERTICAL: "Drzewo pionowe",
     TreeView.HOURGLASS: "Pozioma klepsydra",
     TreeView.ROSETTE: "Rozeta przodków",
+    TreeView.DESCENDANT_ROSETTE: "Rozeta potomków",
 }
 
 
@@ -55,14 +56,24 @@ def tree_view_icon(area, cr, width, height, mode):
     cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.translate(width / 2, height / 2)
     cr.set_line_width(1.6)
-    if mode is TreeView.ROSETTE:
-        for radius in (3, 10):
-            cr.new_sub_path()
-            cr.arc(0, 0, radius, 0, math.tau)
-        for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            cr.move_to(3 * x, 3 * y)
-            cr.line_to(10 * x, 10 * y)
+    if mode in (TreeView.ROSETTE, TreeView.DESCENDANT_ROSETTE):
+        cr.arc(0, 0, 10, 0, math.tau)
         cr.stroke()
+        cr.arc(0, 0, 1.65, 0, math.tau)
+        cr.fill()
+        inward = mode is TreeView.ROSETTE
+        angles = (-3 * math.pi / 4, -math.pi / 4) if inward else (math.pi / 4, 3 * math.pi / 4)
+        tail, tip, wing = (8, 3.4, 6.2) if inward else (3.4, 8, 5.2)
+        for angle in angles:
+            cr.save()
+            cr.rotate(angle)
+            cr.move_to(tail, 0)
+            cr.line_to(tip, 0)
+            cr.move_to(wing, -2.5)
+            cr.line_to(tip, 0)
+            cr.line_to(wing, 2.5)
+            cr.stroke()
+            cr.restore()
         return
     if mode is TreeView.HOURGLASS:
         # Point the two parent nodes to the right for the horizontal layout.
@@ -408,7 +419,9 @@ class Window(Adw.ApplicationWindow):
         mode = self.canvas.mode
         for direction, (controls, *_) in self.generation_controls.items():
             controls.set_visible(bool(self.nav.center and (
-                mode is TreeView.HOURGLASS or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+                mode is TreeView.HOURGLASS
+                or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+                or (mode is TreeView.DESCENDANT_ROSETTE and direction == DESCENDANTS)
             )))
 
     def changed(self, detail=None):

@@ -7,8 +7,9 @@ import cairo
 from ..dates import GeneDate
 from ..family import ACTIONS, name, person_initials
 from ..tree import (
-    ANCESTORS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
-    branch_relatives, layout, layout_ancestor_rosette, layout_hourglass, rosette_ring_radius,
+    ANCESTORS, DESCENDANTS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
+    branch_relatives, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
+    rosette_ring_radius,
 )
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .portrait import portrait_pixbuf
@@ -34,6 +35,7 @@ class TreeView(Enum):
     VERTICAL = auto()
     HOURGLASS = auto()
     ROSETTE = auto()
+    DESCENDANT_ROSETTE = auto()
 
 
 def rounded(cr, x, y, w, h, r):
@@ -342,15 +344,22 @@ class TreeCanvas(Gtk.DrawingArea):
         elif self.mode is TreeView.ROSETTE:
             self.rosette = layout_ancestor_rosette(self.win.store.parent_roles, nav.center, nav.rosette_depth)
             self.win.update_generation_controls({ANCESTORS: (len(self.rosette.rings), self.rosette.can_expand)})
+        elif self.mode is TreeView.DESCENDANT_ROSETTE:
+            self.rosette = layout_descendant_rosette(
+                self.graph, nav.center, nav.descendant_rosette_depth, names=self.names, births=self.births,
+            )
+            self.win.update_generation_controls({DESCENDANTS: (len(self.rosette.rings), self.rosette.can_expand)})
 
     def change_generation_depth(self, direction, step):
-        if self.mode is TreeView.ROSETTE:
+        if self.rosette is not None:
             depth, can_expand = len(self.rosette.rings), self.rosette.can_expand
         else:
             depth, can_expand = self.scene.generations[direction]
         if (step > 0 and can_expand) or (step < 0 and depth > 0):
             if self.mode is TreeView.ROSETTE:
                 self.win.nav.rosette_depth = depth + step
+            elif self.mode is TreeView.DESCENDANT_ROSETTE:
+                self.win.nav.descendant_rosette_depth = depth + step
             else:
                 self.win.nav.hourglass_depths[direction] = depth + step
             self.refresh_layout()
@@ -450,7 +459,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.rectangle(x, y, 1.3, 1.3)
         cr.fill()
         nav = self.win.nav
-        if self.mode is TreeView.ROSETTE:
+        if self.rosette is not None:
             if self.rosette.center is not None:
                 if self.fit_requested:
                     diameter = 2 * self.rosette.radius
@@ -559,7 +568,7 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.scale(self.scale, self.scale)
 
     def draw_rosette(self, cr, detail, dark, accent, fg):
-        empty, paternal, maternal, border, center_fill = (
+        empty, first_branch, second_branch, border, center_fill = (
             ("29302b", "344a3c", "383e51", "6d7d73", "35473b") if dark else
             ("edf1eb", "d8eadc", "dfe7f3", "9daf9f", "f8fcf8")
         )
@@ -568,49 +577,52 @@ class TreeCanvas(Gtk.DrawingArea):
         has_radial_rings = len(self.rosette.rings) >= ROSETTE_RADIAL_START
         show_labels = not has_radial_rings or self.scale >= 0.4
         show_dates = not has_radial_rings or self.scale >= 0.7
-        for generation, known in enumerate(self.rosette.rings, 1):
-            count = 1 << generation
+        for generation, sectors in enumerate(self.rosette.rings, 1):
             inner = rosette_ring_radius(generation - 1)
             outer = rosette_ring_radius(generation)
             middle = (inner + outer) / 2
             annular_sector(cr, inner, outer, start, start + math.tau)
             ink(cr, empty)
             cr.fill()
-            for slot in known:
-                first = start + math.tau * (slot / count)
-                last = start + math.tau * ((slot + 1) / count)
-                annular_sector(cr, inner, outer, first, last)
-                ink(cr, paternal if slot < count // 2 else maternal)
-                cr.fill()
+            for sector in sectors:
+                if sector.person is not None:
+                    first = start + math.tau * sector.start
+                    last = start + math.tau * sector.end
+                    annular_sector(cr, inner, outer, first, last)
+                    ink(cr, first_branch if sector.branch % 2 == 0 else second_branch)
+                    cr.fill()
 
             ink(cr, border)
             cr.set_line_width(1.4)
             cr.new_sub_path()
             cr.arc(0, 0, inner, 0, math.tau)
             # At deep generations only draw dividers that can be distinguished at this zoom.
-            if count <= math.tau * middle * self.scale / 3:
-                for slot in range(count):
-                    angle = start + math.tau * (slot / count)
+            if 1 < len(sectors) <= math.tau * middle * self.scale / 3:
+                for sector in sectors:
+                    angle = start + math.tau * sector.start
                     dx, dy = math.cos(angle), math.sin(angle)
                     cr.move_to(inner * dx, inner * dy)
                     cr.line_to(outer * dx, outer * dy)
             cr.stroke()
 
-            sweep = math.tau * (1 / count)
-            available = middle * sweep * self.scale
             radial = generation >= ROSETTE_RADIAL_START
             # A conservative bound avoids shaping labels well outside the viewport while panning.
             reach = (outer - inner) / 2 + (40 if radial else 110)
-            for slot, pid in known.items():
+            for sector in sectors:
+                pid = sector.person
+                if pid is None:
+                    continue
+                first = start + math.tau * sector.start
+                sweep = math.tau * (sector.end - sector.start)
                 if pid == detail:
-                    annular_sector(cr, inner, outer, start + math.tau * (slot / count),
-                                   start + math.tau * ((slot + 1) / count))
+                    annular_sector(cr, inner, outer, first, first + sweep)
                     ink(cr, accent)
                     cr.set_line_width(2)
                     cr.stroke()
+                available = middle * sweep * self.scale
                 if not show_labels or (not radial and available < 24):
                     continue
-                angle = start + (slot + 0.5) * sweep
+                angle = first + sweep / 2 if len(sectors) > 1 else -math.pi / 2
                 x, y = middle * math.cos(angle), middle * math.sin(angle)
                 if not (left - reach <= x <= right + reach and top - reach <= y <= bottom + reach):
                     continue
@@ -620,7 +632,7 @@ class TreeCanvas(Gtk.DrawingArea):
                     dates = self.date_lines(pid) if show_dates else ()
                     rosette_radial_caption(cr, title, dates, inner, outer, angle, sweep)
                 else:
-                    outward = slot < count // 2
+                    outward = math.sin(angle) > 0
                     if available >= 38:
                         dates = self.date_lines(pid) if show_dates else ()
                         if rosette_caption(cr, title, dates, inner, outer, angle, sweep, outward=outward):
