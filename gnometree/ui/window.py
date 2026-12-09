@@ -5,14 +5,21 @@ from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
-from ..tree import ANCESTORS, DESCENDANTS, Navigation
-from .canvas import TreeCanvas, ink, rounded
+from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
+from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
 from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
+
+
+TREE_VIEW_LABELS = {
+    TreeView.VERTICAL: "Drzewo pionowe",
+    TreeView.HOURGLASS: "Pozioma klepsydra",
+    TreeView.ROSETTE: "Rozeta przodków",
+}
 
 
 def motif(area, cr, w, h):
@@ -43,14 +50,23 @@ def motif(area, cr, w, h):
         cr.stroke()
 
 
-def tree_view_icon(area, cr, width, height, canvas):
+def tree_view_icon(area, cr, width, height, mode):
     color = area.get_color()
     cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.translate(width / 2, height / 2)
-    if not canvas.horizontal:
+    cr.set_line_width(1.6)
+    if mode is TreeView.ROSETTE:
+        for radius in (3, 10):
+            cr.new_sub_path()
+            cr.arc(0, 0, radius, 0, math.tau)
+        for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            cr.move_to(3 * x, 3 * y)
+            cr.line_to(10 * x, 10 * y)
+        cr.stroke()
+        return
+    if mode is TreeView.HOURGLASS:
         # Point the two parent nodes to the right for the horizontal layout.
         cr.rotate(math.pi / 2)
-    cr.set_line_width(1.6)
     cr.move_to(-7, -4)
     cr.line_to(-7, 0)
     cr.line_to(7, 0)
@@ -162,11 +178,23 @@ class Window(Adw.ApplicationWindow):
         self.tree_view.set_halign(Gtk.Align.END)
         self.tree_view.set_valign(Gtk.Align.START)
         self.tree_view.add_css_class("overlay-tools")
-        self.tree_view_button = Gtk.Button(css_classes=["flat", "image-button"])
-        icon = Gtk.DrawingArea(content_width=24, content_height=24)
-        icon.set_draw_func(tree_view_icon, self.canvas)
-        self.tree_view_button.set_child(icon)
-        self.tree_view_button.connect("clicked", self.switch_tree_view)
+        self.tree_view_button = Gtk.MenuButton(direction=Gtk.ArrowType.LEFT, css_classes=["flat", "image-button"])
+        self.tree_view_icon = Gtk.DrawingArea(content_width=24, content_height=24)
+        self.tree_view_button.set_child(self.tree_view_icon)
+        self.tree_view_menu = Gtk.Popover()
+        choices = box(False, 4, 4)
+        self.tree_view_choices = {}
+        for mode, title in TREE_VIEW_LABELS.items():
+            option = Gtk.Button(css_classes=["flat", "image-button"], tooltip_text=title)
+            icon = Gtk.DrawingArea(content_width=24, content_height=24)
+            icon.set_draw_func(tree_view_icon, mode)
+            option.set_child(icon)
+            option.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            option.connect("clicked", self.switch_tree_view, mode)
+            choices.append(option)
+            self.tree_view_choices[mode] = option
+        self.tree_view_menu.set_child(choices)
+        self.tree_view_button.set_popover(self.tree_view_menu)
         self.tree_view.append(self.tree_view_button)
         self.update_tree_view_button()
         surface.add_overlay(self.tree_view)
@@ -212,22 +240,38 @@ class Window(Adw.ApplicationWindow):
         page.append(surface)
         return page
 
-    def switch_tree_view(self, _button):
-        self.canvas.set_horizontal(not self.canvas.horizontal)
+    def switch_tree_view(self, _button, mode):
+        self.tree_view_menu.popdown()
+        self.canvas.set_tree_view(mode)
         self.update_tree_view_button()
         self.tree_heading()
 
     def update_tree_view_button(self):
-        title = "Włącz drzewo pionowe" if self.canvas.horizontal else "Włącz poziomą klepsydrę"
+        mode = self.canvas.mode
+        title = f"Układ drzewa · {TREE_VIEW_LABELS[mode]}"
         self.tree_view_button.set_tooltip_text(title)
         self.tree_view_button.update_property([Gtk.AccessibleProperty.LABEL], [title])
-        self.tree_view_button.get_child().queue_draw()
+        self.tree_view_icon.set_draw_func(tree_view_icon, mode)
+        self.tree_view_icon.queue_draw()
+        for choice, option in self.tree_view_choices.items():
+            if choice is mode:
+                option.remove_css_class("flat")
+                option.add_css_class("suggested-action")
+            else:
+                option.remove_css_class("suggested-action")
+                option.add_css_class("flat")
 
     def update_generation_controls(self, generations):
         for direction, (_, expand, collapse) in self.generation_controls.items():
             depth, can_expand = generations.get(direction, (0, False))
             expand.set_sensitive(can_expand)
             collapse.set_sensitive(depth > 0)
+            if direction == ANCESTORS:
+                at_limit = self.canvas.mode is TreeView.ROSETTE and depth == MAX_ROSETTE_DEPTH
+                title = (f"Osiągnięto limit rozety · {MAX_ROSETTE_DEPTH} pokoleń przodków"
+                         if at_limit else "Pokaż kolejne pokolenie przodków")
+                expand.set_tooltip_text(title)
+                expand.update_property([Gtk.AccessibleProperty.LABEL], [title])
 
     def people_page(self):
         page = box(spacing=4)
@@ -335,8 +379,8 @@ class Window(Adw.ApplicationWindow):
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
         self.canvas.recenter()
-        if self.canvas.horizontal and changed:
-            self.canvas.refresh_hourglass()
+        if changed:
+            self.canvas.refresh_layout()
         self.tree_heading()
         if self.nav.detail:
             self.details.render(self.nav.detail)
@@ -361,8 +405,11 @@ class Window(Adw.ApplicationWindow):
         self.tree_add.set_visible(bool(self.nav.center))
         self.empty.set_visible(not self.nav.center)
         self.tools.set_visible(bool(self.nav.center))
-        for controls, *_ in self.generation_controls.values():
-            controls.set_visible(bool(self.nav.center and self.canvas.horizontal))
+        mode = self.canvas.mode
+        for direction, (controls, *_) in self.generation_controls.items():
+            controls.set_visible(bool(self.nav.center and (
+                mode is TreeView.HOURGLASS or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+            )))
 
     def changed(self, detail=None):
         if not self.store.person(self.nav.center):

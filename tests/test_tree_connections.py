@@ -1,13 +1,69 @@
 import unittest
 from collections import defaultdict
+from math import cos, sin, tau
 
 from gnometree.tree import (
     ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, HOURGLASS_ROW_SPACING, ROW_SPACING,
-    Layout, layout, layout_hourglass, route_connections,
+    MAX_ROSETTE_DEPTH, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
+    Layout, layout, layout_ancestor_rosette, layout_hourglass, rosette_ring_radius, route_connections,
 )
 
 
 class Connections(unittest.TestCase):
+    def test_rosette_preserves_empty_sectors_and_splits_each_branch(self):
+        parents = {
+            1: {2: "mother"}, 2: {3: "father", 4: "mother"},
+            3: {5: "mother"}, 4: {5: "father"}, 5: {6: "father"},
+        }
+        get_parents = lambda p: parents.get(p, {})
+        rosette = layout_ancestor_rosette(get_parents, 1)
+        self.assertEqual(rosette.rings, ({1: 2}, {2: 3, 3: 4}, {5: 5, 6: 5}))
+        self.assertTrue(rosette.can_expand)
+        self.assertEqual(rosette.person_at(0, 0), 1)
+        self.assertEqual(rosette.person_at(0, -ROSETTE_CENTER_RADIUS - 1), 2)
+        self.assertIsNone(rosette.person_at(0, ROSETTE_CENTER_RADIUS + 1))
+        for generation, known in enumerate(rosette.rings, 1):
+            radius = ROSETTE_CENTER_RADIUS + (generation - 0.5) * ROSETTE_RING_WIDTH
+            count = 1 << generation
+            for slot in range(count):
+                angle = ROSETTE_START_ANGLE + tau * (slot + 0.5) / count
+                self.assertEqual(rosette.person_at(radius * cos(angle), radius * sin(angle)), known.get(slot))
+        self.assertIsNone(rosette.person_at(0, -rosette.radius - 1))
+
+        expanded = layout_ancestor_rosette(get_parents, 1, 4)
+        self.assertEqual(expanded.rings[:-1], rosette.rings)
+        self.assertEqual(expanded.rings[-1], {10: 6, 12: 6})
+        self.assertFalse(expanded.can_expand)
+        collapsed = layout_ancestor_rosette(get_parents, 1, 0)
+        self.assertEqual(collapsed.rings, ())
+        self.assertTrue(collapsed.can_expand)
+        self.assertEqual(collapsed.person_at(0, 0), 1)
+
+    def test_rosette_keeps_three_empty_rings_and_accepts_unassigned_parent_roles(self):
+        isolated = layout_ancestor_rosette(lambda _: {}, 1)
+        self.assertEqual(isolated.rings, ({}, {}, {}))
+        self.assertFalse(isolated.can_expand)
+        rosette = layout_ancestor_rosette(lambda p: {2: "mother", 3: None} if p == 1 else {}, 1)
+        self.assertEqual(rosette.rings, ({0: 3, 1: 2}, {}, {}))
+
+    def test_rosette_caps_deep_ancestry_and_hits_people_in_longer_sectors(self):
+        def parents(pid):
+            return {pid + 1: "mother"} if pid <= 80 else {}
+
+        self.assertTrue(layout_ancestor_rosette(parents, 1, MAX_ROSETTE_DEPTH - 1).can_expand)
+        rosette = layout_ancestor_rosette(parents, 1, 80)
+        self.assertEqual(len(rosette.rings), MAX_ROSETTE_DEPTH)
+        self.assertFalse(rosette.can_expand)
+        self.assertEqual(rosette.radius, rosette_ring_radius(MAX_ROSETTE_DEPTH))
+        for generation in range(ROSETTE_RADIAL_START, MAX_ROSETTE_DEPTH + 1):
+            inner = rosette_ring_radius(generation - 1)
+            outer = rosette_ring_radius(generation)
+            self.assertGreater(outer - inner, ROSETTE_RING_WIDTH)
+            angle = ROSETTE_START_ANGLE + tau * (1 - 0.5 / (1 << generation))
+            for radius in (inner + 1, outer - 1):
+                self.assertEqual(rosette.person_at(radius * cos(angle), radius * sin(angle)), generation + 1)
+        self.assertIsNone(rosette.person_at(rosette.radius + 1, 0))
+
     def test_hourglass_only_displays_direct_relatives_in_generation_columns(self):
         graph = defaultdict(set)
         for parent, child in (

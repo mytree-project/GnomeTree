@@ -1,6 +1,7 @@
 """Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
 
 import io
+import math
 import sys
 import tempfile
 import time
@@ -13,7 +14,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES
 from gnometree.places import Place
-from gnometree.tree import ANCESTORS, DESCENDANTS
+from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
 
 try:
     import gi
@@ -27,7 +28,8 @@ except (ValueError, ImportError):
     DISPLAY = False
 else:
     from gnometree.ui.canvas import (
-        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, card_label,
+        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label, rosette_caption,
+        rosette_center_caption, rosette_radial_caption,
     )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
@@ -494,8 +496,8 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.tree_view.get_halign(), Gtk.Align.END)
         self.assertEqual(self.w.tree_view.get_valign(), Gtk.Align.START)
 
-        click(self.w.tree_view, "Włącz poziomą klepsydrę")
-        self.assertTrue(canvas.horizontal)
+        self.choose_tree_view("Pozioma klepsydra")
+        self.assertIs(canvas.mode, TreeView.HOURGLASS)
         self.assertTrue(left.get_visible())
         self.assertTrue(right.get_visible())
         self.assertFalse(expand_left.get_sensitive())
@@ -521,11 +523,168 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.nav.detail, ancestors[0])
         self.assertEqual(self.w.nav.center, center)
 
-        click(self.w.tree_view, "Włącz drzewo pionowe")
-        self.assertFalse(canvas.horizontal)
+        self.choose_tree_view("Drzewo pionowe")
+        self.assertIs(canvas.mode, TreeView.VERTICAL)
         self.assertEqual(canvas.scene, vertical)
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())
+
+    def choose_tree_view(self, title):
+        self.w.tree_view_button.popup()
+        pump()
+        self.assertTrue(self.w.tree_view_menu.get_mapped())
+        click(self.w.tree_view_menu, title)
+        self.assertFalse(self.w.tree_view_menu.get_mapped())
+        self.assertEqual(self.w.tree_view_button.get_tooltip_text(), f"Układ drzewa · {title}")
+
+    def test_rosette_menu_and_ring_controls_open_ancestors_and_preserve_the_center(self):
+        center = self.s.save_person("Ewa")
+        father = self.s.save_person("Tomasz")
+        ancestors = [self.s.save_person(f"Przodek {i}") for i in range(4)]
+        self.s.relate(center, "father", father)
+        for child, parent in zip([center, *ancestors], ancestors):
+            self.s.relate(child, "mother", parent)
+        self.s.set_vital(center, "birth", GeneDate("exact", Point(1901, 4, 17)), "")
+        self.s.set_vital(center, "death", GeneDate("exact", Point(1980, 5, 9)), "")
+        self.s.set_vital(ancestors[0], "birth", GeneDate("exact", Point(1880)), "")
+        self.w.changed()
+        pump()
+
+        canvas = self.w.canvas
+        self.assertEqual(self.w.tree_view_button.get_tooltip_text(), "Układ drzewa · Drzewo pionowe")
+        self.choose_tree_view("Rozeta przodków")
+        self.assertIs(canvas.mode, TreeView.ROSETTE)
+        self.assertTrue(self.w.tree_view_choices[TreeView.ROSETTE].has_css_class("suggested-action"))
+        self.assertEqual(canvas.rosette.rings, ({0: father, 1: ancestors[0]}, {3: ancestors[1]}, {7: ancestors[2]}))
+        self.assertEqual(canvas.date_lines(center), ["ur. 17 kwietnia 1901", "zm. 9 maja 1980"])
+        self.assertEqual(canvas.date_lines(ancestors[0]), ["ur. 1880"])
+        with (
+            patch.object(canvas, "card", wraps=canvas.card) as load_card,
+            patch("gnometree.ui.canvas.rosette_caption", wraps=rosette_caption) as arc,
+            patch("gnometree.ui.canvas.rosette_center_caption", wraps=rosette_center_caption) as plain,
+        ):
+            canvas.queue_draw()
+            pump()
+        load_card.assert_not_called()
+        self.assertEqual(plain.call_args.args[1:], ("Ewa", canvas.date_lines(center)))
+        orientations = {args[1]: (args[5], kwargs["outward"]) for args, kwargs in arc.call_args_list}
+        self.assertEqual(orientations["Tomasz"], (math.pi / 2, True))
+        self.assertEqual(orientations["Przodek 0"], (3 * math.pi / 2, False))
+        self.assertNotIn("Ewa", orientations)
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+        self.assertFalse(self.w.generation_controls[DESCENDANTS][0].get_visible())
+        right, expand, collapse = self.w.generation_controls[ANCESTORS]
+        self.assertTrue(right.get_visible())
+        self.assertTrue(expand.get_sensitive())
+
+        click(right, "Pokaż kolejne pokolenie przodków")
+        self.assertEqual(canvas.rosette.rings[-1], {15: ancestors[3]})
+        self.assertFalse(expand.get_sensitive())
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy + 100 * canvas.scale), (father, "card"))
+        y = canvas.oy - 100 * canvas.scale
+        canvas.hit(canvas.click, 1, canvas.ox, y)
+        pump()
+        self.assertEqual(self.w.nav.detail, ancestors[0])
+        self.assertEqual(self.w.nav.center, center)
+
+        for depth in (3, 2, 1, 0):
+            click(right, "Ukryj ostatnie pokolenie przodków")
+            self.assertEqual(len(canvas.rosette.rings), depth)
+        self.assertFalse(collapse.get_sensitive())
+        self.assertTrue(expand.get_sensitive())
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual(canvas.rosette.center, ancestors[0])
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        self.assertFalse(expand.get_sensitive())
+
+    def test_rosette_wraps_names_and_dates_in_both_reading_directions(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)
+        cr = cairo.Context(surface)
+        title = "Władysława Aleksandra Żółkiewska"
+        dates = ["ur. między 15 listopada 1831 a 22 grudnia 1833", "zm. 1912"]
+        radii = []
+        lines_by_text = {}
+
+        def capture(_cr, line, spans, radius, angle, *, outward):
+            self.assertEqual(angle, math.pi / 4)
+            self.assertTrue(spans)
+            text = line.layout.get_text()
+            first = line.start_index
+            words = text.encode()[first:first + line.length].decode()
+            lines_by_text.setdefault(text, []).append(words)
+            radii.append(radius)
+
+        for outward in (False, True):
+            with self.subTest(outward=outward):
+                radii.clear()
+                lines_by_text.clear()
+                with patch("gnometree.ui.canvas.draw_arc_line", side_effect=capture):
+                    self.assertTrue(rosette_caption(cr, title, dates, 296, 400, math.pi / 4, math.pi / 8,
+                                                    outward=outward))
+
+                self.assertEqual(list(lines_by_text), [title, *dates])
+                self.assertGreater(len(lines_by_text[title]), 1)
+                self.assertGreater(len(lines_by_text[dates[0]]), 1)
+                self.assertEqual(["".join(lines) for lines in lines_by_text.values()], [title, *dates])
+                self.assertGreater(min(radii), 296)
+                self.assertLess(max(radii), 400)
+                self.assertEqual(radii, sorted(radii, reverse=not outward))
+
+    def test_rosette_renders_ellipsized_and_combining_unicode_labels(self):
+        dates = ["ur. między 15 listopada 1831 a 22 grudnia 1833", "zm. 1912"]
+        for title in ("Ż" * 200, "שָׁלוֹם 123" * 20, "Władyslaw e\u0301fi Żółkiewska"):
+            with self.subTest(title=title[:24]):
+                surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)
+                cr = cairo.Context(surface)
+                cr.translate(400, 400)
+                self.assertTrue(rosette_caption(cr, title, dates, 296, 400, math.pi / 4, math.pi / 8))
+                surface.flush()
+                self.assertTrue(any(surface.get_data()))
+
+    def test_rosette_radial_labels_fit_both_dates_and_keep_the_baseline_down(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)
+        cr = cairo.Context(surface)
+        title = "Władysława Aleksandra Żółkiewska"
+        dates = ["ur. 25 listopada 1884", "zm. 2 sierpnia 1967"]
+        inner = rosette_ring_radius(MAX_ROSETTE_DEPTH - 1)
+        outer = rosette_ring_radius(MAX_ROSETTE_DEPTH)
+        sweep = math.tau / (1 << MAX_ROSETTE_DEPTH)
+
+        def check_orientation(context, labels, heights, width, gap):
+            matrix = context.get_matrix()
+            self.assertGreater(matrix.yy, 0)
+            self.assertAlmostEqual(matrix.xx * math.sin(angle), matrix.yx * math.cos(angle))
+            self.assertEqual([label.get_text() for label in labels], [title, " · ".join(dates)])
+            self.assertFalse(any(label.is_ellipsized() for label in labels))
+
+        for angle in (-math.pi / 4, 3 * math.pi / 4):
+            with self.subTest(angle=angle):
+                with patch("gnometree.ui.canvas.draw_rosette_caption_block", side_effect=check_orientation) as draw:
+                    rosette_radial_caption(cr, title, dates, inner, outer, angle, sweep)
+                    draw.assert_called_once()
+
+    def test_rosette_disables_expansion_at_the_generation_limit(self):
+        person = self.s.save_person("Ewa")
+        for generation in range(MAX_ROSETTE_DEPTH + 1):
+            parent = self.s.save_person(f"Przodek {generation + 1}")
+            self.s.relate(person, "mother", parent)
+            person = parent
+        self.w.changed()
+        pump()
+        self.choose_tree_view("Rozeta przodków")
+        right, expand, collapse = self.w.generation_controls[ANCESTORS]
+        initial = len(self.w.canvas.rosette.rings)
+        for depth in range(initial + 1, MAX_ROSETTE_DEPTH + 1):
+            self.assertTrue(expand.get_sensitive())
+            click(right, "Pokaż kolejne pokolenie przodków")
+            self.assertEqual(len(self.w.canvas.rosette.rings), depth)
+        self.assertFalse(expand.get_sensitive())
+        self.assertIn(str(MAX_ROSETTE_DEPTH), expand.get_tooltip_text())
+        self.assertTrue(collapse.get_sensitive())
+        click(right, "Ukryj ostatnie pokolenie przodków")
+        self.assertTrue(expand.get_sensitive())
 
     def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
         populate(self.s)
