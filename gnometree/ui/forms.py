@@ -72,6 +72,14 @@ class PersonForm(Dialog):
         for kind, title in (("birth", "Narodziny"), ("death", "Śmierć")):
             section(self.body, title)
             row = self.s.vital(pid, kind)
+            if kind == "death":
+                self.deceased = Gtk.CheckButton(label="Osoba zmarła (również bez daty)", active=row is not None)
+                self.body.append(self.deceased)
+                self.body.append(label(
+                    "Data lub miejsce zgonu również potwierdzają śmierć. "
+                    "Aby cofnąć oznaczenie, odznacz pole i pozostaw datę oraz miejsce puste.",
+                    "dim-label", True,
+                ))
             self.dates[kind] = DateInput(
                 self.body, "Data", GeneDate.from_row(row) if row else GeneDate()
             )
@@ -211,7 +219,10 @@ class PersonForm(Dialog):
                 married_surname=self.married_surname.get_text(),
             )
             for kind, date in dates.items():
-                self.s.set_vital(pid, kind, date, self.places[kind].value())
+                self.s.set_vital(
+                    pid, kind, date, self.places[kind].value(),
+                    deceased=self.deceased.get_active() if kind == "death" else None,
+                )
             if self.relation and self.relation[1] not in ("brother", "sister"):
                 self.link_to_anchor(pid)
             for group, other, _new in self.removed:

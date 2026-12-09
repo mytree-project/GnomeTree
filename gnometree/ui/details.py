@@ -256,10 +256,12 @@ class Details(Gtk.Box):
         if death:
             events.append((death, None))
         birth_known = birth is not None and birth["year"] is not None
-        death_known = death is not None and death["year"] is not None
+        death_known = death is not None
         for i, (event, child) in enumerate(events):
             row = box(False, 4)
-            dot = event["id"] not in bounds or event["year"] is not None
+            dot = event["id"] not in bounds or event["year"] is not None or (
+                death is not None and event["id"] == death["id"]
+            )
             date_row = date_and_place(win, event)
             row.append(timeline_marker(date_row, i == 0, i == len(events) - 1, birth_known, death_known, dot))
             card = box(spacing=2)

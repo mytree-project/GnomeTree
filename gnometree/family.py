@@ -331,21 +331,38 @@ class Family(Database):
     def vital(self, pid, kind):
         return self.one("SELECT * FROM vitals WHERE person_id=? AND type=?", (pid, kind))
 
-    def set_vital(self, pid, kind, when, place):
-        row = self.vital(pid, kind)
+    def set_vital(self, pid, kind, when, place, *, deceased=None):
+        """A death event may exist without a date or place."""
         if isinstance(place, str):
             place = Place(place)
-        if row or when.start or place:
-            eid = row["id"] if row else None
-            self.save_event(
-                kind,
-                self.participants(eid) if row else {pid: "subject"},
-                when,
-                place,
-                row["title"] if row else "",
-                row["description"] if row else "",
-                eid,
-            )
+        with self.atomic():
+            row = self.vital(pid, kind)
+            if kind == "death" and deceased is False and not when.start and not place:
+                if row:
+                    eid = row["id"]
+                    if (
+                        row["title"] or row["description"]
+                        or len(self.participants(eid)) > 1
+                        or self.one("SELECT 1 FROM event_media WHERE event_id=?", (eid,))
+                    ):
+                        raise ValueError(
+                            "Zgon zawiera dodatkowe dane lub powiązania. "
+                            "Aby go usunąć, użyj szczegółów wydarzenia."
+                        )
+                    self.db.execute("DELETE FROM event WHERE id=?", (eid,))
+                return
+            if row or when.start or place or (kind == "death" and deceased is True):
+                eid = row["id"] if row else None
+                self.save_event(
+                    kind,
+                    self.participants(eid) if row else {pid: "subject"},
+                    when,
+                    place,
+                    row["title"] if row else "",
+                    row["description"] if row else "",
+                    eid,
+                )
+
 
     def timeline(self, pid):
         direct = {

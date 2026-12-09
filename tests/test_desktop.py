@@ -405,6 +405,32 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
 
+    def test_person_deceased_without_date(self):
+        form = self.w.person_form()
+        form.given.set_text("Anna")
+        form.deceased.set_active(True)
+        click(form.dialog, "Zapisz")
+        pid = self.s.home
+        death = self.s.vital(pid, "death")
+        self.assertIsNotNone(death)
+        self.assertIsNone(death["year"])
+        self.assertIn("zm. data nieznana", self.w.canvas.card(pid)[1])
+        self.assertIn("zm. data nieznana", self.w.person_caption(self.s.person(pid)))
+        self.assertTrue(any(
+            isinstance(w, Gtk.Label) and w.get_label() == "Śmierć"
+            for w in descendants(self.w.details)
+        ))
+        form = self.w.person_form(pid)
+        self.assertTrue(form.deceased.get_active())
+        form.deceased.set_active(False)
+        click(form.dialog, "Anuluj")
+        self.assertIsNotNone(self.s.vital(pid, "death"))
+        form = self.w.person_form(pid)
+        form.deceased.set_active(False)
+        click(form.dialog, "Zapisz")
+        self.assertIsNone(self.s.vital(pid, "death"))
+        self.assertNotIn("zm. data nieznana", self.w.canvas.card(pid)[1])
+
     def test_tree_starts_at_default_scale_and_fits_on_request(self):
         populate(self.s)
         self.w.changed()
