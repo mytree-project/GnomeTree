@@ -96,11 +96,91 @@ def annular_sector(cr, inner, outer, start, end):
     cr.close_path()
 
 
-def rosette_label(cr, text, x, y, width, bold=False):
-    caption = card_label(cr, text, 14, bold=bold, lines=2, width=width)
-    caption.set_alignment(Pango.Alignment.CENTER)
-    cr.move_to(x - width / 2, y - caption.get_pixel_size()[1] / 2)
-    PangoCairo.show_layout(cr, caption)
+def glyph_clusters(run, text):
+    # Split the shaped run at Pango's cluster boundaries so accents and ligatures stay together.
+    iterator = Pango.GlyphItemIter()
+    if not iterator.init_start(run, text):
+        return []
+    right_to_left = iterator.start_glyph > iterator.end_glyph
+    ends = []
+    while True:
+        ends.append(iterator.end_index)
+        if not iterator.next_cluster():
+            break
+    if len(ends) == 1:
+        return [run]
+    remaining = run.copy()
+    clusters = [remaining.split(text, end - remaining.item.offset) for end in ends[:-1]]
+    clusters.append(remaining)
+    return clusters[::-1] if right_to_left else clusters
+
+
+def draw_arc_line(cr, line, text, radius, angle):
+    width = line.get_extents()[1].width / Pango.SCALE
+    advance = -width / 2
+    for run in line.runs:
+        for cluster in glyph_clusters(run, text):
+            step = cluster.glyphs.get_width() / Pango.SCALE
+            bearing = angle + (advance + step / 2) / radius
+            cr.save()
+            cr.translate(radius * math.cos(bearing), radius * math.sin(bearing))
+            cr.rotate(bearing + math.pi / 2)
+            cr.move_to(-step / 2, 0)
+            PangoCairo.show_glyph_item(cr, text, cluster)
+            cr.restore()
+            advance += step
+
+
+def rosette_lines(caption, top):
+    iterator = caption.get_iter()
+    lines = []
+    while True:
+        line = iterator.get_line_readonly()
+        extent = line.get_extents()[1]
+        baseline = top - iterator.get_baseline() / Pango.SCALE
+        inner_edge = baseline - (extent.y + extent.height) / Pango.SCALE
+        lines.append((line, baseline, inner_edge, extent.width / Pango.SCALE))
+        if not iterator.next_line():
+            return lines
+
+
+def rosette_caption(cr, title, dates, inner, outer, angle, sweep):
+    sweep *= 0.88
+    # Stack the name and dates inward. Wrapped lines must fit the shorter arcs below them.
+    for name_size, date_size, line_limit, allow_ellipsis in (
+        (16, 12, 2, False), (14, 11, 3, False), (12, 10, 3, False), (12, 10, 2, True),
+        (12, 10, 1, True),
+    ):
+        top = outer - 7
+        layouts = []
+        inset = float("inf")
+        paragraphs = [(title, name_size, True)] + [(date, date_size, False) for date in dates]
+        for text, size, bold in paragraphs:
+            width = max(24, min(210, int((top - size) * sweep)))
+            caption = card_label(cr, text, size, bold=bold, lines=line_limit, width=width)
+            caption.get_context().set_round_glyph_positions(False)
+            while True:
+                lines = rosette_lines(caption, top)
+                limit = min((int(edge * sweep) for _, _, edge, used in lines if used > edge * sweep),
+                            default=width)
+                if limit < 24 or limit >= width:
+                    break
+                width = limit
+                caption.set_width(width * Pango.SCALE)
+            bottom = top - caption.get_size()[1] / Pango.SCALE
+            if bottom < inner + 7 or limit < 24 or (caption.is_ellipsized() and not allow_ellipsis):
+                break
+            inset = min(inset, *(edge - used / sweep for _, _, edge, used in lines))
+            layouts.append((caption, lines))
+            top = bottom - 1
+        else:
+            # Move the block toward the middle without crossing the edge of a sector.
+            inset = max(0, min(inset, (top - inner - 7) / 2))
+            for caption, lines in layouts:
+                for line, baseline, _, _ in lines:
+                    draw_arc_line(cr, line, caption.get_text(), baseline - inset, angle)
+            return True
+    return False
 
 
 class TreeCanvas(Gtk.DrawingArea):
@@ -112,6 +192,7 @@ class TreeCanvas(Gtk.DrawingArea):
         self.view_center = None
         self.fit_requested = False
         self.cards = {}
+        self.vital_labels = {}
         self.scene = None
         self.rosette = None
         self.viewport = None
@@ -150,6 +231,7 @@ class TreeCanvas(Gtk.DrawingArea):
         nav.revealed = tuple(pair for pair in nav.revealed if all(pid in self.names for pid in pair))
         self.home = self.win.store.home
         self.cards.clear()
+        self.vital_labels.clear()
         self.close_add()
         self.viewport = None
         self.refresh_layout()
@@ -227,22 +309,26 @@ class TreeCanvas(Gtk.DrawingArea):
             self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
             self.queue_draw()
 
-    def card(self, pid):
-        if pid not in self.cards:
-            s = self.win.store
-            p = s.person(pid)
+    def date_lines(self, pid):
+        if pid not in self.vital_labels:
             lines = []
             for key, sign in (("birth", "ur."), ("death", "zm.")):
-                v = s.vital(pid, key)
+                v = self.win.store.vital(pid, key)
                 if v and (v["year"] is not None or key == "death"):
                     lines.append(sign + " " + (str(GeneDate.from_row(v)) or "data nieznana"))
+            self.vital_labels[pid] = lines
+        return self.vital_labels[pid]
+
+    def card(self, pid):
+        if pid not in self.cards:
+            p = self.win.store.person(pid)
             avatar = None
             if p["portrait"]:
                 try:
                     avatar = portrait_pixbuf(self.win.lib.path(p["portrait"]), p, 144)
                 except GLib.Error:
                     pass
-            self.cards[pid] = name(p), lines, avatar, person_initials(p)
+            self.cards[pid] = name(p), self.date_lines(pid), avatar, person_initials(p)
         return self.cards[pid]
 
     def close_add(self):
@@ -423,7 +509,8 @@ class TreeCanvas(Gtk.DrawingArea):
                     cr.line_to(outer * dx, outer * dy)
             cr.stroke()
 
-            width = min(90, int(2 * middle * math.sin(math.pi * (1 / count)) - 10))
+            sweep = math.tau * (1 / count)
+            available = middle * sweep * self.scale
             for slot, pid in known.items():
                 if pid == detail:
                     annular_sector(cr, inner, outer, start + math.tau * (slot / count),
@@ -431,12 +518,16 @@ class TreeCanvas(Gtk.DrawingArea):
                     ink(cr, accent)
                     cr.set_line_width(2)
                     cr.stroke()
-                if width * self.scale >= 14 and width >= 24:
+                if available >= 24:
                     angle = start + math.tau * ((2 * slot + 1) / (2 * count))
                     title, initials = self.person_labels[pid]
                     ink(cr, fg)
-                    rosette_label(cr, title if width * self.scale >= 38 else initials,
-                                  middle * math.cos(angle), middle * math.sin(angle), width)
+                    if available >= 38:
+                        if rosette_caption(cr, title, self.date_lines(pid), inner, outer, angle, sweep):
+                            continue
+                        if rosette_caption(cr, title, (), inner, outer, angle, sweep):
+                            continue
+                    rosette_caption(cr, initials, (), inner, outer, angle, sweep)
 
         if self.rosette.rings:
             cr.new_sub_path()
@@ -451,15 +542,12 @@ class TreeCanvas(Gtk.DrawingArea):
         ink(cr, accent)
         cr.set_line_width(2.4)
         cr.stroke()
-        title, initials = self.person_labels[self.rosette.center]
-        cr.new_sub_path()
-        cr.arc(0, -19, 16, 0, math.tau)
-        ink(cr, paternal)
-        cr.fill()
-        ink(cr, accent)
-        centered_text(cr, initials, 0, -19, "Cantarell Bold", 14)
+        title, _initials = self.person_labels[self.rosette.center]
+        dates = self.date_lines(self.rosette.center)
         ink(cr, fg)
-        rosette_label(cr, title, 0, 18, 98, bold=True)
+        center_sweep = 1.35 * math.pi
+        if not rosette_caption(cr, title, dates, 8, ROSETTE_CENTER_RADIUS, -math.pi / 2, center_sweep):
+            rosette_caption(cr, title, (), 8, ROSETTE_CENTER_RADIUS, -math.pi / 2, center_sweep)
 
     def more_action(self, pid):
         scene = self.scene

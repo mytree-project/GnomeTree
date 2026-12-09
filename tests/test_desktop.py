@@ -1,6 +1,7 @@
 """Exercise real GTK widgets under GNOME or dbus-run-session + Xvfb."""
 
 import io
+import math
 import sys
 import tempfile
 import time
@@ -27,7 +28,7 @@ except (ValueError, ImportError):
     DISPLAY = False
 else:
     from gnometree.ui.canvas import (
-        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label,
+        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label, rosette_caption,
     )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
@@ -540,6 +541,9 @@ class Desktop(unittest.TestCase):
         ancestors = [self.s.save_person(f"Przodek {i}") for i in range(4)]
         for child, parent in zip([center, *ancestors], ancestors):
             self.s.relate(child, "mother", parent)
+        self.s.set_vital(center, "birth", GeneDate("exact", Point(1901, 4, 17)), "")
+        self.s.set_vital(center, "death", GeneDate("exact", Point(1980, 5, 9)), "")
+        self.s.set_vital(ancestors[0], "birth", GeneDate("exact", Point(1880)), "")
         self.w.changed()
         pump()
 
@@ -549,6 +553,12 @@ class Desktop(unittest.TestCase):
         self.assertIs(canvas.mode, TreeView.ROSETTE)
         self.assertTrue(self.w.tree_view_choices[TreeView.ROSETTE].has_css_class("suggested-action"))
         self.assertEqual(canvas.rosette.rings, tuple({(1 << n) - 1: pid} for n, pid in enumerate(ancestors[:3], 1)))
+        self.assertEqual(canvas.date_lines(center), ["ur. 17 kwietnia 1901", "zm. 9 maja 1980"])
+        self.assertEqual(canvas.date_lines(ancestors[0]), ["ur. 1880"])
+        with patch.object(canvas, "card", wraps=canvas.card) as load_card:
+            canvas.queue_draw()
+            pump()
+        load_card.assert_not_called()
         self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
         self.assertFalse(self.w.generation_controls[DESCENDANTS][0].get_visible())
         right, expand, collapse = self.w.generation_controls[ANCESTORS]
@@ -575,6 +585,32 @@ class Desktop(unittest.TestCase):
         self.assertEqual(canvas.rosette.center, ancestors[0])
         self.assertEqual(len(canvas.rosette.rings), 3)
         self.assertFalse(expand.get_sensitive())
+
+    def test_rosette_wraps_names_and_dates_on_inward_arcs(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)
+        cr = cairo.Context(surface)
+        title = "Władysława Aleksandra Żółkiewska"
+        dates = ["ur. między 15 listopada 1831 a 22 grudnia 1833", "zm. 1912"]
+        radii = []
+        lines_by_text = {}
+
+        def capture(_cr, line, text, radius, angle):
+            self.assertEqual(angle, math.pi / 4)
+            first = line.start_index
+            words = text.encode()[first:first + line.length].decode()
+            lines_by_text.setdefault(text, []).append(words)
+            radii.append(radius)
+
+        with patch("gnometree.ui.canvas.draw_arc_line", side_effect=capture):
+            self.assertTrue(rosette_caption(cr, title, dates, 296, 400, math.pi / 4, math.pi / 8))
+
+        self.assertEqual(list(lines_by_text), [title, *dates])
+        self.assertGreater(len(lines_by_text[title]), 1)
+        self.assertGreater(len(lines_by_text[dates[0]]), 1)
+        self.assertEqual(["".join(lines) for lines in lines_by_text.values()], [title, *dates])
+        self.assertGreater(radii[-1], 296)
+        self.assertLess(radii[0], 400)
+        self.assertTrue(all(outer > inner for outer, inner in zip(radii, radii[1:])))
 
     def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
         populate(self.s)
