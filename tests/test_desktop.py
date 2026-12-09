@@ -13,6 +13,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES
 from gnometree.places import Place
+from gnometree.tree import ANCESTORS, DESCENDANTS
 
 try:
     import gi
@@ -472,6 +473,56 @@ class Desktop(unittest.TestCase):
             self.assertLess(sx + 90 * canvas.scale, canvas.get_width())
             self.assertGreater(sy - 38 * canvas.scale, 0)
             self.assertLess(sy + 54 * canvas.scale, canvas.get_height() - TOOLS_HEIGHT)
+
+    def test_hourglass_view_controls_each_side_and_opens_person_cards(self):
+        center = self.s.save_person("Ewa")
+        ancestors = [self.s.save_person(f"Przodek {i}") for i in range(4)]
+        for child, parent in zip([center, *ancestors], ancestors):
+            self.s.relate(child, "father", parent)
+        child = self.s.save_person("Anna")
+        self.s.relate(center, "daughter", child)
+        self.w.changed()
+        pump()
+
+        left, expand_left, collapse_left = self.w.generation_controls[DESCENDANTS]
+        right, expand_right, collapse_right = self.w.generation_controls[ANCESTORS]
+        canvas = self.w.canvas
+        vertical = canvas.scene
+        self.assertFalse(left.get_visible())
+        self.assertFalse(right.get_visible())
+
+        self.w.tree_view.set_selected(1)
+        pump()
+        self.assertTrue(left.get_visible())
+        self.assertTrue(right.get_visible())
+        self.assertFalse(expand_left.get_sensitive())
+        self.assertTrue(collapse_left.get_sensitive())
+        self.assertTrue(expand_right.get_sensitive())
+        self.assertNotIn((ancestors[-1], -4), canvas.scene.nodes)
+
+        click(right, "Pokaż kolejne pokolenie przodków")
+        self.assertIn((ancestors[-1], -4), canvas.scene.nodes)
+        self.assertFalse(expand_right.get_sensitive())
+        self.assertIn((child, 1), canvas.scene.nodes)
+        click(left, "Ukryj ostatnie pokolenie potomków")
+        self.assertNotIn((child, 1), canvas.scene.nodes)
+        self.assertIn((ancestors[-1], -4), canvas.scene.nodes)
+        self.assertFalse(collapse_left.get_sensitive())
+        self.assertTrue(expand_left.get_sensitive())
+        click(right, "Ukryj ostatnie pokolenie przodków")
+        self.assertNotIn((ancestors[-1], -4), canvas.scene.nodes)
+
+        x, y = canvas.scene.nodes[ancestors[0], -1]
+        canvas.hit(canvas.click, 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+        pump()
+        self.assertEqual(self.w.nav.detail, ancestors[0])
+        self.assertEqual(self.w.nav.center, center)
+
+        self.w.tree_view.set_selected(0)
+        pump()
+        self.assertEqual(canvas.scene, vertical)
+        self.assertFalse(left.get_visible())
+        self.assertFalse(right.get_visible())
 
     def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
         populate(self.s)

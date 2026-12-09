@@ -1,10 +1,52 @@
 import unittest
 from collections import defaultdict
 
-from gnometree.tree import COLUMN_SPACING, ROW_SPACING, Layout, layout, route_connections
+from gnometree.tree import (
+    ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, ROW_SPACING,
+    Layout, layout, layout_hourglass, route_connections,
+)
 
 
 class Connections(unittest.TestCase):
+    def test_hourglass_only_displays_direct_relatives_in_generation_columns(self):
+        graph = defaultdict(set)
+        for parent, child in (
+            (2, 1), (3, 1), (4, 2), (5, 2), (6, 3), (7, 3), (8, 4), (9, 8), (10, 8),
+            (1, 11), (20, 11), (1, 12), (21, 12), (11, 13), (12, 14), (13, 15), (15, 16),
+            (20, 22), (2, 23),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        for a, b in ((1, 20), (1, 21), (11, 12)):
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+
+        scene = layout_hourglass(graph, 1)
+        columns = {
+            -3: {8}, -2: {4, 5, 6, 7}, -1: {2, 3}, 0: {1}, 1: {11, 12}, 2: {13, 14}, 3: {15},
+        }
+        self.assertEqual(set(scene.nodes), {(pid, gen) for gen, ids in columns.items() for pid in ids})
+        self.assertEqual(scene.nodes[1, 0], (0, 0))
+        for (_, generation), (x, _) in scene.nodes.items():
+            self.assertEqual(x, -generation * HOURGLASS_COLUMN_SPACING)
+        self.assertEqual(scene.generations, {ANCESTORS: (3, True), DESCENDANTS: (3, True)})
+        self.assertEqual(len(scene.solid), len(scene.nodes) - 1)
+
+        changed = layout_hourglass(graph, 1, {ANCESTORS: 4, DESCENDANTS: 2})
+        self.assertEqual(set(changed.nodes) - set(scene.nodes), {(9, -4), (10, -4)})
+        self.assertEqual(set(scene.nodes) - set(changed.nodes), {(15, 3)})
+        self.assertEqual(changed.generations, {ANCESTORS: (4, False), DESCENDANTS: (2, True)})
+
+    def test_hourglass_keeps_all_paths_to_a_shared_ancestor(self):
+        graph = {
+            1: {(2, -1), (3, -1)}, 2: {(4, -1), (1, 1)}, 3: {(4, -1), (5, -1), (1, 1)},
+            4: {(2, 1), (3, 1), (5, 1)}, 5: {(4, -1), (3, 1)},
+        }
+        scene = layout_hourglass(graph, 1)
+        self.assertEqual({generation for pid, generation in scene.nodes if pid == 4}, {-2, -3})
+        self.assertEqual(len(scene.solid), 6)
+        self.assertEqual(scene.generations, {ANCESTORS: (3, False), DESCENDANTS: (0, False)})
+
     def test_seven_generations_can_extend_toward_either_end_of_the_tree(self):
         graph = defaultdict(set)
         for parent in range(10):

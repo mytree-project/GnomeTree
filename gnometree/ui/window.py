@@ -4,14 +4,14 @@ from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
-from ..tree import Navigation
+from ..tree import ANCESTORS, DESCENDANTS, Navigation
 from .canvas import TreeCanvas, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
-from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
+from .widgets import ERRORS, box, button, choose_file, clear, combo, confirm, label, scroll
 
 
 def motif(area, cr, w, h):
@@ -112,6 +112,11 @@ class Window(Adw.ApplicationWindow):
         self.tree_sub.set_ellipsize(Pango.EllipsizeMode.END)
         titles.append(self.tree_sub)
         bar.append(titles)
+        self.tree_view = combo(("Drzewo pionowe", "Pozioma klepsydra"))
+        self.tree_view.set_valign(Gtk.Align.CENTER)
+        self.tree_view.set_tooltip_text("Układ drzewa")
+        self.tree_view.update_property([Gtk.AccessibleProperty.LABEL], ["Układ drzewa"])
+        bar.append(self.tree_view)
         self.tree_add = button("Dodaj osobę", lambda: self.person_form(), "suggested-action")
         self.tree_add.set_valign(Gtk.Align.CENTER)
         bar.append(self.tree_add)
@@ -153,8 +158,42 @@ class Window(Adw.ApplicationWindow):
         ):
             self.tools.append(button(title, fn, "flat", icon))
         surface.add_overlay(self.tools)
+        self.generation_controls = {}
+        for direction, side, relatives in (
+            (DESCENDANTS, Gtk.Align.START, "potomków"),
+            (ANCESTORS, Gtk.Align.END, "przodków"),
+        ):
+            controls = box(spacing=2, margin=12)
+            controls.set_halign(side)
+            controls.set_valign(Gtk.Align.CENTER)
+            controls.add_css_class("overlay-tools")
+            buttons = []
+            for step, icon, title in (
+                (1, "list-add-symbolic", f"Pokaż kolejne pokolenie {relatives}"),
+                (-1, "list-remove-symbolic", f"Ukryj ostatnie pokolenie {relatives}"),
+            ):
+                action = button(
+                    title, lambda d=direction, s=step: self.canvas.change_generation_depth(d, s),
+                    "flat", icon,
+                )
+                action.update_property([Gtk.AccessibleProperty.LABEL], [title])
+                controls.append(action)
+                buttons.append(action)
+            self.generation_controls[direction] = (controls, *buttons)
+            surface.add_overlay(controls)
+        self.tree_view.connect("notify::selected", self.switch_tree_view)
         page.append(surface)
         return page
+
+    def switch_tree_view(self, selector, _prop):
+        self.canvas.set_horizontal(selector.get_selected() == 1)
+        self.tree_heading()
+
+    def update_generation_controls(self, generations):
+        for direction, (_, expand, collapse) in self.generation_controls.items():
+            depth, can_expand = generations.get(direction, (0, False))
+            expand.set_sensitive(can_expand)
+            collapse.set_sensitive(depth > 0)
 
     def people_page(self):
         page = box(spacing=4)
@@ -258,9 +297,12 @@ class Window(Adw.ApplicationWindow):
         self.map_page.focus(event)
 
     def focus_person(self, pid, more=False):
+        changed = pid != self.nav.center
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
         self.canvas.recenter()
+        if self.canvas.horizontal and changed:
+            self.canvas.refresh_hourglass()
         self.tree_heading()
         if self.nav.detail:
             self.details.render(self.nav.detail)
@@ -281,9 +323,12 @@ class Window(Adw.ApplicationWindow):
             if self.nav.center
             else "Archiwum rodzinne"
         )
+        self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))
         self.empty.set_visible(not self.nav.center)
         self.tools.set_visible(bool(self.nav.center))
+        for controls, *_ in self.generation_controls.values():
+            controls.set_visible(bool(self.nav.center and self.canvas.horizontal))
 
     def changed(self, detail=None):
         if not self.store.person(self.nav.center):
