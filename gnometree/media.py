@@ -85,7 +85,9 @@ class Library:
             if not self.s.one(
                 "SELECT 1 FROM media WHERE digest=? OR edited_digest=?", (digest, digest)
             ):
-                managed_path(self.s.root, digest).unlink(missing_ok=True)
+                path = managed_path(self.s.root, digest)
+                path.unlink(missing_ok=True)
+                shutil.rmtree(path.parent / ".thumbnails" / digest, ignore_errors=True)
 
         self.s.after_commit(remove_unreferenced_file)
 

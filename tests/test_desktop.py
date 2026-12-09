@@ -848,9 +848,19 @@ class Desktop(unittest.TestCase):
         self.w.stack.set_visible_child_name("media")
         pump()
         tile = next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail))
+        until = time.monotonic() + 2
+        while tile.pending is not None and time.monotonic() < until:
+            pump()
+        self.assertIsNotNone(tile.pix)
         factor = tile.get_scale_factor()
         expected = min(tile.get_width() * factor, tile.get_height() * factor * 4)
         self.assertAlmostEqual(tile.pix.get_width(), expected, delta=1)
+        cache = stored.parent / ".thumbnails" / stored.name
+        self.assertEqual(len(list(cache.glob("*.png"))), 1)
+        self.w.stack.set_visible_child_name("tree")
+        self.w.stack.set_visible_child_name("media")
+        pump()
+        self.assertIs(tile, next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)))
 
     def test_assign_media_to_events_with_linked_participants(self):
         source = Path(self.temp.name) / "akt.pdf"
@@ -1062,11 +1072,18 @@ class Desktop(unittest.TestCase):
             and w.get_active() for w in descendants(dialog)
         ))
         preview = next(w for w in descendants(dialog) if isinstance(w, Preview))
-        click(dialog, "Obróć o 90° w prawo")
+        def apply_edit(caption):
+            click(dialog, caption)
+            until = time.monotonic() + 2
+            while not dialog.get_can_close() and time.monotonic() < until:
+                pump()
+            self.assertTrue(dialog.get_can_close())
+
+        apply_edit("Obróć o 90° w prawo")
         self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (100, 200))
         self.assertEqual(tuple(preview.pic.get_pixels()[:3]), (255, 0, 0))
         self.assertEqual(rect(), (0.625, 0.25, 0.25, 0.5))
-        click(dialog, "Obróć o 90° w lewo")
+        apply_edit("Obróć o 90° w lewo")
         self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (200, 100))
         self.assertEqual(rect(), (0.25, 0.125, 0.5, 0.25))
 
@@ -1082,7 +1099,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.lib.path(mid), previous)
         click(dialog, "Kadruj")
         select_left_half()
-        click(dialog, "Zastosuj kadr")
+        apply_edit("Zastosuj kadr")
         self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (100, 100))
         self.assertEqual(rect(), (0.5, 0.125, 0.5, 0.25))
         self.assertEqual(self.s.one("SELECT count(*) FROM annotation")[0], 1)

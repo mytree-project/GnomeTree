@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from tempfile import NamedTemporaryFile
+
 import cairo
 
 from ..family import name
@@ -20,35 +23,94 @@ from .widgets import (
 )
 
 
+thumbnail_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gnometree-thumbnail")
+image_edit_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gnometree-image-edit")
+
+
+def load_thumbnail(path, resolution):
+    cache = path.parent / ".thumbnails" / path.name / f"{resolution[0]}x{resolution[1]}.png"
+    try:
+        return GdkPixbuf.Pixbuf.new_from_file(str(cache))
+    except GLib.Error:
+        pass
+    try:
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), *resolution, True)
+    except GLib.Error:
+        return None
+    try:
+        # Edits and deletions can invalidate a pending request.
+        if path.is_file():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=cache.parent) as temp:
+                pix.savev(temp.name, "png", ["compression"], ["1"])
+                # Keep the temporary file open so it is removed on failure.
+                cache.hardlink_to(temp.name)
+                if not path.is_file():
+                    cache.unlink(missing_ok=True)
+    except (OSError, GLib.Error):
+        pass
+    return pix
+
+
 class Thumbnail(Gtk.DrawingArea):
     def __init__(self, path):
         super().__init__()
-        self.path = str(path)
+        self.path = path
         self.resolution = None
         self.pix = None
+        self.pending = None
         self.set_draw_func(self.draw)
+        self.connect("unmap", self.cancel_load)
+
+    def cancel_load(self, *_):
+        if self.pending is not None:
+            self.pending.cancel()
+            self.pending = None
+            self.resolution = None
+
+    def thumbnail_loaded(self, request):
+        if request is self.pending:
+            self.pending = None
+            self.pix = request.result()
+            self.queue_draw()
+        return GLib.SOURCE_REMOVE
 
     def draw(self, _area, cr, width, height):
         factor = self.get_scale_factor()
         resolution = width * factor, height * factor
         if resolution != self.resolution:
+            self.cancel_load()
             self.resolution = resolution
-            try:
-                self.pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(self.path, *resolution, True)
-            except GLib.Error:
-                self.pix = None
+            self.pending = thumbnail_workers.submit(load_thumbnail, self.path, resolution)
+            self.pending.add_done_callback(
+                lambda request: GLib.idle_add(self.thumbnail_loaded, request)
+            )
         if self.pix:
             w, h = self.pix.get_width(), self.pix.get_height()
             cr.translate((width - w / factor) / 2, (height - h / factor) / 2)
             cr.scale(1 / factor, 1 / factor)
             Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
             cr.paint()
+        elif self.pending is None:
+            icon = Gtk.IconTheme.get_for_display(self.get_display()).lookup_icon(
+                "image-missing-symbolic", None, 42, factor, Gtk.TextDirection.NONE, 0
+            )
+            # DrawingArea uses Cairo, so paint the theme asset using a pixbuf.
+            file = icon.get_file()
+            if file and file.get_path():
+                try:
+                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(file.get_path(), 42, 42, True)
+                except GLib.Error:
+                    return
+                Gdk.cairo_set_source_pixbuf(cr, pix, (width - 42) / 2, (height - 42) / 2)
+                cr.paint()
 
 
 class MediaPage(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.win = win
+        self.displayed_items = None
         bar = box(False, 8, 14)
         self.query = Gtk.SearchEntry(placeholder_text="Szukaj w bibliotece…", hexpand=True)
         self.kind = combo(["Wszystkie typy", "Obrazy", "PDF"])
@@ -87,24 +149,26 @@ class MediaPage(Gtk.Box):
         choose_file(self.win, "Importuj obraz lub PDF", imported)
 
     def refresh(self, *args):
-        while self.cards.get_first_child():
-            self.cards.remove(self.cards.get_first_child())
         items = self.win.lib.items(
             self.query.get_text(),
             [None, "image", "pdf"][self.kind.get_selected()],
             self.unused.get_active(),
         )
         self.unused.set_label(f"Nieprzypisane ({len(self.win.lib.items(unassigned=True))})")
+        # A digest change invalidates the corresponding thumbnail.
+        if items == self.displayed_items:
+            return
+        self.displayed_items = items
+        while self.cards.get_first_child():
+            self.cards.remove(self.cards.get_first_child())
         self.empty.set_visible(not items)
         for item in items:
             mid = item["id"]
             body = box(spacing=6, margin=8)
-            if item["type"] == "image" and GdkPixbuf.Pixbuf.get_file_info(str(self.win.lib.path(mid)))[0]:
+            if item["type"] == "image":
                 image = Thumbnail(self.win.lib.path(mid))
             else:
-                image = Gtk.Image.new_from_icon_name(
-                    "x-office-document-symbolic" if item["type"] == "pdf" else "image-missing-symbolic"
-                )
+                image = Gtk.Image.new_from_icon_name("x-office-document-symbolic")
                 image.set_pixel_size(42)
             image.set_size_request(174, 136)
             body.append(image)
@@ -162,10 +226,14 @@ class Preview(Gtk.DrawingArea):
     def load_image(self, path):
         image_path = str(path)
         _, width, height = GdkPixbuf.Pixbuf.get_file_info(image_path)
-        scale = min(1, 4096 / max(width, height, 1))
         self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-            image_path, max(1, round(width * scale)), max(1, round(height * scale)), True
+            image_path, *self.preview_size(width, height), True
         )
+
+    @staticmethod
+    def preview_size(width, height):
+        scale = min(1, 4096 / max(width, height, 1))
+        return max(1, round(width * scale)), max(1, round(height * scale))
 
     def fit(self):
         self.zoom = 1.0
@@ -313,6 +381,39 @@ class Preview(Gtk.DrawingArea):
                 return
 
 
+def prepare_image_edit(path, clockwise, crop):
+    pix = GdkPixbuf.Pixbuf.new_from_file(str(path))
+    width, height = pix.get_width(), pix.get_height()
+    if clockwise is None:
+        x, y, w, h = crop
+        left, top = min(width - 1, round(x * width)), min(height - 1, round(y * height))
+        right = min(width, max(left + 1, round((x + w) * width)))
+        bottom = min(height, max(top + 1, round((y + h) * height)))
+        edited = pix.new_subpixbuf(left, top, right - left, bottom - top)
+
+        def transform(x1, y1, x2, y2):
+            return x1 - left, y1 - top, x2 - left, y2 - top
+    else:
+        rotation = (
+            GdkPixbuf.PixbufRotation.CLOCKWISE if clockwise
+            else GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE
+        )
+        edited = pix.rotate_simple(rotation)
+
+        def transform(x1, y1, x2, y2):
+            if clockwise:
+                return height - y2, x1, height - y1, x2
+            return y1, width - x2, y2, width - x1
+
+    size = edited.get_width(), edited.get_height()
+    preview_size = Preview.preview_size(*size)
+    preview = edited if preview_size == size else edited.scale_simple(
+        *preview_size, GdkPixbuf.InterpType.BILINEAR
+    )
+    _, png = edited.save_to_bufferv("png", ["compression"], ["1"])
+    return png, (width, height), size, transform, preview
+
+
 class MediaDialog(Dialog):
     def __init__(self, win, mid, *, editing=False):
         self.mid = mid
@@ -416,46 +517,37 @@ class MediaDialog(Dialog):
             self.preview.fit()
 
     def edit_image(self, *, clockwise=None):
-        try:
-            pix = GdkPixbuf.Pixbuf.new_from_file(str(self.win.lib.path(self.mid)))
-            width, height = pix.get_width(), pix.get_height()
-            if clockwise is None:
-                if self.preview.mode != "crop" or self.preview.draft is None:
-                    return
-                x, y, w, h = self.preview.draft
-                left, top = min(width - 1, round(x * width)), min(height - 1, round(y * height))
-                right = min(width, max(left + 1, round((x + w) * width)))
-                bottom = min(height, max(top + 1, round((y + h) * height)))
-                edited = pix.new_subpixbuf(left, top, right - left, bottom - top)
-
-                def transform(x1, y1, x2, y2):
-                    return x1 - left, y1 - top, x2 - left, y2 - top
-            else:
-                rotation = (
-                    GdkPixbuf.PixbufRotation.CLOCKWISE if clockwise
-                    else GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE
-                )
-                edited = pix.rotate_simple(rotation)
-
-                def transform(x1, y1, x2, y2):
-                    if clockwise:
-                        return height - y2, x1, height - y1, x2
-                    return y1, width - x2, y2, width - x1
-
-            _, png = edited.save_to_bufferv("png", [], [])
-            self.win.lib.save_image_edit(
-                self.mid, png, (width, height), (edited.get_width(), edited.get_height()), transform
-            )
-            self.preview.load_image(self.win.lib.path(self.mid))
-        except ERRORS as exc:
-            self.error.set_label(str(exc))
-            self.error.set_visible(True)
+        crop = self.preview.draft
+        if clockwise is None and (self.preview.mode != "crop" or crop is None):
             return
+        path = self.win.lib.path(self.mid)
+        self.dialog.set_can_close(False)
+        self.header.set_sensitive(False)
+        self.body.set_sensitive(False)
+        self.error.remove_css_class("error")
+        self.error.set_label("Zapisywanie obrazu…")
+        self.error.set_visible(True)
+        request = image_edit_worker.submit(prepare_image_edit, path, clockwise, crop)
+        request.add_done_callback(lambda result: GLib.idle_add(self.finish_image_edit, result))
+
+    def finish_image_edit(self, request):
+        self.dialog.set_can_close(True)
+        self.header.set_sensitive(True)
+        self.body.set_sensitive(True)
+        try:
+            png, size_before, size_after, transform, preview = request.result()
+            self.win.lib.save_image_edit(self.mid, png, size_before, size_after, transform)
+        except ERRORS as exc:
+            self.error.add_css_class("error")
+            self.error.set_label(str(exc))
+            return GLib.SOURCE_REMOVE
+        self.preview.pic = preview
         self.error.set_visible(False)
         self.mode(False)
         self.preview.fit()
         self.refresh()
         self.win.changed()
+        return GLib.SOURCE_REMOVE
 
     def toggle_annotations(self, toggle):
         self.preview.show_annotations = toggle.get_active()
