@@ -72,18 +72,21 @@ class PersonForm(Dialog):
         for kind, title in (("birth", "Narodziny"), ("death", "Śmierć")):
             section(self.body, title)
             row = self.s.vital(pid, kind)
+            fields = self.body
             if kind == "death":
-                self.deceased = Gtk.CheckButton(label="Osoba zmarła (również bez daty)", active=row is not None)
+                self.deceased = Gtk.CheckButton(label="Osoba zmarła", active=row is not None)
                 self.body.append(self.deceased)
-                self.body.append(label(
-                    "Data lub miejsce zgonu również potwierdzają śmierć. "
-                    "Aby cofnąć oznaczenie, odznacz pole i pozostaw datę oraz miejsce puste.",
-                    "dim-label", True,
-                ))
+                self.death_fields = box()
+                self.body.append(self.death_fields)
+                fields = self.death_fields
+                fields.set_visible(self.deceased.get_active())
+                self.deceased.connect(
+                    "toggled", lambda check: self.death_fields.set_visible(check.get_active())
+                )
             self.dates[kind] = DateInput(
-                self.body, "Data", GeneDate.from_row(row) if row else GeneDate()
+                fields, "Data", GeneDate.from_row(row) if row else GeneDate()
             )
-            self.places[kind] = PlaceInput(self.body, win, "Miejsce", row)
+            self.places[kind] = PlaceInput(fields, win, "Miejsce", row)
         self.notes = multiline(self.body, "Notatki", p["notes"] if pid else "")
         section(self.body, "Zdjęcie profilowe")
         self.portrait = p["portrait"] if pid else None
@@ -208,7 +211,11 @@ class PersonForm(Dialog):
                 self.related.append(self.pending_weddings[pid])
 
     def submit(self):
-        dates = {kind: w.value() for kind, w in self.dates.items()}
+        deceased = self.deceased.get_active()
+        dates = {
+            kind: w.value() if kind != "death" or deceased else GeneDate()
+            for kind, w in self.dates.items()
+        }
         with self.s.atomic():
             pid = self.s.save_person(
                 self.given.get_text(),
@@ -220,8 +227,8 @@ class PersonForm(Dialog):
             )
             for kind, date in dates.items():
                 self.s.set_vital(
-                    pid, kind, date, self.places[kind].value(),
-                    deceased=self.deceased.get_active() if kind == "death" else None,
+                    pid, kind, date, self.places[kind].value() if kind != "death" or deceased else "",
+                    deceased=deceased if kind == "death" else None,
                 )
             if self.relation and self.relation[1] not in ("brother", "sister"):
                 self.link_to_anchor(pid)

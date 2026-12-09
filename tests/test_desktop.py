@@ -265,6 +265,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.s.event(event)["place"], "Łowicz")
 
         form = self.w.person_form(pid)
+        form.deceased.set_active(True)
         place = form.places["death"]
         place.set_text("Gdynia")
         with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=source):
@@ -408,6 +409,12 @@ class Desktop(unittest.TestCase):
     def test_person_deceased_without_date(self):
         form = self.w.person_form()
         form.given.set_text("Anna")
+        self.assertFalse(form.deceased.get_active())
+        self.assertFalse(form.death_fields.get_visible())
+        form.deceased.set_active(True)
+        self.assertTrue(form.death_fields.get_visible())
+        form.deceased.set_active(False)
+        self.assertFalse(form.death_fields.get_visible())
         form.deceased.set_active(True)
         click(form.dialog, "Zapisz")
         pid = self.s.home
@@ -422,7 +429,9 @@ class Desktop(unittest.TestCase):
         ))
         form = self.w.person_form(pid)
         self.assertTrue(form.deceased.get_active())
+        self.assertTrue(form.death_fields.get_visible())
         form.deceased.set_active(False)
+        self.assertFalse(form.death_fields.get_visible())
         click(form.dialog, "Anuluj")
         self.assertIsNotNone(self.s.vital(pid, "death"))
         form = self.w.person_form(pid)
@@ -430,6 +439,22 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertIsNone(self.s.vital(pid, "death"))
         self.assertNotIn("zm. data nieznana", self.w.canvas.card(pid)[1])
+
+    def test_unchecked_death_ignores_hidden_fields(self):
+        pid = self.s.save_person("Jan")
+        self.s.set_vital(pid, "death", GeneDate("exact", Point(1900)), "Gdynia")
+        self.w.changed(pid)
+        form = self.w.person_form(pid)
+        self.assertTrue(form.death_fields.get_visible())
+        form.deceased.set_active(False)
+        self.assertFalse(form.death_fields.get_visible())
+        form.deceased.set_active(True)
+        self.assertEqual(form.dates["death"].value(), GeneDate("exact", Point(1900)))
+        self.assertEqual(form.places["death"].get_text(), "Gdynia")
+        form.dates["death"].fields[0][0].set_text("invalid")
+        form.deceased.set_active(False)
+        click(form.dialog, "Zapisz")
+        self.assertIsNone(self.s.vital(pid, "death"))
 
     def test_tree_starts_at_default_scale_and_fits_on_request(self):
         populate(self.s)
