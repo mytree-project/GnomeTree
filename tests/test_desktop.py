@@ -594,8 +594,10 @@ class Desktop(unittest.TestCase):
         radii = []
         lines_by_text = {}
 
-        def capture(_cr, line, text, radius, angle):
+        def capture(_cr, line, spans, radius, angle):
             self.assertEqual(angle, math.pi / 4)
+            self.assertTrue(spans)
+            text = line.layout.get_text()
             first = line.start_index
             words = text.encode()[first:first + line.length].decode()
             lines_by_text.setdefault(text, []).append(words)
@@ -611,6 +613,17 @@ class Desktop(unittest.TestCase):
         self.assertGreater(radii[-1], 296)
         self.assertLess(radii[0], 400)
         self.assertTrue(all(outer > inner for outer, inner in zip(radii, radii[1:])))
+
+    def test_rosette_renders_ellipsized_and_combining_unicode_labels(self):
+        dates = ["ur. między 15 listopada 1831 a 22 grudnia 1833", "zm. 1912"]
+        for title in ("Ż" * 200, "שָׁלוֹם 123" * 20, "Władyslaw e\u0301fi Żółkiewska"):
+            with self.subTest(title=title[:24]):
+                surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)
+                cr = cairo.Context(surface)
+                cr.translate(400, 400)
+                self.assertTrue(rosette_caption(cr, title, dates, 296, 400, math.pi / 4, math.pi / 8))
+                surface.flush()
+                self.assertTrue(any(surface.get_data()))
 
     def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
         populate(self.s)

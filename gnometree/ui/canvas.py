@@ -1,5 +1,8 @@
 import math
+from collections import defaultdict
 from enum import Enum, auto
+
+import cairo
 
 from ..dates import GeneDate
 from ..family import ACTIONS, name, person_initials
@@ -96,39 +99,54 @@ def annular_sector(cr, inner, outer, start, end):
     cr.close_path()
 
 
-def glyph_clusters(run, text):
-    # Split the shaped run at Pango's cluster boundaries so accents and ligatures stay together.
-    iterator = Pango.GlyphItemIter()
-    if not iterator.init_start(run, text):
-        return []
-    right_to_left = iterator.start_glyph > iterator.end_glyph
-    ends = []
+def rosette_cluster_spans(caption):
+    # LayoutIter reads Pango's own UTF-8 buffer, including the clusters generated for ellipses.
+    iterator = caption.get_iter()
+    spans = defaultdict(list)
     while True:
-        ends.append(iterator.end_index)
+        line = iterator.get_line_readonly()
+        cluster = iterator.get_cluster_extents()[1]
+        if cluster.width:
+            line_x = iterator.get_line_extents()[1].x
+            left = (cluster.x - line_x) / Pango.SCALE
+            right = (cluster.x + cluster.width - line_x) / Pango.SCALE
+            spans[line.start_index].append((left, right))
         if not iterator.next_cluster():
-            break
-    if len(ends) == 1:
-        return [run]
-    remaining = run.copy()
-    clusters = [remaining.split(text, end - remaining.item.offset) for end in ends[:-1]]
-    clusters.append(remaining)
-    return clusters[::-1] if right_to_left else clusters
+            return spans
 
 
-def draw_arc_line(cr, line, text, radius, angle):
-    width = line.get_extents()[1].width / Pango.SCALE
-    advance = -width / 2
-    for run in line.runs:
-        for cluster in glyph_clusters(run, text):
-            step = cluster.glyphs.get_width() / Pango.SCALE
-            bearing = angle + (advance + step / 2) / radius
-            cr.save()
-            cr.translate(radius * math.cos(bearing), radius * math.sin(bearing))
-            cr.rotate(bearing + math.pi / 2)
-            cr.move_to(-step / 2, 0)
-            PangoCairo.show_glyph_item(cr, text, cluster)
-            cr.restore()
-            advance += step
+def draw_arc_line(cr, line, spans, radius, angle):
+    if not spans:
+        return
+    ink_extent, logical = line.get_extents()
+    recording = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
+    line_cr = cairo.Context(recording)
+    line_cr.set_source(cr.get_source())
+    line_cr.move_to(0, 0)
+    PangoCairo.show_layout_line(line_cr, line)
+
+    # Reuse the shaped line for every strip, with a different tangent for each cluster.
+    ink_left = ink_extent.x / Pango.SCALE
+    ink_right = (ink_extent.x + ink_extent.width) / Pango.SCALE
+    y = ink_extent.y / Pango.SCALE
+    height = ink_extent.height / Pango.SCALE
+    line_center = logical.width / (2 * Pango.SCALE)
+    for index, (left, right) in enumerate(spans):
+        center = (left + right) / 2
+        bearing = angle + (center - line_center) / radius
+        if index == 0:
+            left = min(left, ink_left)
+        if index == len(spans) - 1:
+            right = max(right, ink_right)
+        cr.save()
+        cr.translate(radius * math.cos(bearing), radius * math.sin(bearing))
+        cr.rotate(bearing + math.pi / 2)
+        cr.new_path()
+        cr.rectangle(left - center, y, right - left, height)
+        cr.clip()
+        cr.set_source_surface(recording, -center, 0)
+        cr.paint()
+        cr.restore()
 
 
 def rosette_lines(caption, top):
@@ -177,8 +195,9 @@ def rosette_caption(cr, title, dates, inner, outer, angle, sweep):
             # Move the block toward the middle without crossing the edge of a sector.
             inset = max(0, min(inset, (top - inner - 7) / 2))
             for caption, lines in layouts:
+                spans = rosette_cluster_spans(caption)
                 for line, baseline, _, _ in lines:
-                    draw_arc_line(cr, line, caption.get_text(), baseline - inset, angle)
+                    draw_arc_line(cr, line, spans[line.start_index], baseline - inset, angle)
             return True
     return False
 
