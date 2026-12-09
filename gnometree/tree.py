@@ -232,9 +232,13 @@ def layout(
             ordered.append(blocks[index])
         return ordered
 
-    # Use the widest row as the target span. Extra space goes between families,
-    # so a couple always uses the same spacing even in a sparse generation.
-    span = (max(map(len, levels.values())) - 1) * COLUMN_SPACING
+    widest = max(map(len, levels.values()))
+
+    def family_gap(level):
+        # Sparse rows get some breathing room without inheriting the width of
+        # a distant branch. Partners keep the same spacing in every row.
+        return (widest - len(levels[level])) * 12
+
     center_blocks = family_blocks(levels[0])
     central_block = next(block for block in center_blocks if center in block)
     sides = [[], []]
@@ -242,17 +246,10 @@ def layout(
         if block is not central_block:
             sides[branch[block[0]]].append(block)
     blocks = order_sibling_blocks([*sides[0], central_block, *sides[1]])
-    center_index = blocks.index(central_block)
-    positions = row_positions(blocks)
+    positions = row_positions(blocks, family_gap(0))
     origin = sum(positions[pid] for pid in central) / len(central)
-    left_gap = spread_gap(span / 2 - origin, center_index)
-    right_gap = spread_gap(
-        span / 2 - (positions[blocks[-1][-1]] - origin), len(blocks) - center_index - 1,
-    )
-    for index, block in enumerate(blocks):
-        extra = (index - center_index) * (left_gap if index < center_index else right_gap)
-        for pid in block:
-            out.nodes[pid] = (positions[pid] - origin + extra, 0)
+    for pid, x in positions.items():
+        out.nodes[pid] = (x - origin, 0)
 
     for direction in (-1, 1):
         for level in sorted((level for level in levels if level * direction > 0), key=abs):
@@ -263,8 +260,8 @@ def layout(
                 # Follow connections toward the center. A spouse or sibling with no direct
                 # connection to that row can use the relative through whom it was reached.
                 anchors = {
-                    p for pid in block for p, _ in graph.get(pid, ())
-                    if generation.get(p) == level - direction
+                    p for pid in block for p, step in graph.get(pid, ())
+                    if step == -direction and generation.get(p) == level - direction
                 }
                 if not anchors:
                     for pid in block:
@@ -281,31 +278,35 @@ def layout(
             blocks = family_blocks(levels[level])
             anchors = {block[0]: block_key(block) for block in blocks}
             blocks = order_sibling_blocks(sorted(blocks, key=lambda block: anchors[block[0]]))
-            compact_span = (len(levels[level]) - 1) * COLUMN_SPACING
-            positions = row_positions(blocks, spread_gap(span - compact_span, len(blocks) - 1))
-            origin = positions[blocks[-1][-1]] / 2
-            if len(blocks) == 1:
-                # Align an isolated family with its relative in the next row.
-                room = (span - compact_span) / 2
-                origin -= max(-room, min(room, anchors[blocks[0][0]][0]))
-            elif direction == -1:
-                # Keep both ancestral sides near their own half without pushing
-                # an unbalanced row far away from the rest of the tree.
-                left = [positions[block[-1]] for block in blocks if anchors[block[0]][0] < 0]
-                right = [positions[block[0]] for block in blocks if anchors[block[0]][0] > 0]
-                if left and right and max(left) < min(right):
-                    divide = (max(left) + min(right)) / 2
-                    origin += max(-COLUMN_SPACING, min(COLUMN_SPACING, divide - origin))
+            targets = [anchors[block[0]][0] for block in blocks]
+            positions = align_families(blocks, targets, family_gap(level))
             for pid, x in positions.items():
-                out.nodes[pid] = (x - origin, level * ROW_SPACING)
+                out.nodes[pid] = (x, level * ROW_SPACING)
 
     route_connections(out, graph, spouses, concealed)
     out.collapsed = active.intersection(out.nodes)
     return out
 
 
-def spread_gap(extra_width, gaps):
-    return max(0, extra_width) / gaps if gaps else 0
+def align_families(blocks, targets, extra_gap):
+    positions = row_positions(blocks, extra_gap)
+    # Offsets from the compact row must be nondecreasing to keep cards apart.
+    # When consecutive families would overlap, they share their average offset.
+    runs = []
+    for index, (block, target) in enumerate(zip(blocks, targets)):
+        middle = (positions[block[0]] + positions[block[-1]]) / 2
+        runs.append((index, 1, target - middle))
+        while len(runs) > 1:
+            left_start, left_count, left_sum = runs[-2]
+            _, right_count, right_sum = runs[-1]
+            if left_sum / left_count <= right_sum / right_count:
+                break
+            runs[-2:] = [(left_start, left_count + right_count, left_sum + right_sum)]
+    for start, count, total in runs:
+        for block in blocks[start:start + count]:
+            for pid in block:
+                positions[pid] += total / count
+    return positions
 
 
 def row_positions(blocks, extra_gap=0):
@@ -377,11 +378,14 @@ def route_connections(scene, graph, spouses, concealed=frozenset()):
 
     corridors = defaultdict(list)
     for family, children in sorted(families.items()):
+        targets = [(nodes[c][0], nodes[c][1] - 38) for c in children]
         if family in junctions:
             sources = (junctions[family],)
+        elif len(family) == len(targets) == 1 and nodes[family[0]][0] == targets[0][0]:
+            x, y = nodes[family[0]]
+            sources = ((x, y + 38),)
         else:
             sources = tuple((nodes[p][0] - 24, nodes[p][1] + 38) for p in family)
-        targets = [(nodes[c][0], nodes[c][1] - 38) for c in children]
         xs = [x for x, _ in (*sources, *targets)]
         row = max(nodes[p][1] for p in family)
         corridors[row].append((sources, targets, min(xs), max(xs)))

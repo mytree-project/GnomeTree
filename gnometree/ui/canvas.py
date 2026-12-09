@@ -14,6 +14,9 @@ BRANCH_MARKER_SIZE = 10
 ADD_Y = 42
 ADD_RADIUS = 12
 RELATION_RADIUS = 15
+DEFAULT_SCALE = 1.0
+MIN_SCALE = 0.1
+TOOLS_HEIGHT = 42
 RELATION_ICONS = {
     "father": "♂", "mother": "♀", "son": "♂", "daughter": "♀",
     "spouse": "♡", "brother": "♂", "sister": "♀",
@@ -36,17 +39,18 @@ def ink(cr, hex_color):
     cr.set_source_rgb(*(int(hex_color[i : i + 2], 16) / 255 for i in (0, 2, 4)))
 
 
-def lettering(cr, text, x, y, width, size, color, bold=False):
+def card_label(cr, text, size, *, bold=False, lines=1):
     p = PangoCairo.create_layout(cr)
     p.set_text(text, -1)
-    p.set_width(int(width * Pango.SCALE))
+    p.set_width(125 * Pango.SCALE)
+    p.set_wrap(Pango.WrapMode.WORD_CHAR)
+    p.set_height(-lines)
+    p.set_spacing(-2 * Pango.SCALE)
     p.set_ellipsize(Pango.EllipsizeMode.END)
     font = Pango.FontDescription.from_string("Cantarell Bold" if bold else "Cantarell")
     font.set_absolute_size(size * Pango.SCALE)
     p.set_font_description(font)
-    ink(cr, color)
-    cr.move_to(x, y)
-    PangoCairo.show_layout(cr, p)
+    return p
 
 
 def icon_button(cr, x, y, radius, icon, fill, accent):
@@ -80,8 +84,9 @@ class TreeCanvas(Gtk.DrawingArea):
         super().__init__(hexpand=True, vexpand=True, focusable=True)
         self.win = win
         self.graph = {}
-        self.zoom = 1.0
-        self.pan = (0, 0)
+        self.scale = DEFAULT_SCALE
+        self.view_center = None
+        self.fit_requested = False
         self.cards = {}
         self.scene = None
         self.viewport = None
@@ -122,13 +127,19 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def fit(self):
         self.close_add()
-        self.zoom = 1
-        self.pan = (0, 0)
-        self.viewport = None
+        self.fit_requested = True
+        self.queue_draw()
+
+    def recenter(self, *, reset_scale=False):
+        self.close_add()
+        self.fit_requested = False
+        self.view_center = None
+        if reset_scale:
+            self.scale = DEFAULT_SCALE
         self.queue_draw()
 
     def scale_by(self, step):
-        self.zoom = max(0.35, min(3, self.zoom * step))
+        self.scale = max(MIN_SCALE, min(3, self.scale * step))
         self.queue_draw()
 
     def scroll(self, _c, _dx, dy):
@@ -136,13 +147,15 @@ class TreeCanvas(Gtk.DrawingArea):
         return True
 
     def drag_begin(self, *args):
-        self.origin = self.pan
+        self.origin = self.view_center
+        if self.origin is None and self.scene:
+            self.origin = self.scene.nodes.get(self.win.nav.center)
         self.moved = False
 
     def drag_move(self, _g, dx, dy):
-        if abs(dx) + abs(dy) > 4:
+        if self.origin is not None and abs(dx) + abs(dy) > 4:
             self.moved = True
-            self.pan = (self.origin[0] + dx, self.origin[1] + dy)
+            self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
             self.queue_draw()
 
     def card(self, pid):
@@ -198,7 +211,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.rectangle(x, y, 1.3, 1.3)
         cr.fill()
         nav = self.win.nav
-        key = (w, h, nav.center, nav.page, nav.collapsed)
+        key = (w, h, nav.center, nav.page, nav.earlier, nav.collapsed)
         if key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
@@ -208,13 +221,18 @@ class TreeCanvas(Gtk.DrawingArea):
         scene = self.scene
         if not scene.nodes:
             return
-        xs, ys = zip(*scene.nodes.values())
-        fit = min(
-            1, (w - 32) / (max(xs) - min(xs) + 248), (h - 80) / (max(ys) - min(ys) + 146)
-        )
-        self.scale = max(0.1, fit) * self.zoom
-        self.ox = w / 2 + self.pan[0] - (min(xs) + max(xs)) / 2 * self.scale
-        self.oy = (h - 42) / 2 + self.pan[1] - (min(ys) + max(ys)) / 2 * self.scale
+        if self.fit_requested:
+            xs, ys = zip(*scene.nodes.values())
+            self.scale = max(MIN_SCALE, min(
+                DEFAULT_SCALE,
+                (w - 32) / (max(xs) - min(xs) + 248),
+                (h - TOOLS_HEIGHT - 38) / (max(ys) - min(ys) + 146),
+            ))
+            self.view_center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+            self.fit_requested = False
+        cx, cy = self.view_center or scene.nodes[nav.center]
+        self.ox = w / 2 - cx * self.scale
+        self.oy = (h - TOOLS_HEIGHT) / 2 - cy * self.scale
         cr.translate(self.ox, self.oy)
         cr.scale(self.scale, self.scale)
         ink(cr, line)
@@ -261,10 +279,15 @@ class TreeCanvas(Gtk.DrawingArea):
                 ink(cr, accent)
                 centered_text(cr, initials, x - 64, y, "Cantarell Bold", 14)
             cr.restore()
-            title_top = y - 30 if dates else y - 9
-            lettering(cr, text, x - 39, title_top, 125, 13, fg, True)
-            for i, dt in enumerate(dates):
-                lettering(cr, dt, x - 39, title_top + 21 + 15 * i, 125, 11, sub)
+            labels = [(card_label(cr, text, 13, bold=True, lines=2), fg)]
+            labels.extend((card_label(cr, date, 11), sub) for date in dates)
+            heights = [label.get_pixel_size()[1] for label, _ in labels]
+            row_y = y - (sum(heights) + len(labels) - 1) / 2 - (2 if dates else 0)
+            for (label, color), height in zip(labels, heights):
+                ink(cr, color)
+                cr.move_to(x - 39, row_y)
+                PangoCairo.show_layout(cr, label)
+                row_y += height + 1
             if pid == self.home:
                 # A small house under the portrait identifies the persistent starting person.
                 ink(cr, accent)

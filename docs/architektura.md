@@ -48,7 +48,9 @@ Baza przechowuje trwały wybór osoby wyróżnionej. Stan `Navigation` przechowu
 
 Funkcja `layout` przechodzi wszerz po grafie sąsiedztwa, odkładając rodziców powyżej, a dzieci poniżej osoby. Limit kart w rzędzie wynosi od 2 do 7 zależnie od szerokości obszaru. Widok obejmuje do siedmiu pokoleń. Jeśli po jednej stronie centrum brakuje pokoleń, wolne rzędy może wykorzystać druga strona. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa.
 
-Najliczniejszy rząd wyznacza szerokość układu. Dodatkowe miejsce w rzadszych rzędach trafia pomiędzy grupy małżonków, współrodziców i pojedyncze karty. Grupy są porządkowane według położenia krewnych w poprzednio ułożonym rzędzie. Poziome odcinki linii do dzieci otrzymują wysokość ograniczającą przecięcia z pionowymi odcinkami innych rodzin.
+Grupy małżonków, współrodziców i pojedyncze karty są porządkowane według położenia najbliższych krewnych w poprzednio ułożonym rzędzie. Współrzędne tych krewnych wyznaczają położenie grupy. Jeśli grupy by się nałożyły, układ je rozsuwa, zachowując ich kolejność. Rzadsze rzędy mogą mieć większy odstęp między grupami. Poziome odcinki linii do dzieci otrzymują wysokość ograniczającą przecięcia z pionowymi odcinkami innych rodzin.
+
+Widok GTK otwiera się w skali 1, z kartą osoby w centrum pośrodku obszaru drzewa. Przesuwanie zapisuje punkt środka w układzie współrzędnych drzewa. Powrót do osoby wyróżnionej zeruje przesunięcie, zachowując skalę. Dopasowanie oblicza skalę i środek z granic bieżącego fragmentu drzewa.
 
 Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Zwraca jeden identyfikator znacznika na właściciela z ukrytymi powiązaniami. Warstwa Cairo rysuje mały kwadrat i linię, a obsługa myszy obejmuje większy obszar. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
 

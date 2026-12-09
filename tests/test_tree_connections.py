@@ -38,10 +38,33 @@ class Connections(unittest.TestCase):
             for level in (1, 2)
         )
         self.assertEqual(dense[-1] - dense[0], 5 * COLUMN_SPACING)
-        self.assertEqual((sparse[0], sparse[-1]), (dense[0], dense[-1]))
+        self.assertLess(sparse[-1] - sparse[0], dense[-1] - dense[0])
         for a, b in spouses:
             self.assertEqual(abs(scene.nodes[a][0] - scene.nodes[b][0]), COLUMN_SPACING)
         self.assertGreater(sparse[2] - sparse[1], COLUMN_SPACING)
+
+    def test_ancestors_follow_their_children_even_with_a_wide_descendant_row(self):
+        graph = defaultdict(set)
+        spouses = {(1, 2), (3, 4), (5, 6), (8, 9), (10, 11)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            1: (3, 4), 2: (5, 6), 3: (7,), 7: (8, 9), 8: (10, 11),
+            **dict.fromkeys(range(12, 19), (1, 2)),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        xs = {pid: x for pid, (x, _) in scene.nodes.items()}
+        self.assertLess(abs((xs[3] + xs[4]) / 2 - xs[1]), COLUMN_SPACING)
+        self.assertLess(abs((xs[5] + xs[6]) / 2 - xs[2]), COLUMN_SPACING)
+        self.assertEqual(xs[7], xs[3])
+        self.assertEqual((xs[8] + xs[9]) / 2, xs[7])
+        self.assertEqual((xs[10] + xs[11]) / 2, xs[8])
+        self.assertIn([(xs[7], -2 * ROW_SPACING + 38), (xs[7], -2 * ROW_SPACING + 68)], scene.solid)
 
     def test_two_visible_spouses_can_flank_the_center(self):
         graph = {1: {(2, 0), (3, 0)}, 2: {(1, 0)}, 3: {(1, 0)}}

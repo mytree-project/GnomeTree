@@ -25,6 +25,7 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
+    from gnometree.ui.canvas import DEFAULT_SCALE, TOOLS_HEIGHT, card_label
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
@@ -401,6 +402,54 @@ class Desktop(unittest.TestCase):
         form.dates["birth"].fields[0][2].set_text("")
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
+
+    def test_tree_starts_at_default_scale_and_fits_on_request(self):
+        populate(self.s)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertEqual(canvas.scale, DEFAULT_SCALE)
+        self.assertTrue(any(canvas.oy + y * canvas.scale < 0 for _, y in canvas.scene.nodes.values()))
+
+        click(self.w.tools, "Dopasuj drzewo")
+        self.assertLess(canvas.scale, DEFAULT_SCALE)
+        for x, y in canvas.scene.nodes.values():
+            sx, sy = canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale
+            self.assertGreater(sx - 90 * canvas.scale, 0)
+            self.assertLess(sx + 90 * canvas.scale, canvas.get_width())
+            self.assertGreater(sy - 38 * canvas.scale, 0)
+            self.assertLess(sy + 54 * canvas.scale, canvas.get_height() - TOOLS_HEIGHT)
+
+    def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
+        populate(self.s)
+        self.w.changed()
+        parent = self.s.relatives(self.s.home)["Rodzice"][0]
+        self.w.focus_person(parent)
+        click(self.w.tools, "Dopasuj drzewo")
+        click(self.w.tools, "Przybliż")
+        canvas = self.w.canvas
+        scale = canvas.scale
+        self.assertNotEqual(scale, DEFAULT_SCALE)
+        canvas.drag_begin()
+        canvas.drag_move(None, 75, 50)
+        pump()
+
+        click(self.w.tools, "Powrót do osoby wyróżnionej")
+        self.assertEqual(self.w.nav.center, self.s.home)
+        self.assertEqual(canvas.scale, scale)
+        self.assertEqual(
+            canvas.target(canvas.get_width() / 2, (canvas.get_height() - TOOLS_HEIGHT) / 2),
+            (self.s.home, "card"),
+        )
+
+    def test_tree_card_wraps_a_long_name_to_two_lines(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 180, 76)
+        cr = cairo.Context(surface)
+        title = card_label(cr, "Katarzyna Kopycińska", 13, bold=True, lines=2)
+        self.assertEqual(title.get_line_count(), 2)
+        self.assertFalse(title.is_ellipsized())
+        dates = [card_label(cr, date, 11) for date in ("ur. 25 listopada 1884", "zm. 2 sierpnia 1967")]
+        self.assertLess(sum(label.get_pixel_size()[1] for label in (title, *dates)) + 4, 76)
 
     def test_tree_marker_click_panel_and_people(self):
         populate(self.s)
