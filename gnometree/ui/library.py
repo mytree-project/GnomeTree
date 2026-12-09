@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 import cairo
 
 from ..family import name
-from .gtk import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
+from .gtk import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .widgets import (
     Dialog,
     ERRORS,
@@ -267,9 +267,15 @@ class Preview(Gtk.DrawingArea):
     def load_image(self, path):
         image_path = str(path)
         _, width, height = GdkPixbuf.Pixbuf.get_file_info(image_path)
+        self.image_size = width, height
         self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(
             image_path, *self.preview_size(width, height), True
         )
+
+    def media_size(self):
+        if self.pdf:
+            return self.pdf.get_page(self.page).get_size()
+        return self.image_size
 
     @staticmethod
     def preview_size(width, height):
@@ -456,6 +462,8 @@ def prepare_image_edit(path, clockwise, crop):
 
 
 class MediaDialog(Dialog):
+    SIDE_PANEL_WIDTH = 320
+
     def __init__(self, win, mid, *, editing=False):
         self.mid = mid
         item = win.lib.item(mid)
@@ -487,8 +495,13 @@ class MediaDialog(Dialog):
             zoom.append(control)
         surface.add_overlay(zoom)
         self.body.append(surface)
+        details = box()
+        self.details_scroll = scroll(details)
+        self.details_scroll.set_hexpand(False)
+        self.details_scroll.set_vexpand(False)
+        self.body.append(self.details_scroll)
         bar = box(False)
-        self.body.append(bar)
+        details.append(bar)
         self.tag_btn = None
         self.image_tools = None
         if self.preview.pdf:
@@ -498,7 +511,6 @@ class MediaDialog(Dialog):
             )
             bar.append(self.page_label)
             bar.append(button("Następna strona", lambda: self.turn(1), "flat", "go-next-symbolic"))
-            self.turn(0)
         else:
             show_annotations = Gtk.CheckButton(label="Pokaż oznaczenia na zdjęciu", active=True)
             show_annotations.connect("toggled", self.toggle_annotations)
@@ -517,19 +529,28 @@ class MediaDialog(Dialog):
             self.image_tools.append(self.crop_btn)
             self.apply_crop = button("Zastosuj kadr", self.edit_image, "suggested-action")
             self.apply_crop.set_visible(False)
-            self.image_tools.append(self.apply_crop)
-            self.body.append(self.image_tools)
+            self.apply_crop.set_halign(Gtk.Align.START)
+            details.append(self.image_tools)
+            details.append(self.apply_crop)
             self.crop_hint = label("Przeciągnij po obrazie, aby wybrać kadr.", "dim-label", True)
             self.crop_hint.set_visible(False)
-            self.body.append(self.crop_hint)
+            details.append(self.crop_hint)
             self.tag_btn = button(
                 "Zaznacz osobę na zdjęciu", lambda: self.mode(self.preview.mode is not True)
             )
             self.tag_btn.set_halign(Gtk.Align.START)
             self.tag_btn.set_visible(False)
-            self.body.append(self.tag_btn)
+            details.append(self.tag_btn)
         self.links = box()
-        self.body.append(self.links)
+        details.append(self.links)
+        self.dialog.set_size_request(360, 360)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
+        self.dialog.add_breakpoint(narrow)
+        self.dialog.connect("notify::current-breakpoint", self.update_layout)
+        if self.preview.pdf:
+            self.turn(0)
+        else:
+            self.update_layout()
         self.edit_button.connect("toggled", self.toggle_editing)
         if self.image_tools is not None:
             self.image_tools.set_visible(False)
@@ -537,6 +558,16 @@ class MediaDialog(Dialog):
             self.edit_button.set_active(True)
         else:
             self.refresh()
+
+    def update_layout(self, *_):
+        width, height = self.preview.media_size()
+        beside = height > width and self.dialog.get_current_breakpoint() is None
+        self.body.set_orientation(Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL)
+        self.details_scroll.set_size_request(self.SIDE_PANEL_WIDTH if beside else -1, -1)
+        self.details_scroll.set_policy(
+            Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC if beside else Gtk.PolicyType.NEVER
+        )
+        self.details_scroll.set_propagate_natural_height(not beside)
 
     def toggle_editing(self, toggle):
         editing = toggle.get_active()
@@ -583,6 +614,8 @@ class MediaDialog(Dialog):
             self.error.set_label(str(exc))
             return GLib.SOURCE_REMOVE
         self.preview.pic = preview
+        self.preview.image_size = size_after
+        self.update_layout()
         self.error.set_visible(False)
         self.mode(False)
         self.preview.fit()
@@ -615,6 +648,7 @@ class MediaDialog(Dialog):
             self.preview.page = page
             self.preview.pan = (0, 0)
         self.page_label.set_label(f"{page + 1} / {n}")
+        self.update_layout()
         self.preview.queue_draw()
 
     def mode(self, on, aid=None):
@@ -660,13 +694,13 @@ class MediaDialog(Dialog):
         for a in self.annotations:
             aid = a["id"]
             row = box(False)
-            row.append(
-                button(
-                    name(self.s.person(a["person_id"])),
-                    lambda p=a["person_id"]: self.profile(p),
-                    "flat",
-                )
+            person = button(
+                name(self.s.person(a["person_id"])),
+                lambda p=a["person_id"]: self.profile(p),
+                "flat",
             )
+            person.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+            row.append(person)
             if editing:
                 row.append(
                     button(
@@ -710,7 +744,9 @@ class MediaDialog(Dialog):
                         self.close()
                         self.win.event_detail(k)
 
-                row.append(button(caption, view, "flat"))
+                link = button(caption, view, "flat")
+                link.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+                row.append(link)
                 if editing:
                     row.append(
                         button(

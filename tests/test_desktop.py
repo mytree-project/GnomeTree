@@ -1553,6 +1553,26 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(preview.draft)
         self.assertTrue(self.s.one("SELECT 1 FROM annotation WHERE media_id=?", (mid,)))
 
+    def test_media_layout_tracks_pdf_pages_and_available_width(self):
+        source = Path(self.temp.name) / "dokument.pdf"
+        with cairo.PDFSurface(str(source), 200, 300) as surface:
+            surface.show_page()
+            surface.set_size(300, 200)
+            surface.show_page()
+        self.w.set_default_size(1100, 900)
+        pump()
+        medium = self.w.medium(self.w.import_validated(str(source)), editing=True)
+        pump()
+        self.assertEqual(medium.body.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        click(medium.dialog, "Następna strona")
+        self.assertEqual(medium.body.get_orientation(), Gtk.Orientation.VERTICAL)
+        click(medium.dialog, "Poprzednia strona")
+        self.assertEqual(medium.body.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.w.set_default_size(650, 900)
+        pump()
+        self.assertEqual(medium.body.get_orientation(), Gtk.Orientation.VERTICAL)
+        self.assertTrue(medium.edit_button.get_active())
+
     def test_import_opens_image_editor_and_keeps_edits_in_archive(self):
         source = Path(self.temp.name) / "rodzina.png"
         with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 100) as surface:
@@ -1594,11 +1614,32 @@ class Desktop(unittest.TestCase):
                 pump()
             self.assertTrue(dialog.get_can_close())
 
+        self.w.set_default_size(1100, 900)
+        pump()
+        layout = preview.get_ancestor(Gtk.Box)
+        self.assertEqual(layout.get_orientation(), Gtk.Orientation.VERTICAL)
         apply_edit("Obróć o 90° w prawo")
+        self.assertEqual(layout.get_orientation(), Gtk.Orientation.HORIZONTAL)
         self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (100, 200))
         self.assertEqual(tuple(preview.pic.get_pixels()[:3]), (255, 0, 0))
         self.assertEqual(rect(), (0.625, 0.25, 0.25, 0.5))
+        click(dialog, "Kadruj")
+        x, y, w, h = preview.bounds
+        preview.begin(None, x + w / 4, y + h / 4)
+        preview.end(None, w / 2, h / 2)
+        draft = preview.draft
+        self.assertIsNotNone(draft)
+        self.w.set_default_size(650, 900)
+        pump()
+        self.assertEqual(layout.get_orientation(), Gtk.Orientation.VERTICAL)
+        self.assertEqual(preview.draft, draft)
+        self.w.set_default_size(1100, 900)
+        pump()
+        self.assertEqual(layout.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.assertEqual(preview.draft, draft)
+        click(dialog, "Anuluj kadrowanie")
         apply_edit("Obróć o 90° w lewo")
+        self.assertEqual(layout.get_orientation(), Gtk.Orientation.VERTICAL)
         self.assertEqual((preview.pic.get_width(), preview.pic.get_height()), (200, 100))
         self.assertEqual(rect(), (0.25, 0.125, 0.5, 0.25))
 
