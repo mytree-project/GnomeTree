@@ -180,8 +180,8 @@ class Window(Adw.ApplicationWindow):
         dates = []
         for kind, prefix in (("birth", "ur."), ("death", "zm.")):
             row = self.store.vital(p["id"], kind)
-            if row and row["year"]:
-                dates.append(prefix + " " + str(GeneDate.from_row(row)))
+            if row and (row["year"] is not None or kind == "death"):
+                dates.append(prefix + " " + (str(GeneDate.from_row(row)) or "data nieznana"))
         return " · ".join([name(p), *dates])
 
     def people_refresh(self, limit=100):

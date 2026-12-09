@@ -180,6 +180,39 @@ class Archive(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.s.relate(a, "mother", a)
 
+    def test_death_without_date_round_trip_and_correction(self):
+        pid = self.person()
+        self.assertIsNone(self.s.vital(pid, "death"))
+        self.s.set_vital(pid, "death", GeneDate(), "")
+        self.assertIsNone(self.s.vital(pid, "death"))
+        self.s.set_vital(pid, "death", GeneDate(), "", deceased=True)
+        eid = self.s.vital(pid, "death")["id"]
+        self.assertEqual(GeneDate.from_row(self.s.vital(pid, "death")), GeneDate())
+        self.s.close()
+        self.s = Family(self.base / "data")
+        self.assertEqual(self.s.vital(pid, "death")["id"], eid)
+        self.assertIn(eid, [e["id"] for e, _ in self.s.timeline(pid)])
+        date = GeneDate("about", Point(1900))
+        self.s.set_vital(pid, "death", date, "Kraków", deceased=True)
+        self.assertEqual(self.s.vital(pid, "death")["id"], eid)
+        self.assertEqual(GeneDate.from_row(self.s.vital(pid, "death")), date)
+        self.assertEqual(self.s.vital(pid, "death")["place"], "Kraków")
+        self.s.set_vital(pid, "death", GeneDate(), "", deceased=True)
+        self.assertEqual(self.s.vital(pid, "death")["id"], eid)
+        self.s.set_vital(pid, "death", GeneDate(), "", deceased=False)
+        self.assertIsNone(self.s.vital(pid, "death"))
+        self.assertNotIn(eid, [e["id"] for e, _ in self.s.timeline(pid)])
+        self.assertIsNotNone(self.s.vital(pid, "birth"))
+
+    def test_death_correction_preserves_linked_information(self):
+        pid = self.person()
+        other = self.person("Ewa")
+        eid = self.s.save_event("death", {pid: "subject", other: "participant"})
+        with self.assertRaises(ValueError):
+            self.s.set_vital(pid, "death", GeneDate(), "", deceased=False)
+        self.assertEqual(self.s.vital(pid, "death")["id"], eid)
+        self.assertEqual(self.s.participants(eid), {pid: "subject", other: "participant"})
+
     def test_dates_round_trip_and_search(self):
         a = self.person("Żaneta")
         for dt in (

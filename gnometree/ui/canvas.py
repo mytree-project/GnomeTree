@@ -167,8 +167,8 @@ class TreeCanvas(Gtk.DrawingArea):
             lines = []
             for key, sign in (("birth", "ur."), ("death", "zm.")):
                 v = s.vital(pid, key)
-                if v and v["year"]:
-                    lines.append(sign + " " + str(GeneDate.from_row(v)))
+                if v and (v["year"] is not None or key == "death"):
+                    lines.append(sign + " " + (str(GeneDate.from_row(v)) or "data nieznana"))
             avatar = None
             if p["portrait"]:
                 try:
