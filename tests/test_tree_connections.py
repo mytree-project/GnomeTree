@@ -20,6 +20,8 @@ class Connections(unittest.TestCase):
         self.assertEqual(rosette.rings, ({1: 2}, {2: 3, 3: 4}, {5: 5, 6: 5}))
         self.assertTrue(rosette.can_expand)
         self.assertEqual(rosette.person_at(0, 0), 1)
+        self.assertEqual(rosette.person_at(0, -ROSETTE_CENTER_RADIUS - 1), 2)
+        self.assertIsNone(rosette.person_at(0, ROSETTE_CENTER_RADIUS + 1))
         for generation, known in enumerate(rosette.rings, 1):
             radius = ROSETTE_CENTER_RADIUS + (generation - 0.5) * ROSETTE_RING_WIDTH
             count = 1 << generation

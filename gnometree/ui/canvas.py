@@ -115,7 +115,7 @@ def rosette_cluster_spans(caption):
             return spans
 
 
-def draw_arc_line(cr, line, spans, radius, angle):
+def draw_arc_line(cr, line, spans, radius, angle, *, outward):
     if not spans:
         return
     ink_extent, logical = line.get_extents()
@@ -131,16 +131,17 @@ def draw_arc_line(cr, line, spans, radius, angle):
     y = ink_extent.y / Pango.SCALE
     height = ink_extent.height / Pango.SCALE
     line_center = logical.width / (2 * Pango.SCALE)
+    turn = -1 if outward else 1
     for index, (left, right) in enumerate(spans):
         center = (left + right) / 2
-        bearing = angle + (center - line_center) / radius
+        bearing = angle + turn * (center - line_center) / radius
         if index == 0:
             left = min(left, ink_left)
         if index == len(spans) - 1:
             right = max(right, ink_right)
         cr.save()
         cr.translate(radius * math.cos(bearing), radius * math.sin(bearing))
-        cr.rotate(bearing + math.pi / 2)
+        cr.rotate(bearing + turn * math.pi / 2)
         cr.new_path()
         cr.rectangle(left - center, y, right - left, height)
         cr.clip()
@@ -149,57 +150,77 @@ def draw_arc_line(cr, line, spans, radius, angle):
         cr.restore()
 
 
-def rosette_lines(caption, top):
+def rosette_lines(caption, top, direction):
     iterator = caption.get_iter()
     lines = []
     while True:
         line = iterator.get_line_readonly()
         extent = line.get_extents()[1]
-        baseline = top - iterator.get_baseline() / Pango.SCALE
-        inner_edge = baseline - (extent.y + extent.height) / Pango.SCALE
+        baseline = top + direction * iterator.get_baseline() / Pango.SCALE
+        edge = extent.y if direction > 0 else -(extent.y + extent.height)
+        inner_edge = baseline + edge / Pango.SCALE
         lines.append((line, baseline, inner_edge, extent.width / Pango.SCALE))
         if not iterator.next_line():
             return lines
 
 
-def rosette_caption(cr, title, dates, inner, outer, angle, sweep):
+def rosette_caption(cr, title, dates, inner, outer, angle, sweep, *, outward=False):
     sweep *= 0.88
-    # Stack the name and dates inward. Wrapped lines must fit the shorter arcs below them.
+    direction = 1 if outward else -1
+    start, stop = (inner + 7, outer - 7) if outward else (outer - 7, inner + 7)
+    # Stack the dates below the name in the reading direction and fit each arc at its radius.
     for name_size, date_size, line_limit, allow_ellipsis in (
         (16, 12, 2, False), (14, 11, 3, False), (12, 10, 3, False), (12, 10, 2, True),
         (12, 10, 1, True),
     ):
-        top = outer - 7
+        top = start
         layouts = []
         inset = float("inf")
         paragraphs = [(title, name_size, True)] + [(date, date_size, False) for date in dates]
         for text, size, bold in paragraphs:
-            width = max(24, min(210, int((top - size) * sweep)))
+            radius = top if outward else top - size
+            width = max(24, min(210, int(radius * sweep)))
             caption = card_label(cr, text, size, bold=bold, lines=line_limit, width=width)
             caption.get_context().set_round_glyph_positions(False)
             while True:
-                lines = rosette_lines(caption, top)
+                lines = rosette_lines(caption, top, direction)
                 limit = min((int(edge * sweep) for _, _, edge, used in lines if used > edge * sweep),
                             default=width)
                 if limit < 24 or limit >= width:
                     break
                 width = limit
                 caption.set_width(width * Pango.SCALE)
-            bottom = top - caption.get_size()[1] / Pango.SCALE
-            if bottom < inner + 7 or limit < 24 or (caption.is_ellipsized() and not allow_ellipsis):
+            bottom = top + direction * caption.get_size()[1] / Pango.SCALE
+            if (stop - bottom) * direction < 0 or limit < 24 or (caption.is_ellipsized() and not allow_ellipsis):
                 break
-            inset = min(inset, *(edge - used / sweep for _, _, edge, used in lines))
+            if not outward:
+                inset = min(inset, *(edge - used / sweep for _, _, edge, used in lines))
             layouts.append((caption, lines))
-            top = bottom - 1
+            top = bottom + direction
         else:
             # Move the block toward the middle without crossing the edge of a sector.
-            inset = max(0, min(inset, (top - inner - 7) / 2))
+            inset = max(0, min(inset, (stop - top) * direction / 2))
             for caption, lines in layouts:
                 spans = rosette_cluster_spans(caption)
                 for line, baseline, _, _ in lines:
-                    draw_arc_line(cr, line, spans[line.start_index], baseline - inset, angle)
+                    draw_arc_line(cr, line, spans[line.start_index], baseline + direction * inset, angle,
+                                  outward=outward)
             return True
     return False
+
+
+def rosette_center_caption(cr, title, dates):
+    width = int(ROSETTE_CENTER_RADIUS * 1.5)
+    labels = [card_label(cr, title, 16, bold=True, lines=2, width=width)]
+    labels.extend(card_label(cr, date, 12, lines=2, width=width) for date in dates)
+    heights = [label.get_pixel_size()[1] for label in labels]
+    gap = 3
+    y = -(sum(heights) + gap * (len(labels) - 1)) / 2
+    for label, height in zip(labels, heights):
+        label.set_alignment(Pango.Alignment.CENTER)
+        cr.move_to(-width / 2, y)
+        PangoCairo.show_layout(cr, label)
+        y += height + gap
 
 
 class TreeCanvas(Gtk.DrawingArea):
@@ -539,14 +560,16 @@ class TreeCanvas(Gtk.DrawingArea):
                     cr.stroke()
                 if available >= 24:
                     angle = start + math.tau * ((2 * slot + 1) / (2 * count))
+                    outward = slot < count // 2
                     title, initials = self.person_labels[pid]
                     ink(cr, fg)
                     if available >= 38:
-                        if rosette_caption(cr, title, self.date_lines(pid), inner, outer, angle, sweep):
+                        if rosette_caption(cr, title, self.date_lines(pid), inner, outer, angle, sweep,
+                                           outward=outward):
                             continue
-                        if rosette_caption(cr, title, (), inner, outer, angle, sweep):
+                        if rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
                             continue
-                    rosette_caption(cr, initials, (), inner, outer, angle, sweep)
+                    rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 
         if self.rosette.rings:
             cr.new_sub_path()
@@ -564,9 +587,7 @@ class TreeCanvas(Gtk.DrawingArea):
         title, _initials = self.person_labels[self.rosette.center]
         dates = self.date_lines(self.rosette.center)
         ink(cr, fg)
-        center_sweep = 1.35 * math.pi
-        if not rosette_caption(cr, title, dates, 8, ROSETTE_CENTER_RADIUS, -math.pi / 2, center_sweep):
-            rosette_caption(cr, title, (), 8, ROSETTE_CENTER_RADIUS, -math.pi / 2, center_sweep)
+        rosette_center_caption(cr, title, dates)
 
     def more_action(self, pid):
         scene = self.scene

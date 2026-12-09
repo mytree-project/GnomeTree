@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import combinations, pairwise, permutations, zip_longest
-from math import atan2, hypot, pi, tau
+from math import atan2, hypot, tau
 
 COLUMN_SPACING = 218
 ROW_SPACING = 156
@@ -17,7 +17,7 @@ INITIAL_HOURGLASS_DEPTH = 3
 INITIAL_ROSETTE_DEPTH = 3
 ROSETTE_CENTER_RADIUS = 88
 ROSETTE_RING_WIDTH = 104
-ROSETTE_START_ANGLE = -pi / 2
+ROSETTE_START_ANGLE = 0.0
 
 
 @dataclass
