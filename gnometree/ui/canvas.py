@@ -7,8 +7,8 @@ import cairo
 from ..dates import GeneDate
 from ..family import ACTIONS, name, person_initials
 from ..tree import (
-    ANCESTORS, ROSETTE_CENTER_RADIUS, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
-    branch_relatives, layout, layout_ancestor_rosette, layout_hourglass,
+    ANCESTORS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
+    branch_relatives, layout, layout_ancestor_rosette, layout_hourglass, rosette_ring_radius,
 )
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .portrait import portrait_pixbuf
@@ -119,11 +119,6 @@ def draw_arc_line(cr, line, spans, radius, angle, *, outward):
     if not spans:
         return
     ink_extent, logical = line.get_extents()
-    recording = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
-    line_cr = cairo.Context(recording)
-    line_cr.set_source(cr.get_source())
-    line_cr.move_to(0, 0)
-    PangoCairo.show_layout_line(line_cr, line)
 
     # Reuse the shaped line for every strip, with a different tangent for each cluster.
     ink_left = ink_extent.x / Pango.SCALE
@@ -131,6 +126,21 @@ def draw_arc_line(cr, line, spans, radius, angle, *, outward):
     y = ink_extent.y / Pango.SCALE
     height = ink_extent.height / Pango.SCALE
     line_center = logical.width / (2 * Pango.SCALE)
+    # Rasterize once at the viewport's resolution before rotating each strip.
+    image_x, image_y = math.floor(ink_left) - 1, math.floor(y) - 1
+    device_scale = max(cr.get_target().get_device_scale())
+    resolution = max(2, device_scale * math.hypot(*cr.user_to_device_distance(1, 0)))
+    image = cairo.ImageSurface(
+        cairo.FORMAT_ARGB32,
+        math.ceil((ink_right - image_x + 1) * resolution),
+        math.ceil((y + height - image_y + 1) * resolution),
+    )
+    image.set_device_scale(resolution, resolution)
+    line_cr = cairo.Context(image)
+    line_cr.set_source(cr.get_source())
+    line_cr.move_to(-image_x, -image_y)
+    PangoCairo.show_layout_line(line_cr, line)
+
     turn = -1 if outward else 1
     for index, (left, right) in enumerate(spans):
         center = (left + right) / 2
@@ -145,7 +155,7 @@ def draw_arc_line(cr, line, spans, radius, angle, *, outward):
         cr.new_path()
         cr.rectangle(left - center, y, right - left, height)
         cr.clip()
-        cr.set_source_surface(recording, -center, 0)
+        cr.set_source_surface(image, image_x - center, image_y)
         cr.paint()
         cr.restore()
 
@@ -214,13 +224,46 @@ def rosette_center_caption(cr, title, dates):
     labels = [card_label(cr, title, 16, bold=True, lines=2, width=width)]
     labels.extend(card_label(cr, date, 12, lines=2, width=width) for date in dates)
     heights = [label.get_pixel_size()[1] for label in labels]
-    gap = 3
+    draw_rosette_caption_block(cr, labels, heights, width, gap=3)
+
+
+def draw_rosette_caption_block(cr, labels, heights, width, gap):
     y = -(sum(heights) + gap * (len(labels) - 1)) / 2
     for label, height in zip(labels, heights):
         label.set_alignment(Pango.Alignment.CENTER)
         cr.move_to(-width / 2, y)
         PangoCairo.show_layout(cr, label)
         y += height + gap
+
+
+def rosette_radial_caption(cr, title, dates, inner, outer, angle, sweep):
+    padding = 8
+    width = int(outer - inner - 2 * padding)
+    # The inner end of the label has the least room between the sector's sides.
+    available_height = 2 * (inner + padding) * math.tan(sweep / 2) - 6
+    date_text = " · ".join(dates)
+    gap = 2
+    for title_size, date_size, line_limit, allow_ellipsis in (
+        (16, 12, 2, False), (14, 11, 2, False), (12, 10, 2, False), (14, 10, 1, True),
+    ):
+        labels = [card_label(cr, title, title_size, bold=True, lines=line_limit, width=width)]
+        if date_text:
+            labels.append(card_label(cr, date_text, date_size, lines=line_limit, width=width))
+        heights = [label.get_pixel_size()[1] for label in labels]
+        if sum(heights) + gap * (len(labels) - 1) > available_height:
+            continue
+        if allow_ellipsis or not any(label.is_ellipsized() for label in labels):
+            break
+    else:
+        return
+
+    radius = (inner + outer) / 2
+    cr.save()
+    cr.translate(radius * math.cos(angle), radius * math.sin(angle))
+    # Flip the radial baseline in the left half so the feet of the letters point down.
+    cr.rotate(angle + math.pi if math.cos(angle) < 0 else angle)
+    draw_rosette_caption_block(cr, labels, heights, width, gap)
+    cr.restore()
 
 
 class TreeCanvas(Gtk.DrawingArea):
@@ -521,10 +564,14 @@ class TreeCanvas(Gtk.DrawingArea):
             ("edf1eb", "d8eadc", "dfe7f3", "9daf9f", "f8fcf8")
         )
         start = ROSETTE_START_ANGLE
+        left, top, right, bottom = cr.clip_extents()
+        has_radial_rings = len(self.rosette.rings) >= ROSETTE_RADIAL_START
+        show_labels = not has_radial_rings or self.scale >= 0.4
+        show_dates = not has_radial_rings or self.scale >= 0.7
         for generation, known in enumerate(self.rosette.rings, 1):
             count = 1 << generation
-            inner = ROSETTE_CENTER_RADIUS + (generation - 1) * ROSETTE_RING_WIDTH
-            outer = inner + ROSETTE_RING_WIDTH
+            inner = rosette_ring_radius(generation - 1)
+            outer = rosette_ring_radius(generation)
             middle = (inner + outer) / 2
             annular_sector(cr, inner, outer, start, start + math.tau)
             ink(cr, empty)
@@ -551,6 +598,9 @@ class TreeCanvas(Gtk.DrawingArea):
 
             sweep = math.tau * (1 / count)
             available = middle * sweep * self.scale
+            radial = generation >= ROSETTE_RADIAL_START
+            # A conservative bound avoids shaping labels well outside the viewport while panning.
+            reach = (outer - inner) / 2 + (40 if radial else 110)
             for slot, pid in known.items():
                 if pid == detail:
                     annular_sector(cr, inner, outer, start + math.tau * (slot / count),
@@ -558,16 +608,24 @@ class TreeCanvas(Gtk.DrawingArea):
                     ink(cr, accent)
                     cr.set_line_width(2)
                     cr.stroke()
-                if available >= 24:
-                    angle = start + math.tau * ((2 * slot + 1) / (2 * count))
+                if not show_labels or (not radial and available < 24):
+                    continue
+                angle = start + (slot + 0.5) * sweep
+                x, y = middle * math.cos(angle), middle * math.sin(angle)
+                if not (left - reach <= x <= right + reach and top - reach <= y <= bottom + reach):
+                    continue
+                title, initials = self.person_labels[pid]
+                ink(cr, fg)
+                if radial:
+                    dates = self.date_lines(pid) if show_dates else ()
+                    rosette_radial_caption(cr, title, dates, inner, outer, angle, sweep)
+                else:
                     outward = slot < count // 2
-                    title, initials = self.person_labels[pid]
-                    ink(cr, fg)
                     if available >= 38:
-                        if rosette_caption(cr, title, self.date_lines(pid), inner, outer, angle, sweep,
-                                           outward=outward):
+                        dates = self.date_lines(pid) if show_dates else ()
+                        if rosette_caption(cr, title, dates, inner, outer, angle, sweep, outward=outward):
                             continue
-                        if rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
+                        if dates and rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
                             continue
                     rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 

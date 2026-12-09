@@ -5,7 +5,7 @@ from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
-from ..tree import ANCESTORS, DESCENDANTS, Navigation
+from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
 from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
@@ -266,6 +266,12 @@ class Window(Adw.ApplicationWindow):
             depth, can_expand = generations.get(direction, (0, False))
             expand.set_sensitive(can_expand)
             collapse.set_sensitive(depth > 0)
+            if direction == ANCESTORS:
+                at_limit = self.canvas.mode is TreeView.ROSETTE and depth == MAX_ROSETTE_DEPTH
+                title = (f"Osiągnięto limit rozety · {MAX_ROSETTE_DEPTH} pokoleń przodków"
+                         if at_limit else "Pokaż kolejne pokolenie przodków")
+                expand.set_tooltip_text(title)
+                expand.update_property([Gtk.AccessibleProperty.LABEL], [title])
 
     def people_page(self):
         page = box(spacing=4)

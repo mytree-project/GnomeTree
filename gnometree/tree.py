@@ -15,8 +15,11 @@ HOURGLASS_COLUMN_SPACING = 270
 HOURGLASS_ROW_SPACING = 120
 INITIAL_HOURGLASS_DEPTH = 3
 INITIAL_ROSETTE_DEPTH = 3
+MAX_ROSETTE_DEPTH = 7
+ROSETTE_RADIAL_START = 6
 ROSETTE_CENTER_RADIUS = 88
 ROSETTE_RING_WIDTH = 104
+ROSETTE_RADIAL_RING_WIDTH = 248
 ROSETTE_START_ANGLE = 0.0
 
 
@@ -81,6 +84,12 @@ class HourglassLayout(Layout):
         return pid, 0
 
 
+def rosette_ring_radius(depth):
+    arc_rings = min(depth, ROSETTE_RADIAL_START - 1)
+    radial_rings = depth - arc_rings
+    return ROSETTE_CENTER_RADIUS + arc_rings * ROSETTE_RING_WIDTH + radial_rings * ROSETTE_RADIAL_RING_WIDTH
+
+
 @dataclass
 class AncestorRosette:
     center: int | None
@@ -89,18 +98,17 @@ class AncestorRosette:
 
     @property
     def radius(self):
-        return ROSETTE_CENTER_RADIUS + len(self.rings) * ROSETTE_RING_WIDTH
+        return rosette_ring_radius(len(self.rings))
 
     def person_at(self, x, y):
         distance = hypot(x, y)
         if distance < ROSETTE_CENTER_RADIUS:
             return self.center
-        generation = 1 + int((distance - ROSETTE_CENTER_RADIUS) // ROSETTE_RING_WIDTH)
-        if generation <= len(self.rings):
-            turn = ((atan2(y, x) - ROSETTE_START_ANGLE) % tau) / tau
-            numerator, denominator = turn.as_integer_ratio()
-            slot = (numerator << generation) // denominator
-            return self.rings[generation - 1].get(slot)
+        for generation, known in enumerate(self.rings, 1):
+            if distance < rosette_ring_radius(generation):
+                turn = ((atan2(y, x) - ROSETTE_START_ANGLE) % tau) / tau
+                count = 1 << generation
+                return known.get(min(count - 1, int(turn * count)))
         return None
 
 
@@ -122,19 +130,22 @@ def layout_ancestor_rosette(parent_roles, center, depth=INITIAL_ROSETTE_DEPTH):
             slots[index] = parent
         return slots
 
-    rings = []
-    known = {0: center}
-    # Store only occupied slots. Empty branches still reserve all their sectors.
-    for generation in range(depth + 1):
-        known = {
+    def next_ring(known):
+        return {
             2 * slot + offset: parent
             for slot, person in known.items()
             for offset, parent in enumerate(parent_slots(person))
             if parent is not None
         }
-        if generation < depth:
-            rings.append(known)
-    return AncestorRosette(center, tuple(rings), bool(known))
+
+    rings = []
+    known = {0: center}
+    depth = max(0, min(depth, MAX_ROSETTE_DEPTH))
+    # Store only occupied slots. Empty branches still reserve all their sectors.
+    for _ in range(depth):
+        known = next_ring(known)
+        rings.append(known)
+    return AncestorRosette(center, tuple(rings), depth < MAX_ROSETTE_DEPTH and bool(next_ring(known)))
 
 
 def layout_hourglass(graph, center, depths=None, *, names=None):

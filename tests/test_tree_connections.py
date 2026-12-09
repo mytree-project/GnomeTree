@@ -4,8 +4,8 @@ from math import cos, sin, tau
 
 from gnometree.tree import (
     ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, HOURGLASS_ROW_SPACING, ROW_SPACING,
-    ROSETTE_CENTER_RADIUS, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
-    Layout, layout, layout_ancestor_rosette, layout_hourglass, route_connections,
+    MAX_ROSETTE_DEPTH, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
+    Layout, layout, layout_ancestor_rosette, layout_hourglass, rosette_ring_radius, route_connections,
 )
 
 
@@ -46,11 +46,23 @@ class Connections(unittest.TestCase):
         rosette = layout_ancestor_rosette(lambda p: {2: "mother", 3: None} if p == 1 else {}, 1)
         self.assertEqual(rosette.rings, ({0: 3, 1: 2}, {}, {}))
 
-    def test_rosette_handles_deep_sparse_ancestry(self):
-        rosette = layout_ancestor_rosette(lambda p: {p + 1: "mother"} if p <= 80 else {}, 1, 80)
-        self.assertEqual(len(rosette.rings), 80)
-        self.assertEqual(rosette.rings[-1], {(1 << 80) - 1: 81})
+    def test_rosette_caps_deep_ancestry_and_hits_people_in_longer_sectors(self):
+        def parents(pid):
+            return {pid + 1: "mother"} if pid <= 80 else {}
+
+        self.assertTrue(layout_ancestor_rosette(parents, 1, MAX_ROSETTE_DEPTH - 1).can_expand)
+        rosette = layout_ancestor_rosette(parents, 1, 80)
+        self.assertEqual(len(rosette.rings), MAX_ROSETTE_DEPTH)
         self.assertFalse(rosette.can_expand)
+        self.assertEqual(rosette.radius, rosette_ring_radius(MAX_ROSETTE_DEPTH))
+        for generation in range(ROSETTE_RADIAL_START, MAX_ROSETTE_DEPTH + 1):
+            inner = rosette_ring_radius(generation - 1)
+            outer = rosette_ring_radius(generation)
+            self.assertGreater(outer - inner, ROSETTE_RING_WIDTH)
+            angle = ROSETTE_START_ANGLE + tau * (1 - 0.5 / (1 << generation))
+            for radius in (inner + 1, outer - 1):
+                self.assertEqual(rosette.person_at(radius * cos(angle), radius * sin(angle)), generation + 1)
+        self.assertIsNone(rosette.person_at(rosette.radius + 1, 0))
 
     def test_hourglass_only_displays_direct_relatives_in_generation_columns(self):
         graph = defaultdict(set)
