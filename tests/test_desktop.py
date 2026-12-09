@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from gnometree import backup
 from gnometree.dates import GeneDate, Point
@@ -25,6 +25,9 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
+    from gnometree.ui.canvas import (
+        DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, card_label,
+    )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
@@ -402,15 +405,69 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
 
+    def test_tree_starts_at_default_scale_and_fits_on_request(self):
+        populate(self.s)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertEqual(canvas.scale, DEFAULT_SCALE)
+        self.assertTrue(any(canvas.oy + y * canvas.scale < 0 for _, y in canvas.scene.nodes.values()))
+
+        click(self.w.tools, "Dopasuj drzewo")
+        self.assertLess(canvas.scale, DEFAULT_SCALE)
+        for x, y in canvas.scene.nodes.values():
+            sx, sy = canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale
+            self.assertGreater(sx - 90 * canvas.scale, 0)
+            self.assertLess(sx + 90 * canvas.scale, canvas.get_width())
+            self.assertGreater(sy - 38 * canvas.scale, 0)
+            self.assertLess(sy + 54 * canvas.scale, canvas.get_height() - TOOLS_HEIGHT)
+
+    def test_return_to_featured_person_centers_the_card_without_resetting_scale(self):
+        populate(self.s)
+        self.w.changed()
+        parent = self.s.relatives(self.s.home)["Rodzice"][0]
+        self.w.focus_person(parent)
+        click(self.w.tools, "Dopasuj drzewo")
+        click(self.w.tools, "Przybliż")
+        canvas = self.w.canvas
+        scale = canvas.scale
+        self.assertNotEqual(scale, DEFAULT_SCALE)
+        canvas.drag_begin()
+        canvas.drag_move(None, 75, 50)
+        pump()
+
+        click(self.w.tools, "Powrót do osoby wyróżnionej")
+        self.assertEqual(self.w.nav.center, self.s.home)
+        self.assertEqual(canvas.scale, scale)
+        self.assertEqual(
+            canvas.target(canvas.get_width() / 2, (canvas.get_height() - TOOLS_HEIGHT) / 2),
+            (self.s.home, "card"),
+        )
+
+    def test_tree_card_wraps_a_long_name_to_two_lines(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 180, 76)
+        cr = cairo.Context(surface)
+        title = card_label(cr, "Katarzyna Kopycińska", 13, bold=True, lines=2)
+        self.assertEqual(title.get_line_count(), 2)
+        self.assertFalse(title.is_ellipsized())
+        dates = [card_label(cr, date, 11) for date in ("ur. 25 listopada 1884", "zm. 2 sierpnia 1967")]
+        self.assertLess(sum(label.get_pixel_size()[1] for label in (title, *dates)) + 4, 76)
+
     def test_tree_marker_click_panel_and_people(self):
         populate(self.s)
         self.w.changed()
         pump()
         canvas = self.w.canvas
         home = self.s.home
-        pid = next(p for p in canvas.scene.hidden if p != home)
+        family_markers = canvas.scene.hidden_siblings.keys() | canvas.scene.hidden_children.keys()
+        pid = next(iter(canvas.scene.hidden - family_markers))
         x, y = canvas.scene.nodes[pid]
-        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip = Mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż dalsze powiązania")
+        canvas.hit(canvas.click, 1, sx, sy)
         pump()
         self.assertEqual(self.w.nav.center, pid)
         self.assertEqual(self.s.home, home)
@@ -456,10 +513,69 @@ class Desktop(unittest.TestCase):
         click(canvas.pop, "Zwiń gałąź")
         self.assertEqual(set(canvas.scene.nodes), {center, sibling, parent})
         x, y = canvas.scene.nodes[sibling]
-        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        self.assertEqual(canvas.target(sx, sy), (sibling, "expand"))
+        canvas.hit(canvas.click, 1, sx, sy)
         pump()
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
+
+    def test_one_marker_combines_siblings_and_other_hidden_relatives(self):
+        center, ancestor, sibling, grandfather, cousin = [
+            self.s.save_person(name) for name in ("Anna", "Józef", "Wiktoria", "Bernard", "Edmund")
+        ]
+        self.s.relate(center, "father", ancestor)
+        self.s.relate(ancestor, "father", grandfather)
+        self.s.relate(sibling, "father", grandfather)
+        self.s.relate(sibling, "son", cousin)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertEqual(canvas.scene.hidden_siblings, {ancestor: {sibling}})
+        self.assertEqual(canvas.scene.hidden_children, {grandfather: {sibling}})
+        self.assertNotIn(sibling, canvas.scene.nodes)
+        self.assertNotIn(cousin, canvas.scene.nodes)
+
+        x, y = canvas.scene.nodes[ancestor]
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip = Mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1)")
+
+        for index in range(7):
+            child = self.s.save_person(f"Dziecko {index}")
+            self.s.relate(ancestor, "son", child)
+        self.w.changed()
+        pump()
+        self.assertEqual(len(canvas.scene.hidden_children[ancestor]), 1)
+        x, y = canvas.scene.nodes[ancestor]
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip.reset_mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1) i dzieci (1)")
+        before = set(canvas.scene.nodes)
+        canvas.hit(canvas.click, 1, sx, sy)
+        pump()
+        self.assertEqual(self.w.nav.center, center)
+        self.assertIn(sibling, canvas.scene.nodes)
+        self.assertTrue(before < set(canvas.scene.nodes))
+        self.assertNotIn(ancestor, canvas.scene.hidden_children)
+
+        scene = canvas.scene
+        smaller = cairo.ImageSurface(cairo.FORMAT_ARGB32, 600, 450)
+        canvas.draw(canvas, cairo.Context(smaller), 600, 450)
+        self.assertIs(canvas.scene, scene)
+        canvas.queue_draw()
+        pump()
+        x, y = canvas.scene.nodes[ancestor]
+        right_click = Mock()
+        right_click.get_current_button.return_value = 3
+        canvas.hit(right_click, 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+        click(canvas.pop, "Ukryj dodane karty")
+        self.assertEqual(set(canvas.scene.nodes), before)
 
     def test_person_editor_only_offers_unassigned_parent_roles(self):
         person = self.s.save_person("Jan")

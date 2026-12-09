@@ -260,7 +260,7 @@ class Window(Adw.ApplicationWindow):
     def focus_person(self, pid, more=False):
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
-        self.canvas.fit()
+        self.canvas.recenter()
         self.tree_heading()
         if self.nav.detail:
             self.details.render(self.nav.detail)
@@ -288,6 +288,7 @@ class Window(Adw.ApplicationWindow):
     def changed(self, detail=None):
         if not self.store.person(self.nav.center):
             self.nav.focus(self.store.home)
+            self.canvas.recenter()
         self.tree_heading()
         self.canvas.reload()
         if self.view == "media":
@@ -320,7 +321,7 @@ class Window(Adw.ApplicationWindow):
                 backup.restore(self.store, path)
                 self.nav = Navigation(self.store.home)
                 self.map_page.positioned = False
-                self.canvas.fit()
+                self.canvas.recenter(reset_scale=True)
                 self.stack.set_visible_child_name("tree")
                 self.changed()
                 self.toasts.add_toast(Adw.Toast.new("Przywrócono archiwum"))

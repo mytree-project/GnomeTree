@@ -46,9 +46,15 @@ Sortowanie jest porządkiem prezentacji. Datą odniesienia jest pierwsza granica
 
 Baza przechowuje trwały wybór osoby wyróżnionej. Stan `Navigation` przechowuje osobno tymczasowe centrum i otwarty profil. Odczyt profilu lub kliknięcie osoby w panelu nie zmienia centrum. Otwarcie lub zamknięcie panelu wpływa na przestrzeń dostępną dla drzewa.
 
-Funkcja `layout` przyjmuje graf sąsiedztwa, centrum i rozmiar obszaru. Przechodzi wszerz, odkładając rodziców powyżej, a dzieci poniżej osoby. Dopuszcza od 2 do 7 kart na poziom oraz od 1 do 4 pokoleń w każdą stronę, zależnie od okna. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa.
+Funkcja `layout` przechodzi wszerz po grafie sąsiedztwa, odkładając rodziców powyżej, a dzieci poniżej osoby. Początkowy budżet to siedem kart na rząd i siedem pokoleń. Jeśli po jednej stronie centrum brakuje pokoleń, wolne rzędy może wykorzystać druga strona. Bliscy przodkowie i potomkowie mają pierwszeństwo podczas rozszerzania kolejki. Każda widoczna osoba ma jedno położenie, również przy kilku ścieżkach pokrewieństwa. Wymiary obszaru GTK wpływają na kadrowanie widoku i skalę po użyciu dopasowania.
 
-Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Zwraca jeden identyfikator znacznika na właściciela z ukrytymi powiązaniami. Warstwa Cairo rysuje mały kwadrat i linię, a obsługa myszy obejmuje większy obszar. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
+Grupy małżonków, współrodziców i pojedyncze karty są porządkowane według położenia najbliższych krewnych w poprzednio ułożonym rzędzie. Bezpośrednie powiązania z tym rzędem wyznaczają preferowane położenia. Karty z powiązaniami pośrednimi korzystają z odstępów wyznaczonych przez te położenia. Jeśli grupy by się nałożyły, układ je rozsuwa, zachowując ich kolejność. Rzadsze rzędy mogą mieć większy odstęp między grupami. Poziome odcinki linii do dzieci otrzymują wysokość ograniczającą przecięcia z pionowymi odcinkami innych rodzin.
+
+Przed wyborem widocznych kart układ zwija rodzeństwo dalszych przodków i rozrośnięte boczne gałęzie w pokoleniu rodziców na podstawie wspólnego rodzica. Ręczne zwijanie przechodzi po wszystkich relacjach od wskazanej osoby do granicy bezpośredniej linii i najbliższych krewnych centrum. Karta zwijanej osoby pozostaje dostępna.
+
+Widok GTK otwiera się w skali 1, z kartą osoby w centrum pośrodku obszaru drzewa. Przesuwanie zapisuje punkt środka w układzie współrzędnych drzewa. Powrót do osoby wyróżnionej zeruje przesunięcie, zachowując skalę. Dopasowanie oblicza skalę i środek z granic bieżącego fragmentu drzewa.
+
+Układ grupuje ukryte dzieci według wspólnego rodzica i przypisuje je do przycisku na kartach widocznego rodzeństwa oraz rodzica. Warstwa Cairo rysuje jeden przycisk z trzema kropkami przy górnej krawędzi danej karty. Użytkownik może otworzyć nim zwiniętą gałąź, dodać brakujących członków rodziny do bieżącego widoku lub przejść do innych powiązań. W ostatnim przypadku poprzedni widoczny zbiór pomaga ustalić pierwszeństwo sąsiadów w kolejnym układzie.
 
 ## Trwałość zapisu
 

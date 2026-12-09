@@ -43,9 +43,13 @@ Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawi
 
 Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące karty małżonków. Od jej środka odchodzi wspólna linia do ich dzieci, z osobnym odgałęzieniem do każdego dziecka. Linia przerywana oznacza jawnie zapisane rodzeństwo bez znanego wspólnego rodzica. Ikona domu oznacza osobę wyróżnioną. Aby zmienić ten wybór, otwórz profil innej osoby i kliknij **Ustaw jako osobę wyróżnioną**.
 
-**Centrum** jest pokazane w nagłówku. Drzewo dobiera liczbę pokoleń i kart do rozmiaru okna. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
+**Centrum** jest pokazane w nagłówku. Drzewo pokazuje do siedmiu pokoleń, wliczając pokolenie centrum. Początkowo w każdym rzędzie mieści się do siedmiu kart, a rozwinięcie rodziny dodaje kolejne. Zmiana rozmiaru okna zmienia obszar widoku. W mniej licznych pokoleniach odstępy między rodzinami rosną, a karty małżonków pozostają blisko siebie.
 
-Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. Na dolnym pasku są także przyciski dopasowania i powrotu do osoby wyróżnionej. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
+Przycisk z trzema kropkami w górnej krawędzi karty pokazuje dalsze powiązania. Ukryte rodzeństwo można rozwinąć przy karcie dowolnego widocznego brata lub siostry albo przy karcie wspólnego rodzica. Dodane karty pojawiają się w tym samym widoku. Inne powiązania można przejrzeć, klikając przycisk, aby przenieść centrum do wskazanej osoby.
+
+Po kliknięciu karty prawym przyciskiem można zwinąć jej boczną gałąź. W przypadku małżonka osoby w centrum karta małżonka i wspólna linia pozostają widoczne. Przycisk z trzema kropkami ponownie otwiera tę gałąź.
+
+Drzewo otwiera się w domyślnym rozmiarze kart, więc część gałęzi może wykraczać poza obszar widoku. Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. **Dopasuj drzewo** mieści bieżący fragment w oknie. **Powrót do osoby wyróżnionej** przenosi jej kartę na środek przy bieżącym powiększeniu. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
 Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków i dzieci. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
 

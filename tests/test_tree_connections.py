@@ -1,10 +1,121 @@
 import unittest
 from collections import defaultdict
 
-from gnometree.tree import Layout, layout, route_connections
+from gnometree.tree import COLUMN_SPACING, ROW_SPACING, Layout, layout, route_connections
 
 
 class Connections(unittest.TestCase):
+    def test_seven_generations_can_extend_toward_either_end_of_the_tree(self):
+        graph = defaultdict(set)
+        for parent in range(10):
+            child = parent + 1
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+
+        for center, generations in ((1, range(-1, 6)), (5, range(-3, 4)), (9, range(-5, 2))):
+            with self.subTest(center=center):
+                scene = layout(graph, center, 800, 480)
+                self.assertEqual({y for _, y in scene.nodes.values()}, {n * ROW_SPACING for n in generations})
+                self.assertEqual(scene.nodes[center], (0, 0))
+
+    def test_sparse_generation_spreads_families_while_spouses_stay_together(self):
+        graph = defaultdict(set)
+        spouses = {(2, 3), (4, 5)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            2: (1,), 4: (1,), 6: (2, 3), 7: (2, 3), 8: (2, 3),
+            9: (4, 5), 10: (4, 5), 11: (4, 5),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        sparse, dense = (
+            sorted(x for x, y in scene.nodes.values() if y == level * ROW_SPACING)
+            for level in (1, 2)
+        )
+        self.assertEqual(dense[-1] - dense[0], 5 * COLUMN_SPACING)
+        self.assertLess(sparse[-1] - sparse[0], dense[-1] - dense[0])
+        for a, b in spouses:
+            self.assertEqual(abs(scene.nodes[a][0] - scene.nodes[b][0]), COLUMN_SPACING)
+        self.assertGreater(sparse[2] - sparse[1], COLUMN_SPACING)
+
+    def test_ancestors_follow_their_children_even_with_a_wide_descendant_row(self):
+        graph = defaultdict(set)
+        spouses = {(1, 2), (3, 4), (5, 6), (8, 9), (10, 11)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            1: (3, 4), 2: (5, 6), 3: (7,), 7: (8, 9), 8: (10, 11),
+            **dict.fromkeys(range(12, 19), (1, 2)),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        xs = {pid: x for pid, (x, _) in scene.nodes.items()}
+        self.assertLess(abs((xs[3] + xs[4]) / 2 - xs[1]), COLUMN_SPACING)
+        self.assertLess(abs((xs[5] + xs[6]) / 2 - xs[2]), COLUMN_SPACING)
+        self.assertEqual(xs[7], xs[3])
+        self.assertEqual((xs[8] + xs[9]) / 2, xs[7])
+        self.assertEqual((xs[10] + xs[11]) / 2, xs[8])
+        self.assertIn([(xs[7], -2 * ROW_SPACING + 38), (xs[7], -2 * ROW_SPACING + 68)], scene.solid)
+
+    def test_siblings_on_the_right_do_not_pull_both_parent_couples_to_the_left(self):
+        graph = defaultdict(set)
+        spouses = {(2, 3), (4, 5), (6, 7), (10, 11)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            1: (2, 3), 2: (4, 5), 3: (6, 7), 7: (10, 11), 8: (10, 11), 9: (10, 11),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        for owner in (7, 10):
+            with self.subTest(owner=owner):
+                scene = layout(graph, 1, 1400, 900, spouses=spouses, revealed=((owner, 8), (owner, 9)))
+                xs = {pid: x for pid, (x, _) in scene.nodes.items()}
+                left, right = (xs[4] + xs[5]) / 2, (xs[6] + xs[7]) / 2
+                self.assertEqual(left + right, xs[2] + xs[3])
+                self.assertLessEqual(max(abs(left - xs[2]), abs(right - xs[3])), COLUMN_SPACING / 2)
+                self.assertEqual([xs[p] for p in (4, 5, 6, 7, 8, 9)], sorted(xs[p] for p in (4, 5, 6, 7, 8, 9)))
+
+    def test_two_visible_spouses_can_flank_the_center(self):
+        graph = {1: {(2, 0), (3, 0)}, 2: {(1, 0)}, 3: {(1, 0)}}
+        scene = layout(
+            graph, 1, 800, 600, spouses={(1, 2), (1, 3)},
+            sexes={1: "male", 2: "female", 3: "female"},
+        )
+        self.assertEqual(sorted(scene.nodes, key=scene.nodes.get)[1], 1)
+        self.assertEqual(len(scene.solid), 2)
+        self.assertTrue(all(y == 0 for path in scene.solid for _, y in path))
+
+    def test_overlapping_family_spans_use_the_order_that_avoids_crossings(self):
+        scene = Layout(nodes={1: (0, 0), 2: (220, 0), 3: (400, ROW_SPACING), 4: (620, ROW_SPACING)})
+        graph = {1: {(3, 1)}, 2: {(4, 1)}, 3: {(1, -1)}, 4: {(2, -1)}}
+        route_connections(scene, graph, frozenset())
+        first_bus = next(end[1] for start, end in scene.solid if start == (-24, 38))
+        second_bus = next(end[1] for start, end in scene.solid if start == (196, 38))
+        self.assertGreater(first_bus, second_bus)
+
+    def test_coparents_have_separate_stems_to_the_same_children(self):
+        scene = Layout(nodes={1: (0, 0), 2: (220, 0), 3: (110, ROW_SPACING)})
+        graph = {1: {(3, 1)}, 2: {(3, 1)}, 3: {(1, -1), (2, -1)}}
+        route_connections(scene, graph, frozenset())
+        first_bus = next(end[1] for start, end in scene.solid if start == (-24, 38))
+        second_bus = next(end[1] for start, end in scene.solid if start == (196, 38))
+        self.assertEqual(first_bus, second_bus)
+        self.assertEqual(scene.solid.count([(110, first_bus), (110, ROW_SPACING - 38)]), 1)
+        self.assertTrue(all(y > 0 for path in scene.solid for _, y in path))
+
     def test_siblings_flank_a_couple_in_the_parents_row_without_recorded_sex(self):
         graph = defaultdict(set)
         for parent, child in (
@@ -86,6 +197,84 @@ class Connections(unittest.TestCase):
         self.assertEqual(collapsed.collapsed, {2})
         self.assertNotIn(6, collapsed.hidden)
 
+    def test_ancestor_siblings_are_summarized_before_their_families_are_discovered(self):
+        spouses = {(4, 5), (6, 9)}
+        graph = defaultdict(set)
+        for parent, child in (
+            (2, 1), (3, 2), (4, 3), (5, 3), (4, 6), (5, 6), (4, 7), (6, 8),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        self.assertEqual(set(scene.nodes), {1, 2, 3, 4, 5})
+        self.assertEqual(scene.hidden_siblings, {3: {6, 7}})
+        self.assertEqual(scene.hidden_children, {4: {6, 7}, 5: {6}})
+        self.assertFalse(scene.hidden)
+
+        focused = layout(graph, 3, 1400, 900, earlier=scene.nodes, spouses=spouses)
+        self.assertIn(6, focused.nodes)
+        self.assertIn(7, focused.nodes)
+        self.assertNotIn(3, focused.hidden_siblings)
+
+    def test_a_sibling_on_the_other_direct_line_keeps_their_card(self):
+        spouses = {(1, 2)}
+        graph = defaultdict(set, {1: {(2, 0)}, 2: {(1, 0)}})
+        for parent, child in ((3, 1), (4, 2), (5, 3), (5, 4), (5, 6), (6, 7)):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        self.assertEqual(set(scene.nodes), {1, 2, 3, 4, 5})
+        self.assertEqual(scene.hidden_siblings, {3: {6}, 4: {6}})
+
+    def test_both_visible_siblings_and_parents_can_expand_the_same_family(self):
+        graph = defaultdict(set)
+        for parent, child in (
+            (2, 1), (3, 10), (4, 2), (5, 2), (4, 3), (5, 3),
+            (4, 6), (5, 6), (4, 7), (5, 7), (6, 8),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        spouses = {(4, 5), (1, 10)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+
+        scene = layout(graph, 1, 400, 600, spouses=spouses)
+        self.assertEqual(scene.hidden_siblings, {2: {6, 7}, 3: {6, 7}})
+        self.assertEqual(scene.hidden_children, {4: {6, 7}, 5: {6, 7}})
+        for owner in (2, 3, 4, 5):
+            with self.subTest(owner=owner):
+                revealed = tuple((owner, pid) for pid in (6, 7))
+                expanded = layout(graph, 1, 400, 600, spouses=spouses, revealed=revealed)
+                self.assertEqual(set(expanded.nodes), set(scene.nodes) | {6, 7})
+                self.assertEqual(expanded.nodes[6][1], expanded.nodes[2][1])
+                self.assertEqual(expanded.nodes[7][1], expanded.nodes[3][1])
+                self.assertFalse(expanded.hidden_siblings)
+                self.assertFalse(expanded.hidden_children)
+                self.assertEqual(expanded, layout(graph, 1, 1600, 1000, spouses=spouses, revealed=revealed))
+
+    def test_collapsing_a_spouse_branch_keeps_the_couple_and_shared_child(self):
+        spouses = {(1, 2), (2, 5), (4, 7)}
+        graph = defaultdict(set)
+        for parent, child in ((3, 2), (3, 4), (5, 6), (2, 6), (2, 8), (1, 8)):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+
+        expanded = layout(graph, 1, 1400, 900, spouses=spouses)
+        self.assertEqual(set(expanded.nodes), set(range(1, 9)))
+        collapsed = layout(graph, 1, 1400, 900, spouses=spouses, collapsed={2})
+        self.assertEqual(set(collapsed.nodes), {1, 2, 8})
+        self.assertEqual(collapsed.collapsed, {2})
+        self.assertEqual(collapsed.hidden_children, {2: {6}})
+
     def test_shared_bus_only_for_children_of_both_spouses(self):
         graph = defaultdict(set)
         for parent, child in ((1, 3), (2, 3), (1, 4), (2, 4), (1, 5)):
@@ -134,7 +323,7 @@ class Connections(unittest.TestCase):
                 self.assertLess(scene.nodes[5][0], 0)
                 self.assertGreater(scene.nodes[15][0], 0)
 
-    def test_narrow_view_shows_both_families_and_can_reveal_siblings(self):
+    def test_resizing_keeps_both_families_and_card_positions(self):
         graph = {
             1: {(2, 0), (3, 0), (4, -1), (5, -1)},
             2: {(1, 0), (6, -1), (7, -1)},
@@ -143,10 +332,8 @@ class Connections(unittest.TestCase):
         }
         spouse = {(1, 2)}
         scene = layout(graph, 1, 400, 600, spouses=spouse)
-        self.assertEqual(set(scene.nodes), {1, 2, 4, 6})
-        self.assertIn(1, scene.hidden)
-        revealed = layout(graph, 1, 400, 600, page=1, earlier=scene.nodes, spouses=spouse)
-        self.assertIn(3, revealed.nodes)
+        self.assertEqual(set(scene.nodes), set(graph))
+        self.assertEqual(scene, layout(graph, 1, 1400, 900, spouses=spouse))
 
     def test_siblings_keep_distinct_style(self):
         graph = {1: {(2, 0)}, 2: {(1, 0)}}
