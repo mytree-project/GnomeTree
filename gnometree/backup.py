@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from .database import MIGRATIONS, migrate
 from .dates import GeneDate
-from .media import managed_path
+from .media import MEDIA_DIGESTS, managed_path
 
 
 def outside(store, location):
@@ -27,7 +27,7 @@ def backup(store, destination):
         db = sqlite3.connect(tmp / "archive.sqlite")
         try:
             store.db.backup(db)
-            hashes = list(db.execute("SELECT digest FROM media"))
+            hashes = list(db.execute(MEDIA_DIGESTS))
         finally:
             db.close()
         with ZipFile(tmp / "archive.zip", "w", ZIP_DEFLATED) as z:
@@ -80,7 +80,7 @@ def restore(store, source):
                 for row in check.execute("SELECT * FROM genealogical_date"):
                     GeneDate.from_row(row)
                 migrate(check)
-                for (digest,) in check.execute("SELECT digest FROM media"):
+                for (digest,) in check.execute(MEDIA_DIGESTS):
                     path = managed_path(stage, digest)
                     unpack("media/" + digest, path)
                     with path.open("rb") as f:

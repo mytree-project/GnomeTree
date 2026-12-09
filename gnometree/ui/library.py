@@ -1,7 +1,10 @@
+import cairo
+
 from ..family import name
 from .gtk import Gdk, GdkPixbuf, GLib, Gtk, Pango, Poppler
 from .widgets import (
     Dialog,
+    ERRORS,
     box,
     button,
     choose,
@@ -79,7 +82,7 @@ class MediaPage(Gtk.Box):
         def imported(path):
             mid = self.win.import_validated(path)
             self.win.changed()
-            self.win.medium(mid)
+            self.win.medium(mid, editing=True)
 
         choose_file(self.win, "Importuj obraz lub PDF", imported)
 
@@ -125,12 +128,7 @@ class Preview(Gtk.DrawingArea):
         self.pic = self.pdf = None
         self.page = 0
         if item["type"] == "image":
-            image_path = str(path)
-            _, width, height = GdkPixbuf.Pixbuf.get_file_info(image_path)
-            max_size = 4096
-            self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                image_path, min(width or max_size, max_size), min(height or max_size, max_size), True
-            )
+            self.load_image(path)
         else:
             self.pdf = Poppler.Document.new_from_file(path.as_uri(), None)
         self.zoom = 1.0
@@ -160,6 +158,14 @@ class Preview(Gtk.DrawingArea):
         )
         wheel.connect("scroll", self.scroll)
         self.add_controller(wheel)
+
+    def load_image(self, path):
+        image_path = str(path)
+        _, width, height = GdkPixbuf.Pixbuf.get_file_info(image_path)
+        scale = min(1, 4096 / max(width, height, 1))
+        self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+            image_path, max(1, round(width * scale)), max(1, round(height * scale)), True
+        )
 
     def fit(self):
         self.zoom = 1.0
@@ -215,6 +221,20 @@ class Preview(Gtk.DrawingArea):
             Gdk.cairo_set_source_pixbuf(cr, self.pic, 0, 0)
             cr.paint()
         cr.restore()
+        if self.mode == "crop":
+            if self.draft:
+                left, top, rw, rh = self.draft
+                cr.rectangle(x, y, ww, hh)
+                cr.rectangle(x + left * ww, y + top * hh, rw * ww, rh * hh)
+                # The even-odd rule leaves the selected rectangle undimmed.
+                cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+                cr.set_source_rgba(0, 0, 0, 0.55)
+                cr.fill()
+                cr.rectangle(x + left * ww, y + top * hh, rw * ww, rh * hh)
+                cr.set_source_rgb(1, 1, 1)
+                cr.set_line_width(2)
+                cr.stroke()
+            return
         annotations = self.d.annotations if self.show_annotations else ()
         rectangles = [tuple(a[k] for k in ("x", "y", "w", "h")) for a in annotations]
         if self.draft:
@@ -237,6 +257,8 @@ class Preview(Gtk.DrawingArea):
         self.origin = (x, y)
         nx, ny = self.normalized(x, y)
         self.started = self.mode and 0 <= nx <= 1 and 0 <= ny <= 1
+        if self.started and self.mode == "crop":
+            self.d.apply_crop.set_sensitive(False)
 
     def update(self, _g, dx, dy):
         if not self.mode:
@@ -257,6 +279,12 @@ class Preview(Gtk.DrawingArea):
         self.update(g, dx, dy)
         self.started = False
         rect, aid = self.draft, self.edit_id
+        if self.mode == "crop":
+            valid = rect and rect[2] * self.bounds[2] > 3 and rect[3] * self.bounds[3] > 3
+            self.draft = rect if valid else None
+            self.d.apply_crop.set_sensitive(bool(self.draft))
+            self.queue_draw()
+            return
         self.draft = None
         if rect and abs(dx) > 3 and abs(dy) > 3:
             self.dragged = True
@@ -286,7 +314,7 @@ class Preview(Gtk.DrawingArea):
 
 
 class MediaDialog(Dialog):
-    def __init__(self, win, mid):
+    def __init__(self, win, mid, *, editing=False):
         self.mid = mid
         item = win.lib.item(mid)
         super().__init__(win, item["name"], 1040, 1000, "Zamknij")
@@ -320,6 +348,7 @@ class MediaDialog(Dialog):
         bar = box(False)
         self.body.append(bar)
         self.tag_btn = None
+        self.image_tools = None
         if self.preview.pdf:
             self.page_label = label("")
             bar.append(
@@ -332,14 +361,40 @@ class MediaDialog(Dialog):
             show_annotations = Gtk.CheckButton(label="Pokaż oznaczenia na zdjęciu", active=True)
             show_annotations.connect("toggled", self.toggle_annotations)
             bar.append(show_annotations)
-            self.tag_btn = button("Zaznacz osobę na zdjęciu", lambda: self.mode(not self.preview.mode))
+            self.image_tools = box(False)
+            for caption, icon, clockwise in (
+                ("Obróć o 90° w lewo", "object-rotate-left-symbolic", False),
+                ("Obróć o 90° w prawo", "object-rotate-right-symbolic", True),
+            ):
+                control = button(
+                    caption, lambda cw=clockwise: self.edit_image(clockwise=cw), "flat", icon
+                )
+                control.update_property([Gtk.AccessibleProperty.LABEL], [caption])
+                self.image_tools.append(control)
+            self.crop_btn = button("Kadruj", self.toggle_crop)
+            self.image_tools.append(self.crop_btn)
+            self.apply_crop = button("Zastosuj kadr", self.edit_image, "suggested-action")
+            self.apply_crop.set_visible(False)
+            self.image_tools.append(self.apply_crop)
+            self.body.append(self.image_tools)
+            self.crop_hint = label("Przeciągnij po obrazie, aby wybrać kadr.", "dim-label", True)
+            self.crop_hint.set_visible(False)
+            self.body.append(self.crop_hint)
+            self.tag_btn = button(
+                "Zaznacz osobę na zdjęciu", lambda: self.mode(self.preview.mode is not True)
+            )
             self.tag_btn.set_halign(Gtk.Align.START)
             self.tag_btn.set_visible(False)
             self.body.append(self.tag_btn)
         self.links = box()
         self.body.append(self.links)
         self.edit_button.connect("toggled", self.toggle_editing)
-        self.refresh()
+        if self.image_tools is not None:
+            self.image_tools.set_visible(False)
+        if editing:
+            self.edit_button.set_active(True)
+        else:
+            self.refresh()
 
     def toggle_editing(self, toggle):
         editing = toggle.get_active()
@@ -348,10 +403,59 @@ class MediaDialog(Dialog):
         toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
         self.rename_button.set_visible(editing)
         if self.tag_btn is not None:
+            self.image_tools.set_visible(editing)
             self.tag_btn.set_visible(editing)
             if not editing:
                 self.mode(False)
         self.refresh()
+
+    def toggle_crop(self):
+        cropping = self.preview.mode != "crop"
+        self.mode("crop" if cropping else False)
+        if cropping:
+            self.preview.fit()
+
+    def edit_image(self, *, clockwise=None):
+        try:
+            pix = GdkPixbuf.Pixbuf.new_from_file(str(self.win.lib.path(self.mid)))
+            width, height = pix.get_width(), pix.get_height()
+            if clockwise is None:
+                if self.preview.mode != "crop" or self.preview.draft is None:
+                    return
+                x, y, w, h = self.preview.draft
+                left, top = min(width - 1, round(x * width)), min(height - 1, round(y * height))
+                right = min(width, max(left + 1, round((x + w) * width)))
+                bottom = min(height, max(top + 1, round((y + h) * height)))
+                edited = pix.new_subpixbuf(left, top, right - left, bottom - top)
+
+                def transform(x1, y1, x2, y2):
+                    return x1 - left, y1 - top, x2 - left, y2 - top
+            else:
+                rotation = (
+                    GdkPixbuf.PixbufRotation.CLOCKWISE if clockwise
+                    else GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE
+                )
+                edited = pix.rotate_simple(rotation)
+
+                def transform(x1, y1, x2, y2):
+                    if clockwise:
+                        return height - y2, x1, height - y1, x2
+                    return y1, width - x2, y2, width - x1
+
+            _, png = edited.save_to_bufferv("png", [], [])
+            self.win.lib.save_image_edit(
+                self.mid, png, (width, height), (edited.get_width(), edited.get_height()), transform
+            )
+            self.preview.load_image(self.win.lib.path(self.mid))
+        except ERRORS as exc:
+            self.error.set_label(str(exc))
+            self.error.set_visible(True)
+            return
+        self.error.set_visible(False)
+        self.mode(False)
+        self.preview.fit()
+        self.refresh()
+        self.win.changed()
 
     def toggle_annotations(self, toggle):
         self.preview.show_annotations = toggle.get_active()
@@ -387,8 +491,19 @@ class MediaDialog(Dialog):
         self.preview.draft = None
         self.preview.queue_draw()
         self.preview.set_cursor_from_name("crosshair" if on else "default")
+        cropping = on == "crop"
+        self.crop_btn.set_label("Anuluj kadrowanie" if cropping else "Kadruj")
+        if cropping:
+            hint = "Przeciągnij po obrazie, aby wybrać kadr."
+            if self.annotations:
+                hint += " Oznaczenia całkowicie poza kadrem zostaną usunięte."
+            self.crop_hint.set_label(hint)
+        self.crop_hint.set_visible(cropping)
+        self.apply_crop.set_visible(cropping)
+        self.apply_crop.set_sensitive(False)
         self.tag_btn.set_label(
-            "Przeciągnij prostokąt na zdjęciu · Anuluj" if on else "Zaznacz osobę na zdjęciu"
+            "Przeciągnij prostokąt na zdjęciu · Anuluj" if on is True
+            else "Zaznacz osobę na zdjęciu"
         )
         if on:
             self.preview.grab_focus()

@@ -304,8 +304,8 @@ class Window(Adw.ApplicationWindow):
     def event_detail(self, eid):
         return EventDetails(self, eid).open()
 
-    def medium(self, mid):
-        return self.guarded(lambda: MediaDialog(self, mid).open())
+    def medium(self, mid, *, editing=False):
+        return self.guarded(lambda: MediaDialog(self, mid, editing=editing).open())
 
     def backup(self):
         def save(path):
