@@ -1,10 +1,11 @@
+import math
 from pathlib import Path
 
 from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
-from ..tree import Navigation
+from ..tree import ANCESTORS, DESCENDANTS, Navigation
 from .canvas import TreeCanvas, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
@@ -40,6 +41,26 @@ def motif(area, cr, w, h):
         cr.move_to(x, y + 3)
         cr.line_to(x + 8, y + 3)
         cr.stroke()
+
+
+def tree_view_icon(area, cr, width, height, canvas):
+    color = area.get_color()
+    cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+    cr.translate(width / 2, height / 2)
+    if not canvas.horizontal:
+        # Point the two parent nodes to the right for the horizontal layout.
+        cr.rotate(math.pi / 2)
+    cr.set_line_width(1.6)
+    cr.move_to(-7, -4)
+    cr.line_to(-7, 0)
+    cr.line_to(7, 0)
+    cr.line_to(7, -4)
+    cr.move_to(0, 0)
+    cr.line_to(0, 4)
+    cr.stroke()
+    for x, y in ((-7, -7), (7, -7), (0, 7)):
+        rounded(cr, x - 3, y - 3, 6, 6, 1.2)
+        cr.fill()
 
 
 class Window(Adw.ApplicationWindow):
@@ -137,6 +158,18 @@ class Window(Adw.ApplicationWindow):
         first.set_margin_top(10)
         self.empty.append(first)
         surface.add_overlay(self.empty)
+        self.tree_view = box(False, 0, 12)
+        self.tree_view.set_halign(Gtk.Align.END)
+        self.tree_view.set_valign(Gtk.Align.START)
+        self.tree_view.add_css_class("overlay-tools")
+        self.tree_view_button = Gtk.Button(css_classes=["flat", "image-button"])
+        icon = Gtk.DrawingArea(content_width=24, content_height=24)
+        icon.set_draw_func(tree_view_icon, self.canvas)
+        self.tree_view_button.set_child(icon)
+        self.tree_view_button.connect("clicked", self.switch_tree_view)
+        self.tree_view.append(self.tree_view_button)
+        self.update_tree_view_button()
+        surface.add_overlay(self.tree_view)
         self.tools = box(False, 2, 12)
         self.tools.set_halign(Gtk.Align.CENTER)
         self.tools.set_valign(Gtk.Align.END)
@@ -153,8 +186,48 @@ class Window(Adw.ApplicationWindow):
         ):
             self.tools.append(button(title, fn, "flat", icon))
         surface.add_overlay(self.tools)
+        self.generation_controls = {}
+        for direction, side, relatives in (
+            (DESCENDANTS, Gtk.Align.START, "potomków"),
+            (ANCESTORS, Gtk.Align.END, "przodków"),
+        ):
+            controls = box(spacing=2, margin=12)
+            controls.set_halign(side)
+            controls.set_valign(Gtk.Align.CENTER)
+            controls.add_css_class("overlay-tools")
+            buttons = []
+            for step, icon, title in (
+                (1, "list-add-symbolic", f"Pokaż kolejne pokolenie {relatives}"),
+                (-1, "list-remove-symbolic", f"Ukryj ostatnie pokolenie {relatives}"),
+            ):
+                action = button(
+                    title, lambda d=direction, s=step: self.canvas.change_generation_depth(d, s),
+                    "flat", icon,
+                )
+                action.update_property([Gtk.AccessibleProperty.LABEL], [title])
+                controls.append(action)
+                buttons.append(action)
+            self.generation_controls[direction] = (controls, *buttons)
+            surface.add_overlay(controls)
         page.append(surface)
         return page
+
+    def switch_tree_view(self, _button):
+        self.canvas.set_horizontal(not self.canvas.horizontal)
+        self.update_tree_view_button()
+        self.tree_heading()
+
+    def update_tree_view_button(self):
+        title = "Włącz drzewo pionowe" if self.canvas.horizontal else "Włącz poziomą klepsydrę"
+        self.tree_view_button.set_tooltip_text(title)
+        self.tree_view_button.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        self.tree_view_button.get_child().queue_draw()
+
+    def update_generation_controls(self, generations):
+        for direction, (_, expand, collapse) in self.generation_controls.items():
+            depth, can_expand = generations.get(direction, (0, False))
+            expand.set_sensitive(can_expand)
+            collapse.set_sensitive(depth > 0)
 
     def people_page(self):
         page = box(spacing=4)
@@ -258,9 +331,12 @@ class Window(Adw.ApplicationWindow):
         self.map_page.focus(event)
 
     def focus_person(self, pid, more=False):
+        changed = pid != self.nav.center
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
         self.canvas.recenter()
+        if self.canvas.horizontal and changed:
+            self.canvas.refresh_hourglass()
         self.tree_heading()
         if self.nav.detail:
             self.details.render(self.nav.detail)
@@ -281,9 +357,12 @@ class Window(Adw.ApplicationWindow):
             if self.nav.center
             else "Archiwum rodzinne"
         )
+        self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))
         self.empty.set_visible(not self.nav.center)
         self.tools.set_visible(bool(self.nav.center))
+        for controls, *_ in self.generation_controls.values():
+            controls.set_visible(bool(self.nav.center and self.canvas.horizontal))
 
     def changed(self, detail=None):
         if not self.store.person(self.nav.center):

@@ -8,6 +8,10 @@ COLUMN_SPACING = 218
 ROW_SPACING = 156
 VISIBLE_GENERATIONS = 7
 CARDS_PER_ROW = 7
+ANCESTORS, DESCENDANTS = -1, 1
+HOURGLASS_COLUMN_SPACING = 270
+HOURGLASS_ROW_SPACING = 120
+INITIAL_HOURGLASS_DEPTH = 3
 
 
 @dataclass
@@ -18,6 +22,7 @@ class Navigation:
     earlier: frozenset = frozenset()
     collapsed: frozenset = frozenset()
     revealed: tuple = ()
+    hourglass_depths: dict = field(default_factory=dict)
 
     def inspect(self, pid):
         self.detail = pid
@@ -25,6 +30,7 @@ class Navigation:
     def focus(self, pid, more=False, visible=()):
         if self.center != pid:
             self.revealed = ()
+            self.hourglass_depths.clear()
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
@@ -48,6 +54,120 @@ class Layout:
     collapsed: set = field(default_factory=set)
     hidden_siblings: dict = field(default_factory=dict)
     hidden_children: dict = field(default_factory=dict)
+
+    def person_id(self, node):
+        return node
+
+    def focus_node(self, pid):
+        return pid
+
+
+@dataclass
+class HourglassLayout(Layout):
+    generations: dict = field(default_factory=dict)
+
+    def person_id(self, node):
+        return node[0]
+
+    def focus_node(self, pid):
+        return pid, 0
+
+
+def layout_hourglass(graph, center, depths=None, *, names=None):
+    out = HourglassLayout()
+    if center is None:
+        return out
+    depths = depths or {}
+    names = names or {}
+    out.nodes[center, 0] = (0, 0)
+
+    def person_key(pid):
+        return names.get(pid, ()), pid
+
+    def next_generation(people, direction):
+        links = defaultdict(list)
+        for pid in people:
+            relatives = (other for other, step in graph.get(pid, ()) if step == direction and other != center)
+            for other in sorted(relatives, key=person_key):
+                links[other].append(pid)
+        return links
+
+    for direction in (ANCESTORS, DESCENDANTS):
+        columns = [{center: ()}]
+        links = next_generation(columns[0], direction)
+        while links and len(columns) <= depths.get(direction, INITIAL_HOURGLASS_DEPTH):
+            columns.append(links)
+            links = next_generation(links, direction)
+        out.generations[direction] = len(columns) - 1, bool(links)
+
+        if direction == ANCESTORS:
+            rows = hourglass_ancestor_rows(columns, center)
+        else:
+            rows = [{center: 0}]
+            for column in columns[1:]:
+                anchors = {
+                    pid: sum(rows[-1][source] for source in sources) / len(sources)
+                    for pid, sources in column.items()
+                }
+                ordered = sorted(column, key=lambda pid: (anchors[pid], person_key(pid)))
+                rows.append(space_hourglass_column(ordered, anchors))
+
+        origin = rows[0][center]
+        for depth, column in enumerate(columns[1:], 1):
+            generation = depth * direction
+            x = -generation * HOURGLASS_COLUMN_SPACING
+            nearer_x = x + direction * HOURGLASS_COLUMN_SPACING
+            start = nearer_x - direction * 90
+            end = x + direction * 90
+            # A relative reached through paths of different lengths has a card in each column.
+            for pid, sources in column.items():
+                y = rows[depth][pid] - origin
+                out.nodes[pid, generation] = (x, y)
+                for source in sources:
+                    source_y = rows[depth - 1][source] - origin
+                    out.solid.append([
+                        (start, source_y), (start - direction * 12, source_y),
+                        (end + direction * 12, y), (end, y),
+                    ])
+    return out
+
+
+def hourglass_ancestor_rows(columns, center):
+    parents = defaultdict(list)
+    branches = defaultdict(list)
+    for depth, column in enumerate(columns[1:], 1):
+        for parent, children in column.items():
+            for child in children:
+                parents[child, depth - 1].append(parent)
+            # A shared ancestor needs one slot. Every child still connects to that card.
+            branches[children[0], depth - 1].append((parent, depth))
+
+    slots = {}
+    pending = [(center, 0)]
+    while pending:
+        node = pending.pop()
+        if branch := branches.get(node):
+            pending.extend(reversed(branch))
+        else:
+            # Reserve space where a line ends, even if other lines reach farther.
+            slots[node] = len(slots) * HOURGLASS_ROW_SPACING
+
+    rows = [{} for _ in columns]
+    for depth in reversed(range(len(columns))):
+        anchors = {}
+        for pid in columns[depth]:
+            heights = [rows[depth + 1][parent] for parent in parents[pid, depth]]
+            anchors[pid] = sum(heights) / len(heights) if heights else slots[pid, depth]
+        # Shared parents can give multiple children the same center, so keep their cards apart.
+        rows[depth] = space_hourglass_column(sorted(anchors, key=anchors.get), anchors)
+    return rows
+
+
+def space_hourglass_column(ordered, anchors):
+    return align_families(
+        [(pid,) for pid in ordered], [anchors[pid] for pid in ordered], 0,
+        spacing=HOURGLASS_ROW_SPACING,
+    )
 
 
 def lineal_relatives(graph, pid, directions=(-1, 1)):
@@ -410,8 +530,8 @@ def mark_hidden_families(scene, graph, parents_in_graph, spouses):
     scene.hidden_siblings = dict(siblings)
 
 
-def align_families(blocks, targets, extra_gap):
-    positions = row_positions(blocks, extra_gap)
+def align_families(blocks, targets, extra_gap, *, spacing=COLUMN_SPACING):
+    positions = row_positions(blocks, extra_gap, spacing=spacing)
     # Offsets from the compact row must be nondecreasing to keep cards apart.
     # When consecutive families would overlap, they share their average offset.
     runs = []
@@ -449,13 +569,13 @@ def align_families(blocks, targets, extra_gap):
     return positions
 
 
-def row_positions(blocks, extra_gap=0):
+def row_positions(blocks, extra_gap=0, *, spacing=COLUMN_SPACING):
     positions = {}
     x = 0
     for block in blocks:
         for pid in block:
             positions[pid] = x
-            x += COLUMN_SPACING
+            x += spacing
         x += extra_gap
     return positions
 

@@ -49,7 +49,9 @@ Przycisk z trzema kropkami w górnej krawędzi karty pokazuje dalsze powiązania
 
 Po kliknięciu karty prawym przyciskiem można zwinąć jej boczną gałąź. W przypadku małżonka osoby w centrum karta małżonka i wspólna linia pozostają widoczne. Przycisk z trzema kropkami ponownie otwiera tę gałąź.
 
-Drzewo otwiera się w domyślnym rozmiarze kart, więc część gałęzi może wykraczać poza obszar widoku. Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. **Dopasuj drzewo** mieści bieżący fragment w oknie. **Powrót do osoby wyróżnionej** przenosi jej kartę na środek przy bieżącym powiększeniu. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
+Ikona w prawym górnym rogu obszaru drzewa przełącza między układem pionowym a poziomą klepsydrą. Ikona pokazuje układ, który włączy się po kliknięciu. W klepsydrze bezpośredni potomkowie są po lewej, a bezpośredni przodkowie po prawej. Każda kolumna odpowiada jednemu pokoleniu. Początkowo widać do trzech pokoleń po każdej stronie osoby w centrum. Przyciski **+** i **−** przy krawędziach dodają lub ukrywają po jednym pokoleniu po danej stronie.
+
+Drzewo pionowe otwiera się w domyślnym rozmiarze kart, więc część gałęzi może wykraczać poza obszar widoku. Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. **Dopasuj drzewo** mieści bieżący fragment w oknie. **Powrót do osoby wyróżnionej** przenosi jej kartę na środek przy bieżącym powiększeniu. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
 Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków i dzieci. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
 

@@ -2,7 +2,7 @@ import math
 
 from ..dates import GeneDate
 from ..family import ACTIONS, name, person_initials
-from ..tree import branch_relatives, layout
+from ..tree import branch_relatives, layout, layout_hourglass
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .portrait import portrait_pixbuf
 from .widgets import box, button
@@ -90,6 +90,7 @@ class TreeCanvas(Gtk.DrawingArea):
         self.cards = {}
         self.scene = None
         self.viewport = None
+        self.horizontal = False
         self.add_owner = None
         self.relation_buttons = {}
         self.set_draw_func(self.draw)
@@ -125,7 +126,33 @@ class TreeCanvas(Gtk.DrawingArea):
         self.cards.clear()
         self.close_add()
         self.viewport = None
+        if self.horizontal:
+            self.refresh_hourglass()
         self.queue_draw()
+
+    def set_horizontal(self, horizontal):
+        self.horizontal = horizontal
+        if self.pop:
+            self.pop.popdown()
+        self.viewport = None
+        self.recenter(reset_scale=True)
+        if horizontal:
+            self.refresh_hourglass()
+            self.fit()
+        else:
+            self.scene = None
+
+    def refresh_hourglass(self):
+        nav = self.win.nav
+        self.scene = layout_hourglass(self.graph, nav.center, nav.hourglass_depths, names=self.names)
+        self.win.update_generation_controls(self.scene.generations)
+
+    def change_generation_depth(self, direction, step):
+        depth, can_expand = self.scene.generations[direction]
+        if (step > 0 and can_expand) or (step < 0 and depth > 0):
+            self.win.nav.hourglass_depths[direction] = depth + step
+            self.refresh_hourglass()
+            self.fit()
 
     def fit(self):
         self.close_add()
@@ -151,7 +178,7 @@ class TreeCanvas(Gtk.DrawingArea):
     def drag_begin(self, *args):
         self.origin = self.view_center
         if self.origin is None and self.scene:
-            self.origin = self.scene.nodes.get(self.win.nav.center)
+            self.origin = self.scene.nodes.get(self.scene.focus_node(self.win.nav.center))
         self.moved = False
 
     def drag_move(self, _g, dx, dy):
@@ -182,11 +209,12 @@ class TreeCanvas(Gtk.DrawingArea):
         self.add_owner = None
         self.relation_buttons.clear()
 
-    def toggle_add(self, pid):
-        was_open = self.add_owner == pid
+    def toggle_add(self, node):
+        was_open = self.add_owner == node
         self.close_add()
         if not was_open:
-            self.add_owner = pid
+            self.add_owner = node
+            pid = self.scene.person_id(node)
             side = -109 if self.sexes[pid] == "female" else 109
             self.relation_buttons = {
                 "father": (-40, -54), "mother": (40, -54),
@@ -214,7 +242,7 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.fill()
         nav = self.win.nav
         key = (nav.center, nav.page, nav.earlier, nav.collapsed, nav.revealed)
-        if key != self.viewport:
+        if not self.horizontal and key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
                 sexes=self.sexes, names=self.names, births=self.births, collapsed=nav.collapsed,
@@ -222,18 +250,19 @@ class TreeCanvas(Gtk.DrawingArea):
             )
             self.viewport = key
         scene = self.scene
-        if not scene.nodes:
+        if not scene or not scene.nodes:
             return
         if self.fit_requested:
             xs, ys = zip(*scene.nodes.values())
             self.scale = min(
                 DEFAULT_SCALE,
-                max(1, w - 32) / (max(xs) - min(xs) + 248),
+                max(1, w - (112 if self.horizontal else 32)) / (max(xs) - min(xs) + 248),
                 max(1, h - TOOLS_HEIGHT - 38) / (max(ys) - min(ys) + 146),
             )
             self.view_center = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
             self.fit_requested = False
-        cx, cy = self.view_center or scene.nodes[nav.center]
+        focus = scene.focus_node(nav.center)
+        cx, cy = self.view_center or scene.nodes[focus]
         self.ox = w / 2 - cx * self.scale
         self.oy = (h - TOOLS_HEIGHT) / 2 - cy * self.scale
         cr.translate(self.ox, self.oy)
@@ -248,7 +277,8 @@ class TreeCanvas(Gtk.DrawingArea):
                     cr.line_to(*point)
             cr.stroke()
         cr.set_dash([])
-        for pid, (x, y) in scene.nodes.items():
+        for node, (x, y) in scene.nodes.items():
+            pid = scene.person_id(node)
             text, dates, pic, initials = self.card(pid)
             rounded(cr, x - 90, y - 38, 180, 76, 11)
             ink(cr, card)
@@ -272,7 +302,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 centered_text(cr, initials, x - 64, y, "Cantarell Bold", 14)
             cr.restore()
             title = card_label(cr, text, 13, bold=True, lines=2)
-            if len(dates) == 2 and title.get_line_count() == 2 and self.more_action(pid):
+            if len(dates) == 2 and title.get_line_count() == 2 and self.more_action(node):
                 title_width = MORE_MARKER_X - CARD_BUTTON_RADIUS - CARD_TEXT_X - 4
                 title = card_label(cr, text, 13, bold=True, lines=2, width=title_width)
             labels = [(title, fg)]
@@ -297,9 +327,9 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.close_path()
                 cr.fill()
 
-        for pid, (x, y) in scene.nodes.items():
-            icon_button(cr, x, y + ADD_Y, CARD_BUTTON_RADIUS, "−" if pid == self.add_owner else "+", card, accent)
-            if self.more_action(pid):
+        for node, (x, y) in scene.nodes.items():
+            icon_button(cr, x, y + ADD_Y, CARD_BUTTON_RADIUS, "−" if node == self.add_owner else "+", card, accent)
+            if self.more_action(node):
                 icon_button(cr, x + MORE_MARKER_X, y + MORE_MARKER_Y, CARD_BUTTON_RADIUS, "…", card, accent)
         if self.add_owner in scene.nodes:
             x, y = scene.nodes[self.add_owner]
@@ -323,40 +353,40 @@ class TreeCanvas(Gtk.DrawingArea):
             for action, (dx, dy) in self.relation_buttons.items():
                 if math.hypot(xx - x - dx, yy - y - dy) <= RELATION_RADIUS:
                     return self.add_owner, action
-        for pid, (x, y) in self.scene.nodes.items():
+        for node, (x, y) in self.scene.nodes.items():
             if math.hypot(xx - x, yy - y - ADD_Y) <= CARD_BUTTON_RADIUS:
-                return pid, "add"
-            action = self.more_action(pid)
+                return node, "add"
+            action = self.more_action(node)
             if action and math.hypot(
                 xx - x - MORE_MARKER_X, yy - y - MORE_MARKER_Y,
             ) <= CARD_BUTTON_RADIUS:
-                return pid, action
+                return node, action
             if abs(xx - x) <= 90 and abs(yy - y) <= 38:
-                return pid, "card"
+                return node, "card"
         return None, None
 
     def tooltip(self, _w, x, y, _keyboard, t):
-        pid, kind = self.target(x, y)
-        if pid:
+        node, kind = self.target(x, y)
+        if node is not None:
             labels = {
                 **ACTIONS, "expand": "Rozwiń gałąź",
-                "add": "Zamknij akcje" if pid == self.add_owner else "Dodaj krewnego",
+                "add": "Zamknij akcje" if node == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
-                title, dates, *_ = self.card(pid)
+                title, dates, *_ = self.card(self.scene.person_id(node))
                 t.set_text("\n".join([title, *dates]))
             elif kind == "more":
                 families = [
-                    f"{label} ({len(people[pid])})"
+                    f"{label} ({len(people[node])})"
                     for label, people in (
                         ("rodzeństwo", self.scene.hidden_siblings), ("dzieci", self.scene.hidden_children)
                     )
-                    if pid in people
+                    if node in people
                 ]
                 t.set_text("Pokaż " + (" i ".join(families) if families else "dalsze powiązania"))
             else:
                 t.set_text(labels[kind])
-        return bool(pid)
+        return node is not None
 
     def toggle_branch(self, pid):
         if self.pop:
@@ -368,12 +398,15 @@ class TreeCanvas(Gtk.DrawingArea):
         mouse_button = g.get_current_button()
         if getattr(self, "moved", False) and mouse_button == 1:
             return
-        pid, kind = self.target(x, y)
+        node, kind = self.target(x, y)
         if kind == "add" and mouse_button != 3:
-            self.toggle_add(pid)
+            self.toggle_add(node)
             return
         self.close_add()
         self.queue_draw()
+        if node is None:
+            return
+        pid = self.scene.person_id(node)
         if kind == "expand":
             self.toggle_branch(pid)
         elif kind == "more":
@@ -388,6 +421,8 @@ class TreeCanvas(Gtk.DrawingArea):
             else:
                 self.win.focus_person(pid, True)
         elif kind == "card" and mouse_button == 3:
+            if self.horizontal:
+                return
             nav = self.win.nav
             buttons = []
             if branch_relatives(self.graph, nav.center, pid):
