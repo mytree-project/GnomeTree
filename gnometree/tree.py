@@ -36,11 +36,12 @@ class Layout:
     siblings: list = field(default_factory=list)
     hidden: set = field(default_factory=set)
     collapsed: set = field(default_factory=set)
+    ancestor_siblings: dict = field(default_factory=dict)
 
 
-def lineal_relatives(graph, pid):
+def lineal_relatives(graph, pid, directions=(-1, 1)):
     relatives = set()
-    for direction in (-1, 1):
+    for direction in directions:
         seen = {pid}
         pending = [pid]
         while pending:
@@ -52,6 +53,32 @@ def lineal_relatives(graph, pid):
     return relatives
 
 
+def summarized_ancestor_siblings(graph, central, spouses, concealed):
+    ancestors = set().union(*(lineal_relatives(graph, p, (-1,)) for p in central))
+    owners = ancestors - set(central) - concealed
+    if not owners:
+        return {}
+    descendants = set().union(*(lineal_relatives(graph, p, (1,)) for p in central))
+    parents = {p for person in central for p, step in graph.get(person, ()) if step == -1}
+    protected = ancestors | descendants | set(central) | concealed
+
+    groups = {}
+    for person in sorted(owners):
+        siblings = {
+            child
+            for parent, step in graph.get(person, ()) if step == -1
+            for child, delta in graph.get(parent, ()) if delta == 1 and child not in protected
+        }
+        # Keep simple groups around the parents readable at a glance. Farther
+        # up the tree, or when a branch has its own family, use a single marker.
+        if siblings and (person not in parents or any(
+            delta == 1 or (delta == 0 and tuple(sorted((sibling, other))) in spouses)
+            for sibling in siblings for other, delta in graph.get(sibling, ())
+        )):
+            groups[person] = siblings
+    return groups
+
+
 def layout(
     graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
     sexes=None, names=None, births=None, collapsed=frozenset(),
@@ -60,6 +87,7 @@ def layout(
     if center is None:
         return out
     concealed = set()
+    summarized = set()
     active = set()
     if collapsed:
         protected = lineal_relatives(graph, center) | {center}
@@ -81,7 +109,10 @@ def layout(
 
     def neighbors(pid, delta):
         options = sorted(
-            (p for p, step in graph.get(pid, ()) if step == delta and p not in concealed),
+            (
+                p for p, step in graph.get(pid, ())
+                if step == delta and p not in concealed and p not in summarized
+            ),
             key=person_key,
         )
         if pid == center and options:
@@ -101,6 +132,10 @@ def layout(
     if partner is not None:
         central.append(partner)
         central.sort(key=lambda pid: (sex_key(pid), person_key(pid)))
+
+    sibling_groups = summarized_ancestor_siblings(graph, central, spouses, concealed)
+    for siblings in sibling_groups.values():
+        summarized.update(siblings)
 
     def collect(first, last):
         levels = defaultdict(list, {0: central.copy()})
@@ -283,7 +318,12 @@ def layout(
             for pid, x in positions.items():
                 out.nodes[pid] = (x, level * ROW_SPACING)
 
-    route_connections(out, graph, spouses, concealed)
+    represented = set()
+    for person, siblings in sibling_groups.items():
+        if person in out.nodes:
+            out.ancestor_siblings[person] = len(siblings)
+            represented.update(siblings)
+    route_connections(out, graph, spouses, concealed | represented)
     out.collapsed = active.intersection(out.nodes)
     return out
 

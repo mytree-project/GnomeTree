@@ -45,6 +45,8 @@ Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące k
 
 **Centrum** jest pokazane w nagłówku. Drzewo pokazuje do siedmiu pokoleń, wliczając pokolenie centrum. Szerokość okna decyduje, ile kart zmieści się w rzędzie. W mniej licznych pokoleniach odstępy między rodzinami rosną, a karty małżonków pozostają blisko siebie. Mały kwadrat na krótkiej linii oznacza dalsze powiązania właściciela karty. Kliknięcie kwadratu ustawia tymczasowe centrum i daje pierwszeństwo wcześniej ukrytym sąsiadom. Kolejne kliknięcia znacznika przy centrum pozwalają przejrzeć liczne dzieci lub małżonków.
 
+Krótka odnoga z wielokropkiem przy karcie przodka oznacza rodzeństwo ze wspólnym rodzicem zapisanym w archiwum. Widok zwija w ten sposób boczne gałęzie dziadków i dalszych przodków oraz rodzeństwo rodziców, które ma własne rodziny. Kliknięcie odnogi przenosi centrum do przodka i pokazuje jego najbliższą rodzinę.
+
 Drzewo otwiera się w domyślnym rozmiarze kart, więc część gałęzi może wykraczać poza obszar widoku. Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. **Dopasuj drzewo** mieści bieżący fragment w oknie. **Powrót do osoby wyróżnionej** przenosi jej kartę na środek przy bieżącym powiększeniu. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
 Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków i dzieci. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.

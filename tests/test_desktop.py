@@ -25,7 +25,7 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
-    from gnometree.ui.canvas import DEFAULT_SCALE, TOOLS_HEIGHT, card_label
+    from gnometree.ui.canvas import DEFAULT_SCALE, SIBLING_MARKER_X, SIBLING_MARKER_Y, TOOLS_HEIGHT, card_label
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
@@ -509,6 +509,31 @@ class Desktop(unittest.TestCase):
         pump()
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
+
+    def test_sibling_branch_marker_focuses_the_ancestors_family(self):
+        center, ancestor, sibling, grandfather, cousin = [
+            self.s.save_person(name) for name in ("Anna", "Józef", "Wiktoria", "Bernard", "Edmund")
+        ]
+        self.s.relate(center, "father", ancestor)
+        self.s.relate(ancestor, "father", grandfather)
+        self.s.relate(sibling, "father", grandfather)
+        self.s.relate(sibling, "son", cousin)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        self.assertEqual(canvas.scene.ancestor_siblings, {ancestor: 1})
+        self.assertNotIn(sibling, canvas.scene.nodes)
+        self.assertNotIn(cousin, canvas.scene.nodes)
+
+        x, y = canvas.scene.nodes[ancestor]
+        sx = canvas.ox + (x + SIBLING_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + SIBLING_MARKER_Y) * canvas.scale
+        self.assertEqual(canvas.target(sx, sy), (ancestor, "siblings"))
+        canvas.hit(canvas.click, 1, sx, sy)
+        pump()
+        self.assertEqual(self.w.nav.center, ancestor)
+        self.assertIn(sibling, canvas.scene.nodes)
+        self.assertIn(cousin, canvas.scene.nodes)
 
     def test_person_editor_only_offers_unassigned_parent_roles(self):
         person = self.s.save_person("Jan")

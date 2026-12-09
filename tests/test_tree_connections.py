@@ -175,6 +175,39 @@ class Connections(unittest.TestCase):
         self.assertEqual(collapsed.collapsed, {2})
         self.assertNotIn(6, collapsed.hidden)
 
+    def test_ancestor_siblings_are_summarized_before_their_families_are_discovered(self):
+        spouses = {(4, 5), (6, 9)}
+        graph = defaultdict(set)
+        for parent, child in (
+            (2, 1), (3, 2), (4, 3), (5, 3), (4, 6), (5, 6), (4, 7), (6, 8),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        self.assertEqual(set(scene.nodes), {1, 2, 3, 4, 5})
+        self.assertEqual(scene.ancestor_siblings, {3: 2})
+        self.assertFalse(scene.hidden)
+
+        focused = layout(graph, 3, 1400, 900, earlier=scene.nodes, spouses=spouses)
+        self.assertIn(6, focused.nodes)
+        self.assertIn(7, focused.nodes)
+        self.assertNotIn(3, focused.ancestor_siblings)
+
+    def test_a_sibling_on_the_other_direct_line_keeps_their_card(self):
+        spouses = {(1, 2)}
+        graph = defaultdict(set, {1: {(2, 0)}, 2: {(1, 0)}})
+        for parent, child in ((3, 1), (4, 2), (5, 3), (5, 4), (5, 6), (6, 7)):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+
+        scene = layout(graph, 1, 1400, 900, spouses=spouses)
+        self.assertEqual(set(scene.nodes), {1, 2, 3, 4, 5})
+        self.assertEqual(scene.ancestor_siblings, {3: 1, 4: 1})
+
     def test_shared_bus_only_for_children_of_both_spouses(self):
         graph = defaultdict(set)
         for parent, child in ((1, 3), (2, 3), (1, 4), (2, 4), (1, 5)):
