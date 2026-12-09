@@ -490,9 +490,12 @@ class Desktop(unittest.TestCase):
         vertical = canvas.scene
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())
+        self.assertIs(self.w.tree_view.get_parent().get_child(), canvas)
+        self.assertEqual(self.w.tree_view.get_halign(), Gtk.Align.END)
+        self.assertEqual(self.w.tree_view.get_valign(), Gtk.Align.START)
 
-        self.w.tree_view.set_selected(1)
-        pump()
+        click(self.w.tree_view, "Włącz poziomą klepsydrę")
+        self.assertTrue(canvas.horizontal)
         self.assertTrue(left.get_visible())
         self.assertTrue(right.get_visible())
         self.assertFalse(expand_left.get_sensitive())
@@ -518,8 +521,8 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.w.nav.detail, ancestors[0])
         self.assertEqual(self.w.nav.center, center)
 
-        self.w.tree_view.set_selected(0)
-        pump()
+        click(self.w.tree_view, "Włącz drzewo pionowe")
+        self.assertFalse(canvas.horizontal)
         self.assertEqual(canvas.scene, vertical)
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())

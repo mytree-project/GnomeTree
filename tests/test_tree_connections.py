@@ -2,7 +2,7 @@ import unittest
 from collections import defaultdict
 
 from gnometree.tree import (
-    ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, ROW_SPACING,
+    ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, HOURGLASS_ROW_SPACING, ROW_SPACING,
     Layout, layout, layout_hourglass, route_connections,
 )
 
@@ -46,6 +46,29 @@ class Connections(unittest.TestCase):
         self.assertEqual({generation for pid, generation in scene.nodes if pid == 4}, {-2, -3})
         self.assertEqual(len(scene.solid), 6)
         self.assertEqual(scene.generations, {ANCESTORS: (3, False), DESCENDANTS: (0, False)})
+        self.assertGreaterEqual(abs(scene.nodes[2, -1][1] - scene.nodes[3, -1][1]), HOURGLASS_ROW_SPACING)
+
+    def test_hourglass_ancestors_align_from_parents_back_to_the_center(self):
+        graph = defaultdict(set)
+        for parent, child in (
+            (2, 1), (3, 1), (4, 2), (5, 2), (6, 3), (7, 4), (8, 4), (9, 5), (10, 7), (1, 11),
+        ):
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+
+        for depth in (2, 3, 4):
+            with self.subTest(depth=depth):
+                scene = layout_hourglass(graph, 1, {ANCESTORS: depth})
+                heights = {node: y for node, (_, y) in scene.nodes.items()}
+                for (person, generation), y in heights.items():
+                    parents = [
+                        heights[parent, generation - 1] for parent, delta in graph[person]
+                        if delta == ANCESTORS and (parent, generation - 1) in heights
+                    ]
+                    if generation <= 0 and parents:
+                        self.assertEqual(y, sum(parents) / len(parents))
+                self.assertEqual(heights[6, -2] - heights[5, -2], HOURGLASS_ROW_SPACING)
+                self.assertEqual(heights[1, 0], heights[11, 1])
 
     def test_seven_generations_can_extend_toward_either_end_of_the_tree(self):
         graph = defaultdict(set)

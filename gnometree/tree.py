@@ -81,48 +81,93 @@ def layout_hourglass(graph, center, depths=None, *, names=None):
     names = names or {}
     out.nodes[center, 0] = (0, 0)
 
-    def next_generation(positions, direction):
+    def person_key(pid):
+        return names.get(pid, ()), pid
+
+    def next_generation(people, direction):
         links = defaultdict(list)
-        for pid in positions:
-            for other, step in graph.get(pid, ()):
-                if step == direction and other != center:
-                    links[other].append(pid)
+        for pid in people:
+            relatives = (other for other, step in graph.get(pid, ()) if step == direction and other != center)
+            for other in sorted(relatives, key=person_key):
+                links[other].append(pid)
         return links
 
     for direction in (ANCESTORS, DESCENDANTS):
-        depth = 0
-        positions = {center: 0}
-        links = next_generation(positions, direction)
-        while links and depth < depths.get(direction, INITIAL_HOURGLASS_DEPTH):
-            depth += 1
-            anchors = {
-                pid: sum(positions[nearer] for nearer in sources) / len(sources)
-                for pid, sources in links.items()
-            }
-            ordered = sorted(links, key=lambda pid: (anchors[pid], names.get(pid, ()), pid))
-            rows = align_families(
-                [(pid,) for pid in ordered], [anchors[pid] for pid in ordered], 0,
-                spacing=HOURGLASS_ROW_SPACING,
-            )
-            # A relative reached through paths of different lengths belongs in each
-            # corresponding column. Paths of the same length share a single card.
+        columns = [{center: ()}]
+        links = next_generation(columns[0], direction)
+        while links and len(columns) <= depths.get(direction, INITIAL_HOURGLASS_DEPTH):
+            columns.append(links)
+            links = next_generation(links, direction)
+        out.generations[direction] = len(columns) - 1, bool(links)
+
+        if direction == ANCESTORS:
+            rows = hourglass_ancestor_rows(columns, center)
+        else:
+            rows = [{center: 0}]
+            for column in columns[1:]:
+                anchors = {
+                    pid: sum(rows[-1][source] for source in sources) / len(sources)
+                    for pid, sources in column.items()
+                }
+                ordered = sorted(column, key=lambda pid: (anchors[pid], person_key(pid)))
+                rows.append(space_hourglass_column(ordered, anchors))
+
+        origin = rows[0][center]
+        for depth, column in enumerate(columns[1:], 1):
             generation = depth * direction
             x = -generation * HOURGLASS_COLUMN_SPACING
             nearer_x = x + direction * HOURGLASS_COLUMN_SPACING
             start = nearer_x - direction * 90
             end = x + direction * 90
-            for pid, y in rows.items():
+            # A relative reached through paths of different lengths has a card in each column.
+            for pid, sources in column.items():
+                y = rows[depth][pid] - origin
                 out.nodes[pid, generation] = (x, y)
-                for source in links[pid]:
-                    source_y = positions[source]
+                for source in sources:
+                    source_y = rows[depth - 1][source] - origin
                     out.solid.append([
                         (start, source_y), (start - direction * 12, source_y),
                         (end + direction * 12, y), (end, y),
                     ])
-            positions = rows
-            links = next_generation(positions, direction)
-        out.generations[direction] = depth, bool(links)
     return out
+
+
+def hourglass_ancestor_rows(columns, center):
+    parents = defaultdict(list)
+    branches = defaultdict(list)
+    for depth, column in enumerate(columns[1:], 1):
+        for parent, children in column.items():
+            for child in children:
+                parents[child, depth - 1].append(parent)
+            # A shared ancestor needs one slot. Every child still connects to that card.
+            branches[children[0], depth - 1].append((parent, depth))
+
+    slots = {}
+    pending = [(center, 0)]
+    while pending:
+        node = pending.pop()
+        if branch := branches.get(node):
+            pending.extend(reversed(branch))
+        else:
+            # Reserve space where a line ends, even if other lines reach farther.
+            slots[node] = len(slots) * HOURGLASS_ROW_SPACING
+
+    rows = [{} for _ in columns]
+    for depth in reversed(range(len(columns))):
+        anchors = {}
+        for pid in columns[depth]:
+            heights = [rows[depth + 1][parent] for parent in parents[pid, depth]]
+            anchors[pid] = sum(heights) / len(heights) if heights else slots[pid, depth]
+        # Shared parents can give multiple children the same center, so keep their cards apart.
+        rows[depth] = space_hourglass_column(sorted(anchors, key=anchors.get), anchors)
+    return rows
+
+
+def space_hourglass_column(ordered, anchors):
+    return align_families(
+        [(pid,) for pid in ordered], [anchors[pid] for pid in ordered], 0,
+        spacing=HOURGLASS_ROW_SPACING,
+    )
 
 
 def lineal_relatives(graph, pid, directions=(-1, 1)):

@@ -1,3 +1,4 @@
+import math
 from pathlib import Path
 
 from .. import backup
@@ -11,7 +12,7 @@ from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
-from .widgets import ERRORS, box, button, choose_file, clear, combo, confirm, label, scroll
+from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
 
 
 def motif(area, cr, w, h):
@@ -40,6 +41,26 @@ def motif(area, cr, w, h):
         cr.move_to(x, y + 3)
         cr.line_to(x + 8, y + 3)
         cr.stroke()
+
+
+def tree_view_icon(area, cr, width, height, canvas):
+    color = area.get_color()
+    cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+    cr.translate(width / 2, height / 2)
+    if not canvas.horizontal:
+        # Point the two parent nodes to the right for the horizontal layout.
+        cr.rotate(math.pi / 2)
+    cr.set_line_width(1.6)
+    cr.move_to(-7, -4)
+    cr.line_to(-7, 0)
+    cr.line_to(7, 0)
+    cr.line_to(7, -4)
+    cr.move_to(0, 0)
+    cr.line_to(0, 4)
+    cr.stroke()
+    for x, y in ((-7, -7), (7, -7), (0, 7)):
+        rounded(cr, x - 3, y - 3, 6, 6, 1.2)
+        cr.fill()
 
 
 class Window(Adw.ApplicationWindow):
@@ -112,11 +133,6 @@ class Window(Adw.ApplicationWindow):
         self.tree_sub.set_ellipsize(Pango.EllipsizeMode.END)
         titles.append(self.tree_sub)
         bar.append(titles)
-        self.tree_view = combo(("Drzewo pionowe", "Pozioma klepsydra"))
-        self.tree_view.set_valign(Gtk.Align.CENTER)
-        self.tree_view.set_tooltip_text("Układ drzewa")
-        self.tree_view.update_property([Gtk.AccessibleProperty.LABEL], ["Układ drzewa"])
-        bar.append(self.tree_view)
         self.tree_add = button("Dodaj osobę", lambda: self.person_form(), "suggested-action")
         self.tree_add.set_valign(Gtk.Align.CENTER)
         bar.append(self.tree_add)
@@ -142,6 +158,18 @@ class Window(Adw.ApplicationWindow):
         first.set_margin_top(10)
         self.empty.append(first)
         surface.add_overlay(self.empty)
+        self.tree_view = box(False, 0, 12)
+        self.tree_view.set_halign(Gtk.Align.END)
+        self.tree_view.set_valign(Gtk.Align.START)
+        self.tree_view.add_css_class("overlay-tools")
+        self.tree_view_button = Gtk.Button(css_classes=["flat", "image-button"])
+        icon = Gtk.DrawingArea(content_width=24, content_height=24)
+        icon.set_draw_func(tree_view_icon, self.canvas)
+        self.tree_view_button.set_child(icon)
+        self.tree_view_button.connect("clicked", self.switch_tree_view)
+        self.tree_view.append(self.tree_view_button)
+        self.update_tree_view_button()
+        surface.add_overlay(self.tree_view)
         self.tools = box(False, 2, 12)
         self.tools.set_halign(Gtk.Align.CENTER)
         self.tools.set_valign(Gtk.Align.END)
@@ -181,13 +209,19 @@ class Window(Adw.ApplicationWindow):
                 buttons.append(action)
             self.generation_controls[direction] = (controls, *buttons)
             surface.add_overlay(controls)
-        self.tree_view.connect("notify::selected", self.switch_tree_view)
         page.append(surface)
         return page
 
-    def switch_tree_view(self, selector, _prop):
-        self.canvas.set_horizontal(selector.get_selected() == 1)
+    def switch_tree_view(self, _button):
+        self.canvas.set_horizontal(not self.canvas.horizontal)
+        self.update_tree_view_button()
         self.tree_heading()
+
+    def update_tree_view_button(self):
+        title = "Włącz drzewo pionowe" if self.canvas.horizontal else "Włącz poziomą klepsydrę"
+        self.tree_view_button.set_tooltip_text(title)
+        self.tree_view_button.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        self.tree_view_button.get_child().queue_draw()
 
     def update_generation_controls(self, generations):
         for direction, (_, expand, collapse) in self.generation_controls.items():
