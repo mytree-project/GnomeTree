@@ -1,7 +1,9 @@
 """Bounded generation layout, independent of GTK and persistence."""
 
+from bisect import bisect_right
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from fractions import Fraction
 from functools import cache
 from itertools import combinations, pairwise, permutations, zip_longest
 from math import atan2, hypot, tau
@@ -33,6 +35,7 @@ class Navigation:
     revealed: tuple = ()
     hourglass_depths: dict = field(default_factory=dict)
     rosette_depth: int = INITIAL_ROSETTE_DEPTH
+    descendant_rosette_depth: int = INITIAL_ROSETTE_DEPTH
 
     def inspect(self, pid):
         self.detail = pid
@@ -42,6 +45,7 @@ class Navigation:
             self.revealed = ()
             self.hourglass_depths.clear()
             self.rosette_depth = INITIAL_ROSETTE_DEPTH
+            self.descendant_rosette_depth = INITIAL_ROSETTE_DEPTH
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
@@ -90,10 +94,19 @@ def rosette_ring_radius(depth):
     return ROSETTE_CENTER_RADIUS + arc_rings * ROSETTE_RING_WIDTH + radial_rings * ROSETTE_RADIAL_RING_WIDTH
 
 
+@dataclass(frozen=True)
+class RosetteSector:
+    # Angles are fractions of a full turn measured from ROSETTE_START_ANGLE.
+    start: Fraction
+    end: Fraction
+    person: int | None
+    branch: int = 0
+
+
 @dataclass
-class AncestorRosette:
+class Rosette:
     center: int | None
-    rings: tuple[dict[int, int], ...] = ()
+    rings: tuple[tuple[RosetteSector, ...], ...] = ()
     can_expand: bool = False
 
     @property
@@ -104,17 +117,17 @@ class AncestorRosette:
         distance = hypot(x, y)
         if distance < ROSETTE_CENTER_RADIUS:
             return self.center
-        for generation, known in enumerate(self.rings, 1):
+        for generation, sectors in enumerate(self.rings, 1):
             if distance < rosette_ring_radius(generation):
                 turn = ((atan2(y, x) - ROSETTE_START_ANGLE) % tau) / tau
-                count = 1 << generation
-                return known.get(min(count - 1, int(turn * count)))
+                index = bisect_right(sectors, turn, key=lambda sector: sector.start) - 1
+                return sectors[index].person
         return None
 
 
 def layout_ancestor_rosette(parent_roles, center, depth=INITIAL_ROSETTE_DEPTH):
     if center is None:
-        return AncestorRosette(None)
+        return Rosette(None)
 
     @cache
     def parent_slots(pid):
@@ -141,11 +154,52 @@ def layout_ancestor_rosette(parent_roles, center, depth=INITIAL_ROSETTE_DEPTH):
     rings = []
     known = {0: center}
     depth = max(0, min(depth, MAX_ROSETTE_DEPTH))
-    # Store only occupied slots. Empty branches still reserve all their sectors.
-    for _ in range(depth):
+    for generation in range(1, depth + 1):
         known = next_ring(known)
-        rings.append(known)
-    return AncestorRosette(center, tuple(rings), depth < MAX_ROSETTE_DEPTH and bool(next_ring(known)))
+        count = 1 << generation
+        rings.append(tuple(
+            RosetteSector(Fraction(slot, count), Fraction(slot + 1, count), known.get(slot), int(slot >= count // 2))
+            for slot in range(count)
+        ))
+    return Rosette(center, tuple(rings), depth < MAX_ROSETTE_DEPTH and bool(next_ring(known)))
+
+
+def layout_descendant_rosette(graph, center, depth=INITIAL_ROSETTE_DEPTH, *, names=None, births=None):
+    if center is None:
+        return Rosette(None)
+    names = names or {}
+    births = births or {}
+
+    @cache
+    def children(pid):
+        return sorted(
+            {child for child, step in graph.get(pid, ()) if step == DESCENDANTS},
+            key=lambda child: (births.get(child, float("inf")), names.get(child, ()), child),
+        )
+
+    def next_ring(sectors, first=False):
+        result = []
+        found = False
+        for sector in sectors:
+            offspring = children(sector.person) if sector.person is not None else ()
+            if not offspring:
+                result.append(RosetteSector(sector.start, sector.end, None, sector.branch))
+                continue
+            found = True
+            width = (sector.end - sector.start) / len(offspring)
+            for index, child in enumerate(offspring):
+                result.append(RosetteSector(
+                    sector.start + index * width, sector.start + (index + 1) * width, child,
+                    index if first else sector.branch,
+                ))
+        return tuple(result) if found else ()
+
+    rings = []
+    sectors = next_ring((RosetteSector(Fraction(0), Fraction(1), center),), first=True)
+    while sectors and len(rings) < depth:
+        rings.append(sectors)
+        sectors = next_ring(sectors)
+    return Rosette(center, tuple(rings), bool(sectors))
 
 
 def layout_hourglass(graph, center, depths=None, *, names=None):

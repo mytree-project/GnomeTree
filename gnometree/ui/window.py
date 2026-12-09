@@ -19,6 +19,7 @@ TREE_VIEW_LABELS = {
     TreeView.VERTICAL: "Drzewo pionowe",
     TreeView.HOURGLASS: "Pozioma klepsydra",
     TreeView.ROSETTE: "Rozeta przodków",
+    TreeView.DESCENDANT_ROSETTE: "Rozeta potomków",
 }
 
 
@@ -55,13 +56,21 @@ def tree_view_icon(area, cr, width, height, mode):
     cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.translate(width / 2, height / 2)
     cr.set_line_width(1.6)
-    if mode is TreeView.ROSETTE:
-        for radius in (3, 10):
+    if mode in (TreeView.ROSETTE, TreeView.DESCENDANT_ROSETTE):
+        for radius in (5.8, 10):
             cr.new_sub_path()
             cr.arc(0, 0, radius, 0, math.tau)
         for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            cr.move_to(3 * x, 3 * y)
+            cr.move_to(5.8 * x, 5.8 * y)
             cr.line_to(10 * x, 10 * y)
+        cr.stroke()
+
+        direction = -1 if mode is TreeView.ROSETTE else 1
+        cr.move_to(0, -3.2 * direction)
+        cr.line_to(0, 3.2 * direction)
+        cr.move_to(-2.5, 0.6 * direction)
+        cr.line_to(0, 3.2 * direction)
+        cr.line_to(2.5, 0.6 * direction)
         cr.stroke()
         return
     if mode is TreeView.HOURGLASS:
@@ -408,7 +417,9 @@ class Window(Adw.ApplicationWindow):
         mode = self.canvas.mode
         for direction, (controls, *_) in self.generation_controls.items():
             controls.set_visible(bool(self.nav.center and (
-                mode is TreeView.HOURGLASS or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+                mode is TreeView.HOURGLASS
+                or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+                or (mode is TreeView.DESCENDANT_ROSETTE and direction == DESCENDANTS)
             )))
 
     def changed(self, detail=None):

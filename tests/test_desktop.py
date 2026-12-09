@@ -555,7 +555,10 @@ class Desktop(unittest.TestCase):
         self.choose_tree_view("Rozeta przodków")
         self.assertIs(canvas.mode, TreeView.ROSETTE)
         self.assertTrue(self.w.tree_view_choices[TreeView.ROSETTE].has_css_class("suggested-action"))
-        self.assertEqual(canvas.rosette.rings, ({0: father, 1: ancestors[0]}, {3: ancestors[1]}, {7: ancestors[2]}))
+        self.assertEqual(
+            [[sector.person for sector in ring if sector.person is not None] for ring in canvas.rosette.rings],
+            [[father, ancestors[0]], [ancestors[1]], [ancestors[2]]],
+        )
         self.assertEqual(canvas.date_lines(center), ["ur. 17 kwietnia 1901", "zm. 9 maja 1980"])
         self.assertEqual(canvas.date_lines(ancestors[0]), ["ur. 1880"])
         with (
@@ -578,7 +581,7 @@ class Desktop(unittest.TestCase):
         self.assertTrue(expand.get_sensitive())
 
         click(right, "Pokaż kolejne pokolenie przodków")
-        self.assertEqual(canvas.rosette.rings[-1], {15: ancestors[3]})
+        self.assertEqual(canvas.rosette.rings[-1][15].person, ancestors[3])
         self.assertFalse(expand.get_sensitive())
         self.assertEqual(canvas.target(canvas.ox, canvas.oy + 100 * canvas.scale), (father, "card"))
         y = canvas.oy - 100 * canvas.scale
@@ -598,6 +601,54 @@ class Desktop(unittest.TestCase):
         self.assertEqual(canvas.rosette.center, ancestors[0])
         self.assertEqual(len(canvas.rosette.rings), 3)
         self.assertFalse(expand.get_sensitive())
+
+    def test_descendant_rosette_menu_generation_controls_and_profiles(self):
+        center = self.s.save_person("Ewa")
+        partners = [self.s.save_person(name) for name in ("Adam", "Marek")]
+        children = [self.s.save_person(name) for name in ("Anna", "Beata", "Celina", "Dorota")]
+        for partner, daughters in zip(partners, (children[:2], children[2:])):
+            self.s.relate(center, "spouse", partner)
+            for child in daughters:
+                self.s.relate(center, "daughter", child)
+                self.s.relate(partner, "daughter", child)
+        person = children[0]
+        for name in ("Eliza", "Franciszka", "Grażyna"):
+            child = self.s.save_person(name)
+            self.s.relate(person, "daughter", child)
+            person = child
+        self.w.changed()
+        pump()
+
+        self.choose_tree_view("Rozeta przodków")
+        right, *_ = self.w.generation_controls[ANCESTORS]
+        click(right, "Ukryj ostatnie pokolenie przodków")
+        self.choose_tree_view("Rozeta potomków")
+        canvas = self.w.canvas
+        left, expand, collapse = self.w.generation_controls[DESCENDANTS]
+        self.assertIs(canvas.mode, TreeView.DESCENDANT_ROSETTE)
+        self.assertTrue(self.w.tree_view_choices[TreeView.DESCENDANT_ROSETTE].has_css_class("suggested-action"))
+        self.assertTrue(left.get_visible())
+        self.assertFalse(right.get_visible())
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        self.assertEqual([sector.person for sector in canvas.rosette.rings[0]], children)
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+
+        click(left, "Pokaż kolejne pokolenie potomków")
+        self.assertEqual(len(canvas.rosette.rings), 4)
+        self.assertEqual(canvas.rosette.rings[-1][0].person, person)
+        self.assertFalse(expand.get_sensitive())
+        self.assertTrue(collapse.get_sensitive())
+        offset = 100 * canvas.scale / math.sqrt(2)
+        canvas.hit(canvas.click, 1, canvas.ox + offset, canvas.oy + offset)
+        pump()
+        self.assertEqual(self.w.nav.detail, children[0])
+        self.assertEqual(self.w.nav.center, center)
+
+        click(left, "Ukryj ostatnie pokolenie potomków")
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        self.assertTrue(expand.get_sensitive())
+        self.choose_tree_view("Rozeta przodków")
+        self.assertEqual(len(canvas.rosette.rings), 2)
 
     def test_rosette_wraps_names_and_dates_in_both_reading_directions(self):
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 800)

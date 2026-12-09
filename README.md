@@ -49,13 +49,15 @@ Przycisk z trzema kropkami w górnej krawędzi karty pokazuje dalsze powiązania
 
 Po kliknięciu karty prawym przyciskiem można zwinąć jej boczną gałąź. W przypadku małżonka osoby w centrum karta małżonka i wspólna linia pozostają widoczne. Przycisk z trzema kropkami ponownie otwiera tę gałąź.
 
-Ikona w prawym górnym rogu obszaru drzewa pokazuje bieżący układ. Po kliknięciu otwiera menu z ikonami drzewa pionowego, poziomej klepsydry i rozety przodków.
+Ikona w prawym górnym rogu obszaru drzewa pokazuje bieżący układ. Po kliknięciu otwiera menu z ikonami drzewa pionowego, poziomej klepsydry i obu rozet. Strzałka w górę oznacza rozetę przodków, a strzałka w dół rozetę potomków.
 
 W **poziomej klepsydrze** bezpośredni potomkowie są po lewej, a bezpośredni przodkowie po prawej. Każda kolumna odpowiada jednemu pokoleniu. Początkowo widać do trzech pokoleń po każdej stronie osoby w centrum. Przyciski **+** i **−** przy krawędziach dodają lub ukrywają po jednym pokoleniu po danej stronie.
 
 **Rozeta przodków** pokazuje poziomy podpis osoby centralnej w środku pełnego koła. Linia matki zajmuje górną połowę, gdzie podstawy liter na łukach są skierowane do środka. Linia ojca zajmuje dolną połowę, gdzie podstawy liter na łukach są skierowane na zewnątrz. Od szóstego pokolenia sektory są dłuższe, a imiona, nazwiska i daty biegną wzdłuż promienia z podstawą liter skierowaną w dół ekranu. Przybliż widok, żeby odczytać podpisy w tych pierścieniach.
 
 Każdy sektor dzieli się na dwa sektory rodziców w następnym pierścieniu. Puste sektory oznaczają nieznanych przodków. Początkowo widać trzy pierścienie, a maksymalnie siedem. Przyciski **+** i **−** po prawej dodają i ukrywają pierścienie. Kliknięcie zajętego sektora otwiera profil osoby.
+
+**Rozeta potomków** pokazuje bezpośrednich potomków osoby centralnej ze wszystkich związków. Dzieci zajmują równe części sektora rodzica, uporządkowane według dat urodzenia i nazw. Gdy gałąź się kończy, jej część kolejnych pierścieni pozostaje pusta. Początkowo widać do trzech pokoleń. Przyciski **+** i **−** po lewej zmieniają głębokość o jeden pierścień. Kliknięcie zajętego sektora otwiera profil osoby.
 
 Drzewo pionowe otwiera się w domyślnym rozmiarze kart, więc część gałęzi może wykraczać poza obszar widoku. Przeciągaj tło, aby przesuwać drzewo. Kółko myszy i przyciski lup zmieniają powiększenie. **Dopasuj drzewo** mieści bieżący fragment w oknie. **Powrót do osoby wyróżnionej** przenosi jej kartę na środek przy bieżącym powiększeniu. Przytrzymanie wskaźnika nad kartą pokazuje pełne dane widoczne na karcie. Skróty „ur.” i „zm.” oznaczają urodzenie i śmierć.
 
