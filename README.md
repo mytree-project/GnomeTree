@@ -86,7 +86,7 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 ### Fotografie i dokumenty
 
 - W zakładce **Media** wybierz **Importuj**. Biblioteka kopiuje pliki JPEG, PNG, GIF, TIFF, BMP, WebP oraz PDF. Dostępność dekoderów obrazów zależy od pakietów systemowych.
-- Otwórz miniaturę, aby zobaczyć oznaczenia, powiązane osoby i wydarzenia. Kliknij ołówek **Edytuj medium**, aby zmienić nazwę, oznaczenia lub powiązania albo usunąć medium. Drugie kliknięcie ołówka przywraca podgląd. PDF można przeglądać strona po stronie.
+- Miniatura dokumentu PDF pokazuje jego pierwszą stronę. Otwórz miniaturę, aby zobaczyć oznaczenia, powiązane osoby i wydarzenia. Kliknij ołówek **Edytuj medium**, aby zmienić nazwę, oznaczenia lub powiązania albo usunąć medium. Drugie kliknięcie ołówka przywraca podgląd. PDF można przeglądać strona po stronie.
 - W prawym dolnym rogu podglądu zdjęcia lub PDF użyj ikon **Przybliż**, **Oddal** i **Dopasuj**. Skalę można też zmienić kółkiem myszy z wciśniętym Ctrl. Powiększony obraz lub stronę przeciągnij, aby obejrzeć inny fragment. Podczas oznaczania osoby użyj do przesuwania środkowego przycisku myszy.
 - Opcja **Pokaż oznaczenia na zdjęciu** włącza lub ukrywa prostokąty w podglądzie i podczas edycji. Kliknięcie widocznego oznaczenia otwiera profil osoby. W trybie edycji najpierw użyj **Przypisz do osoby**. Następnie wybierz **Zaznacz osobę na zdjęciu**, przeciągnij prostokąt i wybierz jedną z powiązanych osób. Ołówek przy istniejącym oznaczeniu pozwala narysować prostokąt ponownie, a kosz go usuwa.
 - Aby przypisać medium do wydarzenia, powiąż je najpierw z co najmniej jednym uczestnikiem tego wydarzenia. Lista wyboru pokazuje wydarzenia, które spełniają ten warunek.
@@ -125,7 +125,7 @@ Testy korzystają z katalogów tymczasowych. Bez wymaganych bibliotek graficznyc
 
 ## Zakres MVP
 
-Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import, przywracanie i generowanie miniaturek działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
+Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import i przywracanie działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
 
 Do ręcznego sprawdzenia na komputerze docelowym pozostają integracja z menu i selektorem plików GNOME, działanie pod Waylandem przy skalowaniu ułamkowym oraz wydajność na własnej kolekcji skanów. Kierunki dalszego rozwoju obejmują wymianę GEDCOM, źródła i cytowania, eksport drzewa oraz usprawnianie układu rozbudowanych rodzin.
 

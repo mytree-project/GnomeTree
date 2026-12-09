@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from threading import get_ident
 from unittest.mock import Mock, patch
 
 from gnometree import backup
@@ -32,7 +33,7 @@ else:
         rosette_center_caption, rosette_radial_caption,
     )
     from gnometree.ui.forms import EventForm
-    from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
+    from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk, Poppler
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
     from gnometree.ui.map_picker import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
@@ -1292,6 +1293,89 @@ class Desktop(unittest.TestCase):
         self.w.stack.set_visible_child_name("media")
         pump()
         self.assertIs(tile, next(w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)))
+
+    def media_thumbnails(self):
+        self.w.stack.set_visible_child_name("media")
+        pump()
+        tiles = {w.path: w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)}
+        until = time.monotonic() + 3
+        while time.monotonic() < until and any(
+            tile.resolution is None or tile.pending is not None for tile in tiles.values()
+        ):
+            pump()
+        self.assertTrue(all(tile.resolution is not None and tile.pending is None for tile in tiles.values()))
+        return tiles
+
+    def test_pdf_thumbnails_render_first_pages_and_repair_the_cache_after_reopening(self):
+        documents = {}
+        for filename, size, color, pages in (
+            ("pionowy.pdf", (140, 280), (1, 0, 0), 1),
+            ("poziomy.pdf", (280, 140), (0, 0, 1), 2),
+        ):
+            source = Path(self.temp.name) / filename
+            width, height = size
+            with cairo.PDFSurface(str(source), width, height) as surface:
+                cr = cairo.Context(surface)
+                cr.set_source_rgb(*color)
+                cr.rectangle(width / 4, height / 4, width / 2, height / 2)
+                cr.fill()
+                cr.show_page()
+                if pages == 2:
+                    cr.set_source_rgb(0, 1, 0)
+                    cr.paint()
+                    cr.show_page()
+            path = self.w.lib.path(self.w.import_validated(str(source)))
+            documents[path] = width / height, bytes(round(value * 255) for value in color)
+
+        def verify_thumbnails(tiles):
+            self.assertEqual(tiles.keys(), documents.keys())
+            for path, (aspect, color) in documents.items():
+                pix = tiles[path].pix
+                self.assertIsNotNone(pix)
+                width, height = pix.get_width(), pix.get_height()
+                self.assertAlmostEqual(width / height, aspect, delta=0.02)
+                pixels = pix.get_pixels()
+                center = (height // 2) * pix.get_rowstride() + (width // 2) * pix.get_n_channels()
+                self.assertEqual(pixels[center:center + 3], color)
+                self.assertEqual(pixels[:3], b"\xff\xff\xff")
+
+        initial = self.media_thumbnails()
+        verify_thumbnails(initial)
+        damaged = next(iter(documents))
+        w, h = initial[damaged].resolution
+        cache = damaged.parent / ".thumbnails" / damaged.name / f"{w}x{h}.png"
+        self.assertTrue(cache.is_file())
+        cache.write_bytes(b"not a PNG")
+
+        root = self.s.root
+        self.w.destroy()
+        pump()
+        self.s.close()
+        self.s = Family(root)
+        self.w = Window(self.app, self.s)
+        self.w.present()
+        open_pdf = Poppler.Document.new_from_file
+        reads = []
+
+        def track_open(uri, password):
+            reads.append((uri, get_ident()))
+            return open_pdf(uri, password)
+
+        with patch.object(Poppler.Document, "new_from_file", side_effect=track_open):
+            verify_thumbnails(self.media_thumbnails())
+        self.assertEqual([uri for uri, _ in reads], [damaged.as_uri()])
+        self.assertNotEqual(reads[0][1], get_ident())
+        self.assertTrue(cache.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_unreadable_pdf_in_the_library_displays_a_placeholder(self):
+        source = Path(self.temp.name) / "uszkodzony.pdf"
+        source.write_bytes(b"%PDF-1.7\ntruncated")
+        path = self.w.lib.path(self.w.lib.import_file(source))
+
+        tile = self.media_thumbnails()[path]
+        self.assertIsNone(tile.pix)
+        self.assertTrue(tile.placeholder.get_mapped())
+        self.assertEqual(tile.placeholder.get_icon_name(), "image-missing-symbolic")
 
     def test_assign_media_to_events_with_linked_participants(self):
         source = Path(self.temp.name) / "akt.pdf"
