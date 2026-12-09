@@ -345,13 +345,14 @@ def layout(
             if not levels[level]:
                 continue
 
-            def block_key(block):
-                # Follow connections toward the center. A spouse or sibling with no direct
-                # connection to that row can use the relative through whom it was reached.
+            def block_anchor(block):
                 anchors = {
                     p for pid in block for p, step in graph.get(pid, ())
                     if step == -direction and generation.get(p) == level - direction
                 }
+                direct = bool(anchors)
+                # Indirect connections help order lateral relatives without pulling
+                # families with a direct connection to the adjacent row out of alignment.
                 if not anchors:
                     for pid in block:
                         while generation[pid] == level and pid in discovered_by:
@@ -362,12 +363,19 @@ def layout(
                     sum(out.nodes[p][0] for p in anchors) / len(anchors)
                     if anchors else sum(out.nodes[central[branch[p]]][0] for p in block) / len(block)
                 )
-                return x, sex_key(block[0]) if direction == -1 else 0, person_key(block[0])
+                return x, direct
 
             blocks = family_blocks(levels[level])
-            anchors = {block[0]: block_key(block) for block in blocks}
-            blocks = order_sibling_blocks(sorted(blocks, key=lambda block: anchors[block[0]]))
-            targets = [anchors[block[0]][0] for block in blocks]
+            anchors = {block[0]: block_anchor(block) for block in blocks}
+            blocks.sort(key=lambda block: (
+                anchors[block[0]][0],
+                sex_key(block[0]) if direction == -1 else 0,
+                person_key(block[0]),
+            ))
+            blocks = order_sibling_blocks(blocks)
+            row_anchors = [anchors[block[0]] for block in blocks]
+            has_direct = any(direct for _, direct in row_anchors)
+            targets = [x if direct or not has_direct else None for x, direct in row_anchors]
             positions = align_families(blocks, targets, family_gap(level))
             for pid, x in positions.items():
                 out.nodes[pid] = (x, level * ROW_SPACING)
@@ -408,18 +416,36 @@ def align_families(blocks, targets, extra_gap):
     # When consecutive families would overlap, they share their average offset.
     runs = []
     for index, (block, target) in enumerate(zip(blocks, targets)):
+        if target is None:
+            continue
         middle = (positions[block[0]] + positions[block[-1]]) / 2
-        runs.append((index, 1, target - middle))
+        runs.append((index, index, 1, target - middle))
         while len(runs) > 1:
-            left_start, left_count, left_sum = runs[-2]
-            _, right_count, right_sum = runs[-1]
+            left_start, _, left_count, left_sum = runs[-2]
+            _, right_end, right_count, right_sum = runs[-1]
             if left_sum / left_count <= right_sum / right_count:
                 break
-            runs[-2:] = [(left_start, left_count + right_count, left_sum + right_sum)]
-    for start, count, total in runs:
-        for block in blocks[start:start + count]:
+            runs[-2:] = [(left_start, right_end, left_count + right_count, left_sum + right_sum)]
+
+    # Place unanchored families in the gaps. The base row already reserves
+    # their width, so changing their offset cannot squeeze an anchored family.
+    if not runs:
+        return positions
+    prev_end = -1
+    prev_offset = runs[0][3] / runs[0][2]
+    for start, end, count, total in runs:
+        offset = total / count
+        for index in range(prev_end + 1, start):
+            fraction = (index - prev_end) / (start - prev_end)
+            for pid in blocks[index]:
+                positions[pid] += prev_offset + fraction * (offset - prev_offset)
+        for block in blocks[start:end + 1]:
             for pid in block:
-                positions[pid] += total / count
+                positions[pid] += offset
+        prev_end, prev_offset = end, offset
+    for block in blocks[prev_end + 1:]:
+        for pid in block:
+            positions[pid] += prev_offset
     return positions
 
 

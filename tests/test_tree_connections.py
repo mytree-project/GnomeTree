@@ -66,6 +66,28 @@ class Connections(unittest.TestCase):
         self.assertEqual((xs[10] + xs[11]) / 2, xs[8])
         self.assertIn([(xs[7], -2 * ROW_SPACING + 38), (xs[7], -2 * ROW_SPACING + 68)], scene.solid)
 
+    def test_siblings_on_the_right_do_not_pull_both_parent_couples_to_the_left(self):
+        graph = defaultdict(set)
+        spouses = {(2, 3), (4, 5), (6, 7), (10, 11)}
+        for a, b in spouses:
+            graph[a].add((b, 0))
+            graph[b].add((a, 0))
+        for child, parents in {
+            1: (2, 3), 2: (4, 5), 3: (6, 7), 7: (10, 11), 8: (10, 11), 9: (10, 11),
+        }.items():
+            for parent in parents:
+                graph[parent].add((child, 1))
+                graph[child].add((parent, -1))
+
+        for owner in (7, 10):
+            with self.subTest(owner=owner):
+                scene = layout(graph, 1, 1400, 900, spouses=spouses, revealed=((owner, 8), (owner, 9)))
+                xs = {pid: x for pid, (x, _) in scene.nodes.items()}
+                left, right = (xs[4] + xs[5]) / 2, (xs[6] + xs[7]) / 2
+                self.assertEqual(left + right, xs[2] + xs[3])
+                self.assertLessEqual(max(abs(left - xs[2]), abs(right - xs[3])), COLUMN_SPACING / 2)
+                self.assertEqual([xs[p] for p in (4, 5, 6, 7, 8, 9)], sorted(xs[p] for p in (4, 5, 6, 7, 8, 9)))
+
     def test_two_visible_spouses_can_flank_the_center(self):
         graph = {1: {(2, 0), (3, 0)}, 2: {(1, 0)}, 3: {(1, 0)}}
         scene = layout(
