@@ -1,10 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from math import isfinite
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import cairo
 
 from ..family import name
-from .gtk import Gdk, GdkPixbuf, GLib, Gtk, Pango, Poppler
+from .gtk import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .widgets import (
     Dialog,
     ERRORS,
@@ -27,39 +30,91 @@ thumbnail_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gnomet
 image_edit_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gnometree-image-edit")
 
 
-def load_thumbnail(path, resolution):
+def render_pdf_thumbnail(path, resolution):
+    """Render the first page to PNG for the thumbnail worker and its cache."""
+    document = Poppler.Document.new_from_file(path.as_uri(), None)
+    page = document.get_page(0) if document.get_n_pages() else None
+    if page is None:
+        return None
+    width, height = page.get_size()
+    if not all(isfinite(size) and size > 0 for size in (width, height)):
+        return None
+    scale = min(resolution[0] / width, resolution[1] / height)
+    if not isfinite(scale) or scale <= 0:
+        return None
+    w, h = max(1, round(width * scale)), max(1, round(height * scale))
+    with cairo.ImageSurface(cairo.FORMAT_RGB24, w, h) as surface:
+        cr = cairo.Context(surface)
+        cr.set_source_rgb(1, 1, 1)
+        cr.paint()
+        cr.scale(scale, scale)
+        page.render(cr)
+        png = BytesIO()
+        surface.write_to_png(png)
+        return png.getvalue()
+
+
+def load_thumbnail(path, kind, resolution):
     cache = path.parent / ".thumbnails" / path.name / f"{resolution[0]}x{resolution[1]}.png"
     try:
+        if not path.is_file():
+            return None
         return GdkPixbuf.Pixbuf.new_from_file(str(cache))
-    except GLib.Error:
+    except (OSError, GLib.Error):
         pass
+    png = None
     try:
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), *resolution, True)
-    except GLib.Error:
+        if kind == "pdf":
+            png = render_pdf_thumbnail(path, resolution)
+            if png is None:
+                return None
+            stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(png))
+            pix = GdkPixbuf.Pixbuf.new_from_stream(stream, None)
+        else:
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), *resolution, True)
+    except (OSError, GLib.Error, cairo.Error):
+        return None
+    if pix is None:
         return None
     try:
         # Edits and deletions can invalidate a pending request.
         if path.is_file():
             cache.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(dir=cache.parent) as temp:
-                pix.savev(temp.name, "png", ["compression"], ["1"])
-                # Keep the temporary file open so it is removed on failure.
-                cache.hardlink_to(temp.name)
-                if not path.is_file():
-                    cache.unlink(missing_ok=True)
+            with NamedTemporaryFile(dir=cache.parent, delete=False) as temp:
+                staged = Path(temp.name)
+            try:
+                if png is not None:
+                    staged.write_bytes(png)
+                else:
+                    pix.savev(str(staged), "png", ["compression"], ["1"])
+                if path.is_file():
+                    # Atomically publish the finished PNG, replacing an unreadable cache entry.
+                    staged.replace(cache)
+                    if not path.is_file():
+                        cache.unlink(missing_ok=True)
+            finally:
+                staged.unlink(missing_ok=True)
     except (OSError, GLib.Error):
         pass
     return pix
 
 
-class Thumbnail(Gtk.DrawingArea):
-    def __init__(self, path):
+class Thumbnail(Gtk.Overlay):
+    def __init__(self, path, kind):
         super().__init__()
         self.path = path
+        self.kind = kind
         self.resolution = None
         self.pix = None
         self.pending = None
-        self.set_draw_func(self.draw)
+        self.surface = Gtk.DrawingArea()
+        self.surface.set_draw_func(self.draw)
+        self.set_child(self.surface)
+        self.placeholder = Gtk.Image(
+            icon_name="image-missing-symbolic", pixel_size=42, visible=False,
+            halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, can_target=False,
+        )
+        self.add_overlay(self.placeholder)
         self.connect("unmap", self.cancel_load)
 
     def cancel_load(self, *_):
@@ -72,16 +127,19 @@ class Thumbnail(Gtk.DrawingArea):
         if request is self.pending:
             self.pending = None
             self.pix = request.result()
-            self.queue_draw()
+            self.placeholder.set_visible(self.pix is None)
+            self.surface.queue_draw()
         return GLib.SOURCE_REMOVE
 
     def draw(self, _area, cr, width, height):
         factor = self.get_scale_factor()
         resolution = width * factor, height * factor
+        if min(resolution) < 1:
+            return
         if resolution != self.resolution:
             self.cancel_load()
             self.resolution = resolution
-            self.pending = thumbnail_workers.submit(load_thumbnail, self.path, resolution)
+            self.pending = thumbnail_workers.submit(load_thumbnail, self.path, self.kind, resolution)
             self.pending.add_done_callback(
                 lambda request: GLib.idle_add(self.thumbnail_loaded, request)
             )
@@ -91,19 +149,6 @@ class Thumbnail(Gtk.DrawingArea):
             cr.scale(1 / factor, 1 / factor)
             Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
             cr.paint()
-        elif self.pending is None:
-            icon = Gtk.IconTheme.get_for_display(self.get_display()).lookup_icon(
-                "image-missing-symbolic", None, 42, factor, Gtk.TextDirection.NONE, 0
-            )
-            # DrawingArea uses Cairo, so paint the theme asset using a pixbuf.
-            file = icon.get_file()
-            if file and file.get_path():
-                try:
-                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(file.get_path(), 42, 42, True)
-                except GLib.Error:
-                    return
-                Gdk.cairo_set_source_pixbuf(cr, pix, (width - 42) / 2, (height - 42) / 2)
-                cr.paint()
 
 
 class MediaPage(Gtk.Box):
@@ -165,11 +210,7 @@ class MediaPage(Gtk.Box):
         for item in items:
             mid = item["id"]
             body = box(spacing=6, margin=8)
-            if item["type"] == "image":
-                image = Thumbnail(self.win.lib.path(mid))
-            else:
-                image = Gtk.Image.new_from_icon_name("x-office-document-symbolic")
-                image.set_pixel_size(42)
+            image = Thumbnail(self.win.lib.path(mid), item["type"])
             image.set_size_request(174, 136)
             body.append(image)
             w = label(item["name"], "heading")
