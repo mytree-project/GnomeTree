@@ -49,7 +49,7 @@ Przycisk z trzema kropkami w górnej krawędzi karty pokazuje dalsze powiązania
 
 Po kliknięciu karty prawym przyciskiem można zwinąć jej boczną gałąź. W przypadku małżonka osoby w centrum karta małżonka i wspólna linia pozostają widoczne. Przycisk z trzema kropkami ponownie otwiera tę gałąź.
 
-Ikona w prawym górnym rogu obszaru drzewa pokazuje bieżący układ. Po kliknięciu otwiera menu z ikonami drzewa pionowego, poziomej klepsydry i obu rozet. Strzałki do środka oznaczają rozetę przodków, a strzałki na zewnątrz rozetę potomków.
+Ikona w prawym górnym rogu obszaru drzewa pokazuje bieżący układ. Po kliknięciu otwiera menu z ikonami drzewa pionowego, poziomej klepsydry i obu rozet. Strzałka w górę oznacza rozetę przodków, a strzałka w dół rozetę potomków.
 
 W **poziomej klepsydrze** bezpośredni potomkowie są po lewej, a bezpośredni przodkowie po prawej. Każda kolumna odpowiada jednemu pokoleniu. Początkowo widać do trzech pokoleń po każdej stronie osoby w centrum. Przyciski **+** i **−** przy krawędziach dodają lub ukrywają po jednym pokoleniu po danej stronie.
 

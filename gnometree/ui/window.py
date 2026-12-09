@@ -57,23 +57,21 @@ def tree_view_icon(area, cr, width, height, mode):
     cr.translate(width / 2, height / 2)
     cr.set_line_width(1.6)
     if mode in (TreeView.ROSETTE, TreeView.DESCENDANT_ROSETTE):
-        cr.arc(0, 0, 10, 0, math.tau)
+        for radius in (5.8, 10):
+            cr.new_sub_path()
+            cr.arc(0, 0, radius, 0, math.tau)
+        for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            cr.move_to(5.8 * x, 5.8 * y)
+            cr.line_to(10 * x, 10 * y)
         cr.stroke()
-        cr.arc(0, 0, 1.65, 0, math.tau)
-        cr.fill()
-        inward = mode is TreeView.ROSETTE
-        angles = (-3 * math.pi / 4, -math.pi / 4) if inward else (math.pi / 4, 3 * math.pi / 4)
-        tail, tip, wing = (8, 3.4, 6.2) if inward else (3.4, 8, 5.2)
-        for angle in angles:
-            cr.save()
-            cr.rotate(angle)
-            cr.move_to(tail, 0)
-            cr.line_to(tip, 0)
-            cr.move_to(wing, -2.5)
-            cr.line_to(tip, 0)
-            cr.line_to(wing, 2.5)
-            cr.stroke()
-            cr.restore()
+
+        direction = -1 if mode is TreeView.ROSETTE else 1
+        cr.move_to(0, -3.2 * direction)
+        cr.line_to(0, 3.2 * direction)
+        cr.move_to(-2.5, 0.6 * direction)
+        cr.line_to(0, 3.2 * direction)
+        cr.line_to(2.5, 0.6 * direction)
+        cr.stroke()
         return
     if mode is TreeView.HOURGLASS:
         # Point the two parent nodes to the right for the horizontal layout.
