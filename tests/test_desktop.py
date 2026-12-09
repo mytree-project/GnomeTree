@@ -6,7 +6,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from gnometree import backup
 from gnometree.dates import GeneDate, Point
@@ -25,7 +25,10 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
-    from gnometree.ui.canvas import DEFAULT_SCALE, SIBLING_MARKER_X, SIBLING_MARKER_Y, TOOLS_HEIGHT, card_label
+    from gnometree.ui.canvas import (
+        BRANCH_MARKER_X, BRANCH_MARKER_Y, DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT,
+        card_label,
+    )
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
@@ -459,7 +462,12 @@ class Desktop(unittest.TestCase):
         home = self.s.home
         pid = next(p for p in canvas.scene.hidden if p != home)
         x, y = canvas.scene.nodes[pid]
-        canvas.hit(canvas.click, 1, canvas.ox + (x + 100) * canvas.scale, canvas.oy + (y - 48) * canvas.scale)
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip = Mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż dalsze powiązania")
+        canvas.hit(canvas.click, 1, sx, sy)
         pump()
         self.assertEqual(self.w.nav.center, pid)
         self.assertEqual(self.s.home, home)
@@ -510,7 +518,7 @@ class Desktop(unittest.TestCase):
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
 
-    def test_sibling_branch_marker_focuses_the_ancestors_family(self):
+    def test_one_marker_combines_siblings_and_other_hidden_relatives(self):
         center, ancestor, sibling, grandfather, cousin = [
             self.s.save_person(name) for name in ("Anna", "Józef", "Wiktoria", "Bernard", "Edmund")
         ]
@@ -526,14 +534,32 @@ class Desktop(unittest.TestCase):
         self.assertNotIn(cousin, canvas.scene.nodes)
 
         x, y = canvas.scene.nodes[ancestor]
-        sx = canvas.ox + (x + SIBLING_MARKER_X) * canvas.scale
-        sy = canvas.oy + (y + SIBLING_MARKER_Y) * canvas.scale
-        self.assertEqual(canvas.target(sx, sy), (ancestor, "siblings"))
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip = Mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1)")
+
+        for index in range(7):
+            child = self.s.save_person(f"Dziecko {index}")
+            self.s.relate(ancestor, "son", child)
+        self.w.changed()
+        pump()
+        self.assertIn(ancestor, canvas.scene.hidden)
+        x, y = canvas.scene.nodes[ancestor]
+        sx = canvas.ox + (x + MORE_MARKER_X) * canvas.scale
+        sy = canvas.oy + (y + MORE_MARKER_Y) * canvas.scale
+        tooltip.reset_mock()
+        self.assertTrue(canvas.tooltip(canvas, sx, sy, False, tooltip))
+        tooltip.set_text.assert_called_once_with("Pokaż rodzeństwo (1) i dalsze powiązania")
+        self.assertEqual(canvas.target(
+            canvas.ox + (x + BRANCH_MARKER_X) * canvas.scale,
+            canvas.oy + (y + BRANCH_MARKER_Y) * canvas.scale,
+        ), (None, None))
         canvas.hit(canvas.click, 1, sx, sy)
         pump()
         self.assertEqual(self.w.nav.center, ancestor)
         self.assertIn(sibling, canvas.scene.nodes)
-        self.assertIn(cousin, canvas.scene.nodes)
 
     def test_person_editor_only_offers_unassigned_parent_roles(self):
         person = self.s.save_person("Jan")

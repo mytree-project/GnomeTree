@@ -11,9 +11,9 @@ from .widgets import box, button
 BRANCH_MARKER_X = 100
 BRANCH_MARKER_Y = -48
 BRANCH_MARKER_SIZE = 10
-SIBLING_MARKER_X = -78
-SIBLING_MARKER_Y = -52
-SIBLING_MARKER_RADIUS = 10
+MORE_MARKER_X = -78
+MORE_MARKER_Y = -52
+MORE_MARKER_RADIUS = 10
 ADD_Y = 42
 ADD_RADIUS = 12
 RELATION_RADIUS = 15
@@ -250,16 +250,16 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.set_dash([])
         for pid, (x, y) in scene.nodes.items():
             text, dates, pic, initials = self.card(pid)
-            if pid in scene.ancestor_siblings:
-                marker_x, marker_y = x + SIBLING_MARKER_X, y + SIBLING_MARKER_Y
+            if pid in scene.hidden or pid in scene.ancestor_siblings:
+                marker_x, marker_y = x + MORE_MARKER_X, y + MORE_MARKER_Y
                 ink(cr, accent)
                 cr.set_line_width(1.8)
                 cr.move_to(x - 64, y - 38)
                 cr.line_to(x - 64, marker_y)
                 cr.line_to(marker_x, marker_y)
                 cr.stroke()
-                icon_button(cr, marker_x, marker_y, SIBLING_MARKER_RADIUS, "…", card, accent)
-            if pid in scene.hidden or pid in scene.collapsed:
+                icon_button(cr, marker_x, marker_y, MORE_MARKER_RADIUS, "…", card, accent)
+            if pid in scene.collapsed:
                 marker_x = x + BRANCH_MARKER_X
                 marker_y = y + BRANCH_MARKER_Y
                 radius = BRANCH_MARKER_SIZE / 2
@@ -332,31 +332,35 @@ class TreeCanvas(Gtk.DrawingArea):
         for pid, (x, y) in self.scene.nodes.items():
             if math.hypot(xx - x, yy - y - ADD_Y) <= ADD_RADIUS:
                 return pid, "add"
-            if pid in self.scene.ancestor_siblings and math.hypot(
-                xx - x - SIBLING_MARKER_X, yy - y - SIBLING_MARKER_Y,
-            ) <= SIBLING_MARKER_RADIUS:
-                return pid, "siblings"
+            if (pid in self.scene.hidden or pid in self.scene.ancestor_siblings) and math.hypot(
+                xx - x - MORE_MARKER_X, yy - y - MORE_MARKER_Y,
+            ) <= MORE_MARKER_RADIUS:
+                return pid, "more"
             if abs(xx - x) <= 90 and abs(yy - y) <= 38:
                 return pid, "card"
-            if abs(xx - x - BRANCH_MARKER_X) <= 10 and abs(yy - y - BRANCH_MARKER_Y) <= 10:
-                if pid in self.scene.collapsed:
-                    return pid, "expand"
-                if pid in self.scene.hidden:
-                    return pid, "more"
+            if pid in self.scene.collapsed and (
+                abs(xx - x - BRANCH_MARKER_X) <= 10 and abs(yy - y - BRANCH_MARKER_Y) <= 10
+            ):
+                return pid, "expand"
         return None, None
 
     def tooltip(self, _w, x, y, _keyboard, t):
         pid, kind = self.target(x, y)
         if pid:
             labels = {
-                **ACTIONS, "expand": "Rozwiń gałąź", "more": "Pokaż dalsze powiązania",
+                **ACTIONS, "expand": "Rozwiń gałąź",
                 "add": "Zamknij akcje" if pid == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
                 title, dates, *_ = self.card(pid)
                 t.set_text("\n".join([title, *dates]))
-            elif kind == "siblings":
-                t.set_text(f"Pokaż rodzeństwo ({self.scene.ancestor_siblings[pid]})")
+            elif kind == "more":
+                siblings = self.scene.ancestor_siblings.get(pid)
+                if siblings:
+                    suffix = " i dalsze powiązania" if pid in self.scene.hidden else ""
+                    t.set_text(f"Pokaż rodzeństwo ({siblings}){suffix}")
+                else:
+                    t.set_text("Pokaż dalsze powiązania")
             else:
                 t.set_text(labels[kind])
         return bool(pid)
@@ -380,8 +384,6 @@ class TreeCanvas(Gtk.DrawingArea):
         if kind == "expand":
             self.toggle_branch(pid)
         elif kind == "more":
-            self.win.focus_person(pid, True)
-        elif kind == "siblings" and mouse_button != 3:
             self.win.focus_person(pid, True)
         elif kind == "card" and mouse_button == 3:
             center = self.win.nav.center

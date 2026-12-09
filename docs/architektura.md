@@ -50,11 +50,11 @@ Funkcja `layout` przechodzi wszerz po grafie sąsiedztwa, odkładając rodziców
 
 Grupy małżonków, współrodziców i pojedyncze karty są porządkowane według położenia najbliższych krewnych w poprzednio ułożonym rzędzie. Współrzędne tych krewnych wyznaczają położenie grupy. Jeśli grupy by się nałożyły, układ je rozsuwa, zachowując ich kolejność. Rzadsze rzędy mogą mieć większy odstęp między grupami. Poziome odcinki linii do dzieci otrzymują wysokość ograniczającą przecięcia z pionowymi odcinkami innych rodzin.
 
-Przed wyborem widocznych kart układ zwija rodzeństwo dalszych przodków i rozrośnięte boczne gałęzie w pokoleniu rodziców na podstawie wspólnego rodzica. Osoby z bezpośrednich linii centrum i jego małżonka zachowują pierwszeństwo. Widoczny przodek otrzymuje jeden znacznik z liczbą osób w zwiniętym rodzeństwie.
+Przed wyborem widocznych kart układ zwija rodzeństwo dalszych przodków i rozrośnięte boczne gałęzie w pokoleniu rodziców na podstawie wspólnego rodzica. Osoby z bezpośrednich linii centrum i jego małżonka zachowują pierwszeństwo. Układ zapisuje liczbę osób w zwiniętym rodzeństwie dla każdego widocznego przodka, którego to dotyczy.
 
 Widok GTK otwiera się w skali 1, z kartą osoby w centrum pośrodku obszaru drzewa. Przesuwanie zapisuje punkt środka w układzie współrzędnych drzewa. Powrót do osoby wyróżnionej zeruje przesunięcie, zachowując skalę. Dopasowanie oblicza skalę i środek z granic bieżącego fragmentu drzewa.
 
-Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Zwraca jeden identyfikator znacznika na właściciela z ukrytymi powiązaniami. Warstwa Cairo rysuje mały kwadrat i linię, a obsługa myszy obejmuje większy obszar. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
+Dla każdej widocznej karty funkcja porównuje bezpośrednich sąsiadów z widocznym zbiorem. Warstwa Cairo rysuje jeden wielokropek dla zwiniętego rodzeństwa, dalszych powiązań lub obu tych przypadków, a podpowiedź wskazuje, co jest ukryte. Kliknięcie przekazuje do kolejnego układu poprzedni widoczny zbiór. Przy bardzo licznej rodzinie kolejne kliknięcia znacznika przy centrum przesuwają wybór sąsiadów. Mały kwadrat otwiera ponownie gałąź zwiniętą ręcznie. W pamięci pozostaje lista relacji całego archiwum, a karty, zdjęcia węzłów i połączenia są rysowane tylko dla wybranego fragmentu.
 
 ## Trwałość zapisu
 
