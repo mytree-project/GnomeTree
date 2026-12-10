@@ -75,7 +75,8 @@ class Application(Adw.Application):
             self.demo_dir.cleanup()
         Adw.Application.do_shutdown(self)
 
-    def open_document(self, filename=None):
+    def open_document(self, filename=None, *, window=None):
+        present = self.present_document if window is None else window.replace_document
         try:
             if self.documents is None:
                 self.documents = Documents()
@@ -85,19 +86,21 @@ class Application(Adw.Application):
                 if filename is None:
                     raise
                 raise ValueError(f"Plik „{Path(filename).name}” nie zawiera poprawnego archiwum GnomeTree.") from exc
-            return self.present_document(document)
+            return present(document)
         except RecoveryRequired as recovery:
-            parent = self.get_active_window()
+            parent = window if window is not None else self.get_active_window()
             temporary = not isinstance(parent, Window)
             if temporary:
                 parent = Adw.ApplicationWindow(
                     application=self, title="GnomeTree", default_width=560, default_height=320,
                 )
                 parent.present()
-            self.offer_recovery(iter([(recovery.folder, recovery.path)]), parent, temporary=temporary)
+            self.offer_recovery(
+                iter([(recovery.folder, recovery.path)]), parent, temporary=temporary, present=present,
+            )
             return None
         except ERRORS as exc:
-            self.show_error(exc, create_window=filename is not None)
+            self.show_error(exc, create_window=filename is not None, window=window)
             return None
 
     def present_document(self, document):
@@ -109,8 +112,9 @@ class Application(Adw.Application):
             raise
         return window
 
-    def show_error(self, error, *, create_window=True):
-        window = self.get_active_window()
+    def show_error(self, error, *, create_window=True, window=None):
+        if window is None:
+            window = self.get_active_window()
         if window is None and create_window and self.documents is not None:
             try:
                 window = self.present_document(self.documents.open())
@@ -124,7 +128,9 @@ class Application(Adw.Application):
             window.present()
         alert.present(window)
 
-    def offer_recovery(self, sessions, parent, *, temporary=False):
+    def offer_recovery(self, sessions, parent, *, temporary=False, present=None):
+        if present is None:
+            present = self.present_document
         candidate = next(sessions, None)
         if candidate is None:
             if temporary:
@@ -149,19 +155,21 @@ class Application(Adw.Application):
             window = parent
             try:
                 if response == "recover":
-                    window = self.present_document(self.documents.recover(folder))
+                    window = present(self.documents.recover(folder))
                     if source is not None:
                         window.save_document()
                 elif response == "discard":
                     document = self.documents.reopen_saved(folder)
                     if document is not None:
-                        window = self.present_document(document)
+                        window = present(document)
             except ERRORS as exc:
-                self.show_error(exc, create_window=False)
+                self.show_error(exc, create_window=False, window=window)
                 return
             if temporary and window is not parent:
                 parent.destroy()
-            self.offer_recovery(sessions, window, temporary=temporary and window is parent)
+            self.offer_recovery(
+                sessions, window, temporary=temporary and window is parent, present=present,
+            )
 
         prompt.connect("response", respond)
         prompt.present(parent)

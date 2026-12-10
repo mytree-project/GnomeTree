@@ -57,14 +57,14 @@ class DocumentWindowTests(unittest.TestCase):
         window.changed()
         window.close()
         pump()
-        self.assertIsNotNone(window.close_prompt)
-        click(window.close_prompt, "Anuluj")
+        self.assertIsNotNone(window.save_prompt)
+        click(window.save_prompt, "Anuluj")
         pump()
         self.assertTrue(window.document.dirty)
         self.assertTrue(window.get_visible())
         window.close()
         pump()
-        click(window.close_prompt, "Zapisz")
+        click(window.save_prompt, "Zapisz")
         pump()
         self.assertFalse(window.get_visible())
         doc = self.app.documents.open(self.path)
@@ -89,7 +89,7 @@ class DocumentWindowTests(unittest.TestCase):
         window.changed()
         window.close()
         pump()
-        click(window.close_prompt, "Odrzuć zmiany")
+        click(window.save_prompt, "Odrzuć zmiany")
         pump()
         self.assertFalse(window.get_visible())
         self.assertEqual(self.path.read_bytes(), saved)
@@ -123,7 +123,7 @@ class DocumentWindowTests(unittest.TestCase):
         pump()
 
         with patch("gnometree.ui.window.choose_file") as chooser:
-            click(window.close_prompt, "Zapisz")
+            click(window.save_prompt, "Zapisz")
             pump()
             chooser.assert_called_once()
             _window, title, save, _saving = chooser.call_args.args
@@ -136,6 +136,209 @@ class DocumentWindowTests(unittest.TestCase):
 
         self.assertFalse(window.get_visible())
         self.assertTrue(self.path.is_file())
+
+    def start_window(self):
+        self.app.activate()
+        pump()
+        return self.app.get_active_window()
+
+    def create_archive(self):
+        document = Documents().open()
+        document.store.save_person("Anna")
+        document.save(self.path)
+        document.discard()
+
+    def select_open_path(self, chooser, path):
+        _window, title, selected = chooser.call_args.args
+        self.assertEqual(title, "Otwórz dokument")
+        chooser.call_args.kwargs["finished"]()
+        if path is not None:
+            selected(path)
+        pump()
+
+    def test_open_action_replaces_document_and_resets_the_view(self):
+        self.create_archive()
+        window = self.start_window()
+        previous = window.document
+        window.stack.set_visible_child_name("people")
+        window.query.set_text("Stare wyszukiwanie")
+
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.lookup_action("open").activate(None)
+            chooser.assert_called_once()
+            self.select_open_path(chooser, self.path)
+
+        self.assertEqual(self.app.get_accels_for_action("win.open"), ["<Control>o"])
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(window.document.path, self.path)
+        self.assertEqual(window.get_title(), "rodzina.gtree · GnomeTree")
+        self.assertEqual(window.store.people()[0]["given"], "Anna")
+        self.assertEqual(window.view, "tree")
+        self.assertEqual(window.query.get_text(), "")
+        self.assertFalse(window.details.get_visible())
+        self.assertFalse(previous.folder.exists())
+        self.assertTrue(previous.session_lock.closed)
+
+    def test_open_keeps_previous_document_if_its_session_cannot_be_removed(self):
+        self.create_archive()
+        window = self.start_window()
+        previous = window.document
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.open_document()
+            with patch.object(previous, "discard", side_effect=OSError("Błąd usuwania kopii.")):
+                self.select_open_path(chooser, self.path)
+
+        self.assertIs(window.document, previous)
+        self.assertIs(window.store, previous.store)
+        self.assertEqual(window.store.people(), [])
+        self.assertTrue(previous.folder.exists())
+        self.assertIn("Błąd usuwania kopii.", window.get_visible_dialog().get_body())
+        self.app.documents.open(self.path).discard()
+
+    def test_open_dirty_document_can_cancel_or_discard(self):
+        self.create_archive()
+        window = self.start_window()
+        previous = window.document
+        window.store.save_person("Jan")
+        window.changed()
+
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.open_document()
+            pump()
+            chooser.assert_not_called()
+            click(window.save_prompt, "Anuluj")
+            pump()
+            chooser.assert_not_called()
+            self.assertTrue(previous.dirty)
+            self.assertIs(window.document, previous)
+
+            window.open_document()
+            pump()
+            click(window.save_prompt, "Odrzuć zmiany")
+            pump()
+            chooser.assert_called_once()
+            self.assertTrue(previous.folder.exists())
+            self.select_open_path(chooser, None)
+            self.assertIs(window.document, previous)
+            self.assertTrue(previous.dirty)
+
+            invalid = self.path.with_name("niepoprawny.gtree")
+            invalid.write_text("Nie jest archiwum.")
+            window.open_document()
+            pump()
+            click(window.save_prompt, "Odrzuć zmiany")
+            pump()
+            self.select_open_path(chooser, invalid)
+            self.assertIn(invalid.name, window.get_visible_dialog().get_body())
+            self.assertIs(window.document, previous)
+            self.assertEqual(window.store.people()[0]["given"], "Jan")
+            click(window.get_visible_dialog(), "Zamknij")
+            pump()
+
+            window.open_document()
+            pump()
+            click(window.save_prompt, "Odrzuć zmiany")
+            pump()
+            self.select_open_path(chooser, self.path)
+
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(window.store.people()[0]["given"], "Anna")
+        self.assertFalse(previous.folder.exists())
+
+    def test_open_dirty_unnamed_document_waits_for_successful_save_as(self):
+        self.create_archive()
+        window = self.start_window()
+        previous = window.document
+        window.store.save_person("Jan")
+        window.changed()
+
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.open_document()
+            pump()
+            chooser.assert_not_called()
+            click(window.save_prompt, "Zapisz")
+            pump()
+            chooser.assert_called_once()
+            self.assertEqual(chooser.call_args.args[1], "Zapisz jako…")
+            chooser.call_args.kwargs["finished"]()
+            self.assertIs(window.document, previous)
+            self.assertTrue(previous.dirty)
+
+            window.open_document()
+            pump()
+            click(window.save_prompt, "Zapisz")
+            pump()
+            chooser.call_args.kwargs["finished"]()
+            with self.assertRaises(ValueError):
+                chooser.call_args.args[2](self.path.with_suffix(".txt"))
+            self.assertEqual(chooser.call_count, 2)
+            self.assertTrue(previous.dirty)
+
+            window.open_document()
+            pump()
+            click(window.save_prompt, "Zapisz")
+            pump()
+            saved = self.path.with_name("jan.gtree")
+            chooser.call_args.kwargs["finished"]()
+            chooser.call_args.args[2](saved)
+            self.assertEqual(chooser.call_count, 4)
+            self.assertFalse(previous.dirty)
+            self.select_open_path(chooser, self.path)
+
+        reopened = self.app.documents.open(saved)
+        try:
+            self.assertEqual(reopened.store.people()[0]["given"], "Jan")
+        finally:
+            reopened.discard()
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(window.document.path, self.path)
+
+    def test_open_saves_changes_to_the_named_document_before_choosing(self):
+        self.create_archive()
+        window = self.start_window()
+        saved = self.path.with_name("jan.gtree")
+        window.store.save_person("Jan")
+        window.document.save(saved)
+        previous = window.document
+        window.store.save_person("Maria")
+        window.changed()
+
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.open_document()
+            pump()
+            chooser.assert_not_called()
+            click(window.save_prompt, "Zapisz")
+            pump()
+            chooser.assert_called_once()
+            self.assertFalse(previous.dirty)
+            self.select_open_path(chooser, self.path)
+
+        self.assertTrue(previous.file_lock.closed)
+        reopened = self.app.documents.open(saved)
+        try:
+            self.assertCountEqual([p["given"] for p in reopened.store.people()], ["Jan", "Maria"])
+        finally:
+            reopened.discard()
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(window.document.path, self.path)
+
+    def test_open_from_window_can_restore_recovery_into_the_same_window(self):
+        documents, saved = self.interrupted_document()
+        window = self.app.open_document()
+        pump()
+        previous = window.document
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.open_document()
+            self.select_open_path(chooser, self.path)
+        self.assertIs(window.document, previous)
+        self.assertEqual(self.path.read_bytes(), saved)
+        click(window.get_visible_dialog(), "Odzyskaj i zapisz")
+        pump()
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(len(window.store.people()), 2)
+        self.assertFalse(window.document.dirty)
+        self.assertFalse(previous.folder.exists())
+        self.assertEqual(list(documents.recoverable()), [])
 
     def interrupted_document(self):
         documents = Documents()

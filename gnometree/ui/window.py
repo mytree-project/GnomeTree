@@ -96,26 +96,12 @@ class Window(Adw.ApplicationWindow):
             default_width=1140,
             default_height=760,
         )
-        self.store = store
         self.document = document
         self.closing_document = False
-        self.close_prompt = None
+        self.save_prompt = None
         self.choosing_save_path = False
-        self.lib = Library(store)
-        self.nav = Navigation(store.home)
-        self.toasts = Adw.ToastOverlay()
-        self.set_content(self.toasts)
-        frame = Adw.ToolbarView()
-        self.toasts.set_child(frame)
-        self.stack = Adw.ViewStack(hexpand=True, vexpand=True)
-        header = Adw.HeaderBar()
-        self.document_title = label("GnomeTree · Demo" if demo else "GnomeTree", "heading")
-        self.document_title.set_max_width_chars(26)
-        self.document_title.set_ellipsize(Pango.EllipsizeMode.END)
-        header.pack_start(self.document_title)
-        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(switcher)
-        menu = Gio.Menu()
+        self.choosing_open_path = False
+        self.document_menu = Gio.Menu()
         actions = []
         if document is not None:
             actions = [
@@ -131,11 +117,28 @@ class Window(Adw.ApplicationWindow):
             a = Gio.SimpleAction.new(action, None)
             a.connect("activate", lambda _a, _v, f=fn: f())
             self.add_action(a)
-            menu.append(title, "win." + action)
-        if actions:
+            self.document_menu.append(title, "win." + action)
+        self.build_document_view(store, demo=demo)
+
+    def build_document_view(self, store, *, demo=False):
+        self.store = store
+        self.lib = Library(store)
+        self.nav = Navigation(store.home)
+        self.toasts = Adw.ToastOverlay()
+        frame = Adw.ToolbarView()
+        self.toasts.set_child(frame)
+        self.stack = Adw.ViewStack(hexpand=True, vexpand=True)
+        header = Adw.HeaderBar()
+        self.document_title = label("GnomeTree · Demo" if demo else "GnomeTree", "heading")
+        self.document_title.set_max_width_chars(26)
+        self.document_title.set_ellipsize(Pango.EllipsizeMode.END)
+        header.pack_start(self.document_title)
+        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(switcher)
+        if self.document_menu.get_n_items():
             header.pack_end(
                 Gtk.MenuButton(
-                    icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+                    icon_name="open-menu-symbolic", menu_model=self.document_menu, tooltip_text="Menu archiwum"
                 )
             )
         frame.add_top_bar(header)
@@ -158,6 +161,7 @@ class Window(Adw.ApplicationWindow):
         self.media_page = MediaPage(self)
         self.stack.add_titled_with_icon(self.media_page, "media", "Media", "folder-pictures-symbolic")
         self.stack.connect("notify::visible-child-name", self.switched)
+        self.set_content(self.toasts)
         self.changed()
 
     @property
@@ -477,19 +481,53 @@ class Window(Adw.ApplicationWindow):
         self.set_title(f"{title} · GnomeTree")
 
     def open_document(self):
-        choose_file(
-            self, "Otwórz dokument", self.get_application().open_document, patterns=("*.gtree",)
-        )
+        if self.document_dialog_pending or self.get_visible_dialog() is not None:
+            return
 
-    def save_document(self, *, save_as=False, close_after=False):
-        if self.choosing_save_path or self.close_prompt is not None:
+        def choose():
+            def finished():
+                self.choosing_open_path = False
+
+            self.choosing_open_path = True
+            choose_file(
+                self, "Otwórz dokument",
+                lambda path: self.get_application().open_document(path, window=self),
+                patterns=("*.gtree",), finished=finished,
+            )
+
+        if self.document.dirty:
+            self.prompt_save_changes(after_discard=choose, after_save=choose)
+        else:
+            choose()
+
+    def replace_document(self, document):
+        previous = self.document
+        self.document = document
+        try:
+            self.build_document_view(document.store)
+            previous.discard()
+        except ERRORS:
+            self.document = previous
+            try:
+                self.build_document_view(previous.store)
+            finally:
+                document.release()
+            raise
+        return self
+
+    @property
+    def document_dialog_pending(self):
+        return self.choosing_save_path or self.choosing_open_path or self.save_prompt is not None
+
+    def save_document(self, *, save_as=False, after_save=None):
+        if self.document_dialog_pending:
             return
 
         def write(path=None):
             self.document.save(path)
             self.update_document_title()
-            if close_after:
-                self.close()
+            if after_save is not None:
+                after_save()
             else:
                 self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
 
@@ -514,7 +552,7 @@ class Window(Adw.ApplicationWindow):
     def close_document(self, _window):
         if self.closing_document:
             return False
-        if self.choosing_save_path or self.close_prompt is not None:
+        if self.document_dialog_pending:
             return True
         dialog = self.get_visible_dialog()
         if dialog is not None:
@@ -523,11 +561,26 @@ class Window(Adw.ApplicationWindow):
         if not self.document.dirty:
             return self.finish_document_close()
 
+        def discard_and_close():
+            if not self.finish_document_close():
+                self.close()
+
+        self.prompt_save_changes(after_discard=discard_and_close, after_save=self.close)
+        return True
+
+    def prompt_save_changes(self, *, after_discard, after_save):
+        def respond(_prompt, response):
+            self.save_prompt = None
+            if response == "discard":
+                after_discard()
+            elif response == "save":
+                self.save_document(after_save=after_save)
+
         prompt = Adw.AlertDialog(
             heading="Zapisać zmiany?",
             body="Dokument zawiera zmiany, których nie zapisano do pliku .gtree.",
         )
-        self.close_prompt = prompt
+        self.save_prompt = prompt
         prompt.add_response("cancel", "Anuluj")
         prompt.add_response("discard", "Odrzuć zmiany")
         prompt.add_response("save", "Zapisz")
@@ -535,16 +588,8 @@ class Window(Adw.ApplicationWindow):
         prompt.set_close_response("cancel")
         prompt.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
         prompt.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
-        prompt.connect("response", self.close_response)
+        prompt.connect("response", respond)
         prompt.present(self)
-        return True
-
-    def close_response(self, _prompt, response):
-        self.close_prompt = None
-        if response == "discard" and not self.finish_document_close():
-            self.close()
-        elif response == "save":
-            self.save_document(close_after=True)
 
     def finish_document_close(self):
         try:
