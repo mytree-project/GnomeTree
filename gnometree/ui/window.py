@@ -8,7 +8,7 @@ from ..family import TYPES, name
 from ..media import Library, file_type
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
 from .canvas import TreeCanvas, TreeView, ink, rounded
-from .details import Details, EventDetails
+from .details import Details, EventDetails, PersonDetails
 from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
@@ -98,6 +98,7 @@ class Window(Adw.ApplicationWindow):
             default_height=760,
         )
         self.document = document
+        self.person_details = None
         self.closing_document = False
         self.save_prompt = None
         self.choosing_save_path = False
@@ -401,15 +402,22 @@ class Window(Adw.ApplicationWindow):
         self.canvas.queue_draw()
 
     def open_profile(self, pid):
+        if self.person_details is not None:
+            self.person_detail(pid)
+            return
         if self.view == "media":
             self.stack.set_visible_child_name("tree")
         self.inspect(pid)
 
     def show_place(self, event):
+        if self.person_details is not None:
+            self.person_details.close()
         self.stack.set_visible_child_name("map")
         self.map_page.focus(event)
 
     def focus_person(self, pid, more=False):
+        if self.person_details is not None:
+            self.person_details.close()
         changed = pid != self.nav.center
         self.nav.focus(pid, more, self.canvas.scene.nodes if self.canvas.scene else ())
         self.stack.set_visible_child_name("tree")
@@ -462,6 +470,22 @@ class Window(Adw.ApplicationWindow):
         elif self.view == "map":
             self.map_page.refresh()
         self.inspect(detail if detail is not None else self.nav.detail)
+        if self.person_details is not None:
+            self.person_details.refresh()
+
+    def person_detail(self, pid):
+        self.inspect(pid)
+        if self.person_details is not None:
+            self.person_details.show_person(pid)
+            return self.person_details
+
+        def closed(_dialog):
+            self.person_details = None
+
+        detail = PersonDetails(self, pid)
+        self.person_details = detail
+        detail.dialog.connect("closed", closed)
+        return detail.open()
 
     def person_form(self, pid=None, relation=None):
         return PersonForm(self, pid, relation).open()

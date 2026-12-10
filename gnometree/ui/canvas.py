@@ -870,8 +870,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 return
             target = (pid, self.mode, self.win.nav.center)
             if n == 2 and target == previous:
-                self.win.inspect(pid)
-                self.win.person_form(pid)
+                self.win.person_detail(pid)
             elif n <= 2:
                 # Showing the side panel can resize the canvas between clicks.
                 self.pending_profile = target

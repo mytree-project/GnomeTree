@@ -605,7 +605,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())
 
-    def test_primary_tree_click_opens_profile_and_double_click_edits_person(self):
+    def test_primary_tree_click_opens_profile_and_double_click_shows_person_details(self):
         center = self.s.save_person("Jan")
         person = self.s.save_person("Anna")
         self.s.relate(center, "mother", person)
@@ -637,11 +637,13 @@ class Desktop(unittest.TestCase):
                 focus, home = self.w.nav.center, self.s.home
                 canvas.hit(gesture, 1, *coords)
                 self.assertIsNone(self.w.get_visible_dialog())
-                with patch.object(self.w, "person_form", wraps=self.w.person_form) as edit:
+                with patch.object(self.w, "person_detail", wraps=self.w.person_detail) as opening:
                     canvas.hit(gesture, 2, *coords)
                     canvas.hit(gesture, 3, *coords)
-                    edit.assert_called_once_with(target)
-                click(self.w.get_visible_dialog(), "Anuluj")
+                    opening.assert_called_once_with(target)
+                dialog = self.w.get_visible_dialog()
+                self.assertEqual(dialog.get_title(), name(self.s.person(target)))
+                click(dialog, "Zamknij")
                 self.assertEqual(self.w.nav.detail, target)
                 self.assertEqual((self.w.nav.center, self.s.home), (focus, home))
 
@@ -1329,7 +1331,9 @@ class Desktop(unittest.TestCase):
         self.assertEqual(pencil.get_icon_name(), "document-edit-symbolic")
         actions = pencil.get_parent()
         self.assertEqual(actions.get_prev_sibling().get_label(), "Teresa Nowak")
-        edit, focus, home = actions.observe_children()
+        more, edit, focus, home = actions.observe_children()
+        self.assertEqual(more.get_tooltip_text(), "Pokaż więcej")
+        self.assertEqual(more.get_icon_name(), "system-search-symbolic")
         self.assertIs(edit, pencil)
         self.assertEqual(focus.get_tooltip_text(), "Pokaż na drzewie")
         self.assertIsInstance(focus.get_child(), Gtk.DrawingArea)
@@ -1428,6 +1432,85 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.s.participants(shared), {home: "participant"})
         self.assertIsNone(self.w.get_visible_dialog())
         self.assertIsNone(self.w.nav.detail)
+
+    def test_person_details_gallery_timeline_and_editing(self):
+        other = self.s.save_person("Jan")
+        pid = self.s.save_person("Anna", notes="Notatka o Annie", sex="female")
+        self.s.relate(pid, "father", other)
+        self.s.save_event("baptism", {pid: "subject"}, place="Kraków")
+        for i in range(12):
+            self.s.save_event("custom", {pid: "participant"}, title=f"Podróż {i}", description="Wyjazd.")
+
+        source = Path(self.temp.name)
+        photo = source / "Zdjęcie.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 90, 60) as surface:
+            surface.write_to_png(str(photo))
+        pdf = source / "Akt.pdf"
+        with cairo.PDFSurface(str(pdf), 100, 200) as surface:
+            cairo.Context(surface).show_page()
+        for path in (photo, pdf):
+            self.w.lib.assign(self.w.import_validated(str(path)), "person", pid)
+
+        self.w.changed(pid)
+        click(self.w.details, "Pokaż więcej")
+        detail = self.w.person_details
+        self.assertEqual(detail.pid, pid)
+        self.assertEqual(detail.dialog.get_title(), "Anna")
+        labels = {w.get_label() for w in descendants(detail.body) if isinstance(w, Gtk.Label)}
+        self.assertTrue({"Notatka o Annie", "Relacje rodzinne", "Linia życia"} <= labels)
+        tiles = {w.kind: w for w in descendants(detail.body) if isinstance(w, Thumbnail)}
+        self.assertEqual(set(tiles), {"image", "pdf"})
+        until = time.monotonic() + 3
+        while time.monotonic() < until and any(tile.pix is None for tile in tiles.values()):
+            pump()
+        self.assertTrue(all(tile.pix is not None for tile in tiles.values()))
+        for path in (photo, pdf):
+            click(detail.body, path.name)
+            preview = self.w.get_visible_dialog()
+            self.assertEqual(preview.get_title(), path.name)
+            click(preview, "Zamknij")
+            self.assertIs(self.w.get_visible_dialog(), detail.dialog)
+
+        click(detail.body, "Chrzest")
+        event = self.w.get_visible_dialog()
+        self.assertEqual(event.get_title(), "Chrzest")
+        click(event, "Zamknij")
+        self.assertIs(self.w.get_visible_dialog(), detail.dialog)
+
+        self.w.set_default_size(480, 520)
+        pump()
+        scroller = detail.body.get_ancestor(Gtk.ScrolledWindow)
+        vertical = scroller.get_vadjustment()
+        horizontal = scroller.get_hadjustment()
+        self.assertGreater(vertical.get_upper(), vertical.get_page_size())
+        self.assertLessEqual(horizontal.get_upper(), horizontal.get_page_size())
+        vertical.set_value(120)
+        pump()
+
+        for commit in (False, True):
+            click(detail.header, "Edytuj osobę")
+            editor = self.w.get_visible_dialog()
+            given_label = next(
+                w for w in descendants(editor) if isinstance(w, Gtk.Label) and w.get_label() == "Imię lub imiona"
+            )
+            given_label.get_next_sibling().set_text("Maria")
+            click(editor, "Zapisz" if commit else "Anuluj")
+            self.assertIs(self.w.get_visible_dialog(), detail.dialog)
+            expected = "Maria" if commit else "Anna"
+            self.assertEqual(self.s.person(pid)["given"], expected)
+            self.assertEqual(detail.dialog.get_title(), expected)
+            self.assertAlmostEqual(vertical.get_value(), 120, delta=1)
+            for view in (detail.body, self.w.details):
+                self.assertTrue(any(
+                    isinstance(w, Gtk.Label) and w.get_label() == expected for w in descendants(view)
+                ))
+
+        click(detail.body, "Jan")
+        self.assertIs(self.w.get_visible_dialog(), detail.dialog)
+        self.assertEqual(detail.dialog.get_title(), "Jan")
+        self.assertEqual(self.w.nav.detail, other)
+        click(detail.header, "Zamknij")
+        self.assertIsNone(self.w.person_details)
 
     def test_select_profile_photo_from_file(self):
         pid = self.s.save_person("Teresa")

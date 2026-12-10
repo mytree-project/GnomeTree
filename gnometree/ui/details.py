@@ -3,12 +3,12 @@ from math import tau
 import cairo
 
 from ..dates import GeneDate
-from ..family import TYPES, name, person_initials
+from ..family import SEX, TYPES, name, person_initials
 from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk, Pango
 from .library import media_tile
 from .portrait import PortraitCrop, choose_image, portrait_pixbuf
-from .widgets import Dialog, box, button, choose, choose_file, confirm, label, scroll, section
+from .widgets import Dialog, box, button, choose, choose_file, clear, confirm, label, scroll, section
 
 
 def person_link(win, pid, on_click=None):
@@ -77,7 +77,7 @@ def timeline_marker(date_row, first, last, birth_known, death_known, dot):
     return marker
 
 
-def timeline_event(win, pid, event, child):
+def timeline_event(win, pid, event, child, open_person=None):
     kind = event["type"]
     title = "Narodziny dziecka" if child else TYPES[kind]
     if kind == "custom" and event["title"]:
@@ -99,7 +99,7 @@ def timeline_event(win, pid, event, child):
             person = label(name(win.store.person(participant)), wrap=True)
             person.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         else:
-            person = person_link(win, participant)
+            person = person_link(win, participant, open_person)
             person.get_child().set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         row.append(person)
     return row
@@ -121,24 +121,40 @@ def draw_focus_icon(area, cr, width, height):
 class Details(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, width_request=282)
-        self.win = win
         self.add_css_class("details")
+        self.profile = PersonProfile(win)
         self.scroller = scroll(None)
         self.append(self.scroller)
 
     def render(self, pid):
+        body = box(margin=16)
+        self.profile.render(body, pid)
+        self.scroller.set_child(body)
+        self.scroller.get_vadjustment().set_value(0)
+
+
+class PersonProfile:
+    def __init__(self, win, *, expanded=False):
+        self.win = win
+        self.expanded = expanded
+        self.open_person = win.open_profile if expanded else None
+
+    def render(self, body, pid):
         win = self.win
         s = win.store
         p = s.person(pid)
-        body = box(margin=16)
-        self.scroller.set_child(body)
-        self.scroller.get_vadjustment().set_value(0)
-        portrait = Gtk.Overlay(child=self.portrait_menu(pid, p))
-        close = button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic")
-        close.set_halign(Gtk.Align.END)
-        close.set_valign(Gtk.Align.START)
-        portrait.add_overlay(close)
-        body.append(portrait)
+        clear(body)
+        avatar = self.avatar(p)
+        if self.expanded:
+            avatar.set_halign(Gtk.Align.CENTER)
+            body.append(avatar)
+        else:
+            portrait = Gtk.Overlay(child=self.portrait_menu(pid, p, avatar))
+            close = button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic")
+            close.set_halign(Gtk.Align.END)
+            close.set_valign(Gtk.Align.START)
+            portrait.add_overlay(close)
+            body.append(portrait)
         heading = label(name(p), "title-2", True)
         heading.set_halign(Gtk.Align.CENTER)
         heading.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -146,7 +162,12 @@ class Details(Gtk.Box):
         actions = box(False, 4)
         actions.set_halign(Gtk.Align.CENTER)
         actions.set_homogeneous(True)
-        edit = button("Edytuj osobę", lambda: win.person_form(pid), "flat", "document-edit-symbolic")
+        if not self.expanded:
+            more = button("Pokaż więcej", lambda: win.person_detail(pid), "flat", "system-search-symbolic")
+            edit = button("Edytuj osobę", lambda: win.person_form(pid), "flat", "document-edit-symbolic")
+            for action in (more, edit):
+                action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
+                actions.append(action)
         focus = button("Pokaż na drzewie", lambda: win.focus_person(pid), "flat")
         focus.set_tooltip_text(focus.get_label())
         focus.add_css_class("image-button")
@@ -155,10 +176,12 @@ class Details(Gtk.Box):
         focus.set_child(target)
         home = button("Ustaw jako osobę wyróżnioną", lambda: win.set_home(pid), "flat", "user-home-symbolic")
         home.set_sensitive(s.home != pid)
-        for action in (edit, focus, home):
+        for action in (focus, home):
             action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
             actions.append(action)
         body.append(actions)
+        if self.expanded:
+            body.append(label("Płeć · " + SEX[p["sex"]], wrap=True))
         if p["married_surname"]:
             body.append(label("Nazwisko po ślubie · " + p["married_surname"], wrap=True))
         birth, death = (s.vital(pid, kind) for kind in ("birth", "death"))
@@ -166,18 +189,27 @@ class Details(Gtk.Box):
             if v:
                 section(body, title)
                 body.append(date_and_place(win, v))
-        groups = s.relatives(pid, include_inferred_siblings=False)
-        groups.pop("Rodzeństwo", None)
+        groups = s.relatives(pid, include_inferred_siblings=self.expanded)
+        if not self.expanded:
+            groups.pop("Rodzeństwo", None)
         if any(groups.values()):
             section(body, "Relacje rodzinne")
         for group, ids in groups.items():
             if ids:
                 body.append(label(group, "caption-heading"))
                 for other in ids:
-                    body.append(person_link(win, other))
+                    body.append(person_link(win, other, self.open_person))
         if p["notes"]:
             section(body, "Notatki")
             body.append(label(p["notes"], wrap=True))
+        if self.expanded:
+            section(body, "Fotografie i dokumenty")
+            linked_media = s.rows(
+                "SELECT m.id,m.name,m.type FROM person_media l JOIN media m ON m.id=l.media_id "
+                "WHERE l.person_id=? ORDER BY m.name,m.id",
+                (pid,),
+            )
+            body.append(media_gallery(win, linked_media, win.medium))
         add_event = button("Dodaj wydarzenie", lambda: EventForm(win, pid).open(), "flat", "list-add-symbolic")
         add_event.update_property([Gtk.AccessibleProperty.LABEL], [add_event.get_tooltip_text()])
         section(body, "Linia życia", end_action=add_event)
@@ -188,10 +220,10 @@ class Details(Gtk.Box):
             for event, child in hidden:
                 entry = box(spacing=2)
                 entry.append(date_and_place(win, event))
-                entry.append(timeline_event(win, pid, event, child))
+                entry.append(timeline_event(win, pid, event, child, self.open_person))
                 body.append(entry)
 
-    def portrait_menu(self, pid, person):
+    def avatar(self, person):
         win = self.win
         avatar = Adw.Avatar.new(68, " ".join(person_initials(person)), True)
         if person["portrait"]:
@@ -200,6 +232,10 @@ class Details(Gtk.Box):
                 avatar.set_custom_image(Gdk.Texture.new_for_pixbuf(pix))
             except GLib.Error:
                 pass
+        return avatar
+
+    def portrait_menu(self, pid, person, avatar):
+        win = self.win
         menu = Gtk.MenuButton(
             child=avatar, has_frame=False, halign=Gtk.Align.CENTER, tooltip_text="Zdjęcie profilowe"
         )
@@ -274,10 +310,55 @@ class Details(Gtk.Box):
             card.set_hexpand(True)
             card.set_margin_bottom(6)
             card.append(date_row)
-            card.append(timeline_event(win, pid, event, child))
+            card.append(timeline_event(win, pid, event, child, self.open_person))
             row.append(card)
             timeline.append(row)
         return timeline
+
+
+def media_gallery(win, linked_media, open_medium):
+    if not linked_media:
+        return label("Brak powiązanych mediów", "dim-label")
+    cards = Gtk.FlowBox(
+        selection_mode=Gtk.SelectionMode.NONE,
+        homogeneous=True,
+        min_children_per_line=1,
+        max_children_per_line=5,
+        row_spacing=6,
+        column_spacing=6,
+    )
+    for mid, title, kind in linked_media:
+        cards.insert(
+            media_tile(win.lib.path(mid), kind, title, (112, 80), lambda k=mid: open_medium(k)),
+            -1,
+        )
+    return cards
+
+
+class PersonDetails(Dialog):
+    def __init__(self, win, pid):
+        super().__init__(win, "", dismiss="Zamknij")
+        self.pid = pid
+        self.profile = PersonProfile(win, expanded=True)
+        edit = button("Edytuj osobę", lambda: win.person_form(self.pid), "flat", "document-edit-symbolic")
+        edit.update_property([Gtk.AccessibleProperty.LABEL], [edit.get_tooltip_text()])
+        self.header.pack_end(edit)
+        self.refresh()
+
+    def show_person(self, pid):
+        if pid != self.pid:
+            self.pid = pid
+            self.refresh()
+            scroller = self.body.get_ancestor(Gtk.ScrolledWindow)
+            scroller.get_vadjustment().set_value(0)
+
+    def refresh(self):
+        person = self.win.store.person(self.pid)
+        if person is None:
+            self.close()
+            return
+        self.dialog.set_title(name(person))
+        self.profile.render(self.body, self.pid)
 
 
 class EventDetails(Dialog):
@@ -328,23 +409,7 @@ class EventDetails(Dialog):
             "WHERE l.event_id=? ORDER BY m.name,m.id",
             (eid,),
         )
-        if linked_media:
-            cards = Gtk.FlowBox(
-                selection_mode=Gtk.SelectionMode.NONE,
-                homogeneous=True,
-                min_children_per_line=1,
-                max_children_per_line=5,
-                row_spacing=6,
-                column_spacing=6,
-            )
-            for mid, title, kind in linked_media:
-                cards.insert(
-                    media_tile(win.lib.path(mid), kind, title, (112, 80), lambda k=mid: medium(k)),
-                    -1,
-                )
-            self.body.append(cards)
-        else:
-            self.body.append(label("Brak powiązanych mediów", "dim-label"))
+        self.body.append(media_gallery(win, linked_media, medium))
 
         def edit():
             self.close()
