@@ -284,8 +284,12 @@ class TreeCanvas(Gtk.DrawingArea):
         self.mode = TreeView.VERTICAL
         self.add_owner = None
         self.relation_buttons = {}
+        self.pending_profile = None
+        self.profile_timeout = None
+        self.connect("unmap", self.cancel_profile_click)
         self.set_draw_func(self.draw)
         self.click = Gtk.GestureClick(button=0)
+        self.click.connect("pressed", self.click_pressed)
         self.click.connect("released", self.hit)
         self.add_controller(self.click)
         self.drag = Gtk.GestureDrag(button=1)
@@ -397,6 +401,7 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def drag_move(self, _g, dx, dy):
         if self.origin is not None and abs(dx) + abs(dy) > 4:
+            self.cancel_profile_click()
             self.moved = True
             self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
             self.queue_draw()
@@ -721,8 +726,30 @@ class TreeCanvas(Gtk.DrawingArea):
         self.win.nav.toggle_branch(pid)
         self.queue_draw()
 
-    def hit(self, g, _n, x, y):
+    def stop_profile_timer(self):
+        if self.profile_timeout is not None:
+            GLib.source_remove(self.profile_timeout)
+            self.profile_timeout = None
+
+    def cancel_profile_click(self, *_):
+        self.stop_profile_timer()
+        self.pending_profile = None
+
+    def click_pressed(self, gesture, n, _x, _y):
+        if n == 2 and gesture.get_current_button() == Gdk.BUTTON_PRIMARY:
+            self.stop_profile_timer()
+
+    def show_clicked_profile(self, pid, mode, center):
+        self.profile_timeout = None
+        self.pending_profile = None
+        if self.mode is mode and self.win.nav.center == center:
+            self.win.inspect(pid)
+        return GLib.SOURCE_REMOVE
+
+    def hit(self, g, n, x, y):
         mouse_button = g.get_current_button()
+        previous = self.pending_profile
+        self.cancel_profile_click()
         if getattr(self, "moved", False) and mouse_button == 1:
             return
         node, kind = self.target(x, y)
@@ -765,7 +792,18 @@ class TreeCanvas(Gtk.DrawingArea):
             if buttons:
                 self.show_menu(x, y, buttons)
         elif kind == "card":
-            self.win.inspect(pid)
+            if mouse_button != Gdk.BUTTON_PRIMARY:
+                self.win.inspect(pid)
+                return
+            target = (pid, self.mode, self.win.nav.center)
+            if n == 2 and target == previous:
+                self.win.inspect(pid)
+                self.win.person_form(pid)
+            elif n <= 2:
+                # Showing the side panel can resize the canvas between clicks.
+                self.pending_profile = target
+                delay = self.get_settings().get_property("gtk-double-click-time")
+                self.profile_timeout = GLib.timeout_add(delay, self.show_clicked_profile, *target)
         elif kind in ACTIONS and mouse_button != 3:
             self.win.person_form(relation=(pid, kind))
 

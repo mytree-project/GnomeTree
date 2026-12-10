@@ -530,6 +530,59 @@ class Desktop(unittest.TestCase):
         self.assertFalse(left.get_visible())
         self.assertFalse(right.get_visible())
 
+    def test_primary_tree_click_opens_profile_and_double_click_edits_person(self):
+        center = self.s.save_person("Jan")
+        person = self.s.save_person("Anna")
+        self.s.relate(center, "mother", person)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        gesture = Mock()
+        gesture.get_current_button.return_value = Gdk.BUTTON_PRIMARY
+
+        for title in ("Drzewo pionowe", "Pozioma klepsydra", "Rozeta przodków", "Rozeta potomków"):
+            with self.subTest(view=title):
+                if title == "Rozeta potomków":
+                    self.w.focus_person(person)
+                    target = center
+                else:
+                    target = person
+                self.choose_tree_view(title)
+                self.w.inspect(None)
+                pump()
+                if canvas.rosette:
+                    sector = next(s for s in canvas.rosette.rings[0] if s.person == target)
+                    angle = math.tau * (sector.start + sector.end) / 2
+                    x, y = 100 * math.cos(angle), 100 * math.sin(angle)
+                else:
+                    node = next(n for n in canvas.scene.nodes if canvas.scene.person_id(n) == target)
+                    x, y = canvas.scene.nodes[node]
+                coords = canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale
+                self.assertEqual(canvas.target(*coords)[1], "card")
+                focus, home = self.w.nav.center, self.s.home
+                canvas.hit(gesture, 1, *coords)
+                self.assertIsNone(self.w.get_visible_dialog())
+                with patch.object(self.w, "person_form", wraps=self.w.person_form) as edit:
+                    canvas.hit(gesture, 2, *coords)
+                    canvas.hit(gesture, 3, *coords)
+                    edit.assert_called_once_with(target)
+                click(self.w.get_visible_dialog(), "Anuluj")
+                self.assertEqual(self.w.nav.detail, target)
+                self.assertEqual((self.w.nav.center, self.s.home), (focus, home))
+
+        canvas.hit(gesture, 1, canvas.ox, canvas.oy)
+        pump(canvas.get_settings().get_property("gtk-double-click-time") / 1000 + 0.06)
+        self.assertEqual(self.w.nav.detail, person)
+        self.assertIsNone(self.w.get_visible_dialog())
+
+        self.choose_tree_view("Drzewo pionowe")
+        x, y = canvas.ox, canvas.oy
+        canvas.hit(gesture, 1, x, y)
+        canvas.drag_begin()
+        canvas.drag_move(None, 30, 0)
+        canvas.hit(gesture, 2, x, y)
+        self.assertIsNone(self.w.get_visible_dialog())
+
     def choose_tree_view(self, title):
         self.w.tree_view_button.popup()
         pump()
