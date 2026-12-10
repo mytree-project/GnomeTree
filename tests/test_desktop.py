@@ -1337,11 +1337,13 @@ class Desktop(unittest.TestCase):
         anchor = next(
             w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
         )
-        add = anchor.get_next_sibling()
+        separator = anchor.get_next_sibling()
+        self.assertIsInstance(separator, Gtk.Separator)
+        add = separator.get_next_sibling()
         self.assertIsInstance(add, Gtk.Button)
         self.assertEqual(add.get_icon_name(), "list-add-symbolic")
         self.assertEqual(add.get_tooltip_text(), "Dodaj wydarzenie")
-        self.assertIsInstance(add.get_next_sibling(), Gtk.Separator)
+        self.assertIsNone(add.get_next_sibling())
         timeline = anchor.get_parent().get_next_sibling()
         expected = (
             (["1940", "Kraków"], ["Narodziny"]),
@@ -1373,7 +1375,7 @@ class Desktop(unittest.TestCase):
         self.assertFalse(any("Usuń osobę" in (w.get_label(), w.get_tooltip_text()) for w in actions))
         plus, = [w for w in actions if w.get_tooltip_text() == "Dodaj wydarzenie"]
         self.assertIsNone(plus.get_label())
-        self.assertEqual(plus.get_prev_sibling().get_label(), "Linia życia")
+        self.assertEqual(plus.get_parent().get_first_child().get_label(), "Linia życia")
         style = Adw.StyleManager.get_default()
         previous_scheme = style.get_color_scheme()
         try:

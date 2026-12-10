@@ -160,7 +160,7 @@ class Details(Gtk.Box):
             body.append(label(p["notes"], wrap=True))
         add_event = button("Dodaj wydarzenie", lambda: EventForm(win, pid).open(), "flat", "list-add-symbolic")
         add_event.update_property([Gtk.AccessibleProperty.LABEL], [add_event.get_tooltip_text()])
-        section(body, "Linia życia", action=add_event)
+        section(body, "Linia życia", end_action=add_event)
         body.append(self.timeline(pid, birth, death))
         hidden = s.timeline(pid, hidden=True)
         if hidden:
