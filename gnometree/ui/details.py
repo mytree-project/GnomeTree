@@ -286,7 +286,27 @@ class EventDetails(Dialog):
             self.body.append(person_link(win, pid, member))
             if role in ("subject", "spouse"):
                 self.body.append(label("Małżonek" if role == "spouse" else "Osoba główna", "dim-label"))
-        section(self.body, "Fotografie i dokumenty")
+
+        def add(mid):
+            win.lib.assign(mid, "event", eid)
+            self.close()
+            win.changed()
+            win.event_detail(eid)
+
+        def choose_medium():
+            choose(
+                win,
+                "Wybierz medium",
+                lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
+                lambda mid: win.guarded(lambda: add(mid)),
+            )
+
+        media_heading = box(False, 4)
+        media_heading.set_margin_top(12)
+        media_heading.append(label("Fotografie i dokumenty", "heading"))
+        add_button = button("Powiąż medium", choose_medium, "flat", "list-add-symbolic")
+        media_heading.append(add_button)
+        self.body.append(media_heading)
 
         def medium(mid):
             self.close()
@@ -315,46 +335,28 @@ class EventDetails(Dialog):
         else:
             self.body.append(label("Brak powiązanych mediów", "dim-label"))
 
-        def add(mid):
-            win.lib.assign(mid, "event", eid)
-            self.close()
-            win.changed()
-            win.event_detail(eid)
-
-        self.body.append(
-            button(
-                "Powiąż medium",
-                lambda: choose(
-                    win,
-                    "Wybierz medium",
-                    lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
-                    lambda mid: win.guarded(lambda: add(mid)),
-                ),
-            )
-        )
-
         def edit():
             self.close()
             EventForm(win, next(iter(people)), eid).open()
-
-        self.body.append(button("Edytuj wydarzenie", edit))
 
         def delete():
             s.db.execute("DELETE FROM event WHERE id=?", (eid,))
             self.close()
             win.changed()
 
-        self.body.append(
-            button(
-                "Usuń wydarzenie",
-                lambda: confirm(
-                    win,
-                    "Usunąć wydarzenie?",
-                    f"Wpis zniknie z linii życia uczestników ({len(people)}) i utraci powiązania z mediami. "
-                    "Usunięcie małżeństwa usuwa również wynikającą z niego relację.",
-                    "Usuń",
-                    delete,
-                ),
-                "destructive-action",
+        def confirm_delete():
+            confirm(
+                win,
+                "Usunąć wydarzenie?",
+                f"Wpis zniknie z linii życia uczestników ({len(people)}) i utraci powiązania z mediami. "
+                "Usunięcie małżeństwa usuwa również wynikającą z niego relację.",
+                "Usuń",
+                delete,
             )
-        )
+
+        delete_button = button("Usuń wydarzenie", confirm_delete, "flat", "edit-delete-symbolic")
+        edit_button = button("Edytuj wydarzenie", edit, "flat", "document-edit-symbolic")
+        self.header.pack_end(delete_button)
+        self.header.pack_end(edit_button)
+        for action in (add_button, edit_button, delete_button):
+            action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
