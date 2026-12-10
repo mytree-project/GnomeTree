@@ -410,6 +410,37 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
 
+    def test_tree_palette_refreshes_when_gnome_accent_changes(self):
+        style = Adw.StyleManager.get_default()
+        if not hasattr(style, "get_accent_color_rgba"):
+            self.skipTest("Akcent systemowy wymaga libadwaita 1.6")
+        male = self.s.save_person("Jan", sex="male")
+        female = self.s.save_person("Ewa", sex="female")
+        unknown = self.s.save_person("Alex")
+        self.w.changed()
+        canvas = self.w.canvas
+        palettes = []
+
+        try:
+            for accent in ("#3a944a", "#9141ac"):
+                color = Gdk.RGBA()
+                self.assertTrue(color.parse(accent))
+                with patch.object(Adw.StyleManager, "get_accent_color_rgba", return_value=color):
+                    style.notify("accent-color-rgba")
+                palettes.append([
+                    tuple(canvas.person_fill(pid, dark) for pid in (male, female, unknown))
+                    for dark in (False, True)
+                ])
+        finally:
+            style.notify("accent-color-rgba")
+
+        for green, purple in zip(*palettes):
+            self.assertEqual(len(set(green)), 3)
+            self.assertEqual(len(set(purple)), 3)
+            self.assertNotEqual(green[0], purple[0])
+            self.assertNotEqual(green[1], purple[1])
+            self.assertEqual(green[2], purple[2])
+
     def test_tree_person_colors_follow_sex_and_death_edits_in_every_view(self):
         father = self.s.save_person("Jan", sex="male")
         mother = self.s.save_person("Maria", sex="female")

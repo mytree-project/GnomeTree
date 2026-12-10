@@ -1,6 +1,8 @@
 import math
+from colorsys import hls_to_rgb, rgb_to_hls
 from collections import defaultdict
 from enum import Enum, auto
+from functools import lru_cache
 
 import cairo
 
@@ -31,19 +33,29 @@ RELATION_ICONS = {
 }
 
 SEX_SYMBOLS = {"male": "♂\ufe0e", "female": "♀\ufe0e"}
-PERSON_FILLS = {
-    # Each pair contains the base fill and its muted variant for a recorded death.
-    False: {
-        "male": ("d6eaf9", "dde5eb"),
-        "female": ("f9e3be", "eee6d9"),
-        "unknown": ("e8eaeb", "dce0e1"),
-    },
-    True: {
-        "male": ("253f57", "313d48"),
-        "female": ("55402a", "484036"),
-        "unknown": ("43484b", "383a3c"),
-    },
-}
+FALLBACK_ACCENT_HUE = 145 / 360
+
+
+def hue_color(hue, lightness, saturation):
+    return "".join(f"{round(channel * 255):02x}" for channel in hls_to_rgb(hue, lightness, saturation))
+
+
+@lru_cache(maxsize=32)
+def tree_palette(hue, dark):
+    accent = hue_color(hue, 0.74 if dark else 0.29, 0.48)
+    lightness, muted_lightness, neutral = (
+        (0.27, 0.24, ("43484b", "383a3c")) if dark else
+        (0.88, 0.86, ("e8eaeb", "dce0e1"))
+    )
+    fills = {"unknown": neutral}
+    # Two neighboring hues leave the system accent distinct for outlines and controls.
+    for sex, offset in (("male", 45), ("female", -45)):
+        neighbor = (hue + offset / 360) % 1
+        fills[sex] = (
+            hue_color(neighbor, lightness, 0.38 if dark else 0.63),
+            hue_color(neighbor, muted_lightness, 0.14 if dark else 0.18),
+        )
+    return accent, fills
 
 
 class TreeView(Enum):
@@ -322,7 +334,11 @@ class TreeCanvas(Gtk.DrawingArea):
         self.add_controller(pointer)
         self.set_has_tooltip(True)
         self.connect("query-tooltip", self.tooltip)
-        Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self.queue_draw())
+        style = Adw.StyleManager.get_default()
+        style.connect_object("notify::dark", TreeCanvas.update_palette, self)
+        if hasattr(style, "get_accent_color_rgba"):
+            style.connect_object("notify::accent-color-rgba", TreeCanvas.update_palette, self)
+        self.update_palette()
         self.pop = None
 
     def reload(self):
@@ -432,8 +448,17 @@ class TreeCanvas(Gtk.DrawingArea):
             self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
             self.queue_draw()
 
+    def update_palette(self, *_):
+        style = Adw.StyleManager.get_default()
+        self.accent_hue = FALLBACK_ACCENT_HUE
+        if hasattr(style, "get_accent_color_rgba"):
+            color = style.get_accent_color_rgba()
+            self.accent_hue = rgb_to_hls(color.red, color.green, color.blue)[0]
+        self.queue_draw()
+
     def person_fill(self, pid, dark):
-        return PERSON_FILLS[dark][self.sexes[pid]][pid in self.deceased]
+        _, fills = tree_palette(self.accent_hue, dark)
+        return fills[self.sexes[pid]][pid in self.deceased]
 
     def marked_name(self, pid, text):
         marks = ("†" if pid in self.deceased else "") + SEX_SYMBOLS.get(self.sexes[pid], "")
@@ -484,11 +509,12 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def draw(self, _area, cr, w, h):
         dark = Adw.StyleManager.get_default().get_dark()
-        bg, card, line, fg, sub, accent, avatarbg = (
-            ("202622", "2e3831", "607367", "f0f5ef", "b4c6b8", "8bd7aa", "40584a")
+        bg, card, line, fg, sub, avatarbg = (
+            ("202622", "2e3831", "607367", "f0f5ef", "d1ddd3", "40584a")
             if dark
-            else ("f3f6f1", "ffffff", "a3b6a8", "203d2c", "506559", "297551", "e0ede2")
+            else ("f3f6f1", "ffffff", "a3b6a8", "203d2c", "465a50", "e0ede2")
         )
+        accent, _ = tree_palette(self.accent_hue, dark)
         ink(cr, bg)
         cr.paint()
         ink(cr, "354039" if dark else "d6e0d6")
