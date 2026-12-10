@@ -105,6 +105,19 @@ def timeline_event(win, pid, event, child):
     return row
 
 
+def draw_focus_icon(area, cr, width, height):
+    Gdk.cairo_set_source_rgba(cr, area.get_color())
+    cr.translate(width / 2, height / 2)
+    cr.set_line_width(1.6)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        cr.move_to(6 * x, 2.5 * y)
+        cr.line_to(2.5 * x, 2.5 * y)
+        cr.line_to(2.5 * x, 6 * y)
+    cr.stroke()
+
+
 class Details(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, width_request=282)
@@ -126,21 +139,28 @@ class Details(Gtk.Box):
         close.set_valign(Gtk.Align.START)
         portrait.add_overlay(close)
         body.append(portrait)
-        name_row = box(False, 4)
-        name_row.set_halign(Gtk.Align.CENTER)
         heading = label(name(p), "title-2", True)
+        heading.set_halign(Gtk.Align.CENTER)
         heading.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        name_row.append(heading)
+        body.append(heading)
+        actions = box(False, 4)
+        actions.set_halign(Gtk.Align.CENTER)
+        actions.set_homogeneous(True)
         edit = button("Edytuj osobę", lambda: win.person_form(pid), "flat", "document-edit-symbolic")
-        edit.set_valign(Gtk.Align.CENTER)
-        name_row.append(edit)
-        body.append(name_row)
+        focus = button("Pokaż na drzewie", lambda: win.focus_person(pid), "flat")
+        focus.set_tooltip_text(focus.get_label())
+        focus.add_css_class("image-button")
+        target = Gtk.DrawingArea(content_width=16, content_height=16)
+        target.set_draw_func(draw_focus_icon)
+        focus.set_child(target)
+        home = button("Ustaw jako osobę wyróżnioną", lambda: win.set_home(pid), "flat", "user-home-symbolic")
+        home.set_sensitive(s.home != pid)
+        for action in (edit, focus, home):
+            action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
+            actions.append(action)
+        body.append(actions)
         if p["married_surname"]:
             body.append(label("Nazwisko po ślubie · " + p["married_surname"], wrap=True))
-        if win.nav.center != pid or win.view != "tree":
-            body.append(button("Pokaż na drzewie", lambda: win.focus_person(pid)))
-        if s.home != pid:
-            body.append(button("Ustaw jako osobę wyróżnioną", lambda: win.set_home(pid), "flat"))
         birth, death = (s.vital(pid, kind) for kind in ("birth", "death"))
         for v, title in ((birth, "Narodziny"), (death, "Śmierć")):
             if v:

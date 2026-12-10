@@ -1327,7 +1327,15 @@ class Desktop(unittest.TestCase):
             if isinstance(w, Gtk.Button) and w.get_tooltip_text() == "Edytuj osobę"
         )
         self.assertEqual(pencil.get_icon_name(), "document-edit-symbolic")
-        self.assertEqual(pencil.get_prev_sibling().get_label(), "Teresa Nowak")
+        actions = pencil.get_parent()
+        self.assertEqual(actions.get_prev_sibling().get_label(), "Teresa Nowak")
+        edit, focus, home = actions.observe_children()
+        self.assertIs(edit, pencil)
+        self.assertEqual(focus.get_tooltip_text(), "Pokaż na drzewie")
+        self.assertIsInstance(focus.get_child(), Gtk.DrawingArea)
+        self.assertEqual(home.get_tooltip_text(), "Ustaw jako osobę wyróżnioną")
+        self.assertEqual(home.get_icon_name(), "user-home-symbolic")
+        self.assertFalse(home.get_sensitive())
         for date, place in (("1940", "Kraków"), ("2020", "Gdańsk"), ("Data nieznana", "Bochnia")):
             self.assertTrue(any(
                 isinstance(w, Gtk.Label) and w.get_label() == date
@@ -1398,6 +1406,11 @@ class Desktop(unittest.TestCase):
             self.assertEqual(self.s.participants(saved), {viewed: "participant"})
         finally:
             style.set_color_scheme(previous_scheme)
+
+        click(panel, "Pokaż na drzewie")
+        self.assertEqual(self.w.nav.center, viewed)
+        click(panel, "Ustaw jako osobę wyróżnioną")
+        self.assertEqual(self.s.home, viewed)
 
         click(panel, "Edytuj osobę")
         editor = self.w.get_visible_dialog()
