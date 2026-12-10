@@ -301,12 +301,8 @@ class EventDetails(Dialog):
                 lambda mid: win.guarded(lambda: add(mid)),
             )
 
-        media_heading = box(False, 4)
-        media_heading.set_margin_top(12)
-        media_heading.append(label("Fotografie i dokumenty", "heading"))
         add_button = button("Powiąż medium", choose_medium, "flat", "list-add-symbolic")
-        media_heading.append(add_button)
-        self.body.append(media_heading)
+        section(self.body, "Fotografie i dokumenty", action=add_button)
 
         def medium(mid):
             self.close()

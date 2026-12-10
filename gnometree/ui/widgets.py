@@ -64,7 +64,7 @@ def entry(parent, caption, text=""):
 
 
 def multiline(parent, caption, text):
-    parent.append(label(caption, "caption-heading"))
+    section(parent, caption)
     w = Gtk.TextView(
         wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8
     )
@@ -79,10 +79,16 @@ def contents(w):
     return buf.get_text(*buf.get_bounds(), True)
 
 
-def section(parent, title):
-    w = label(title, "heading")
-    w.set_margin_top(12)
-    parent.append(w)
+def section(parent, title, *, action=None):
+    row = box(False, 8)
+    row.set_margin_top(12)
+    row.append(label(title, "heading", wrap=True))
+    if action is not None:
+        row.append(action)
+    row.append(
+        Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, hexpand=True, valign=Gtk.Align.CENTER)
+    )
+    parent.append(row)
 
 
 class Dialog:
