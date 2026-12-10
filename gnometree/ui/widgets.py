@@ -79,7 +79,7 @@ def contents(w):
     return buf.get_text(*buf.get_bounds(), True)
 
 
-def section(parent, title, *, action=None):
+def section(parent, title, *, action=None, end_action=None):
     row = box(False, 8)
     row.set_margin_top(12)
     row.append(label(title, "heading", wrap=True))
@@ -88,6 +88,8 @@ def section(parent, title, *, action=None):
     row.append(
         Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL, hexpand=True, valign=Gtk.Align.CENTER)
     )
+    if end_action is not None:
+        row.append(end_action)
     parent.append(row)
 
 

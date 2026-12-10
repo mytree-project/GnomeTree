@@ -14,6 +14,7 @@ from .widgets import (
     choose_person,
     clear,
     combo,
+    confirm,
     contents,
     entry,
     label,
@@ -117,6 +118,29 @@ class PersonForm(Dialog):
         self.body.append(row)
         self.show_relations()
         self.save(self.submit)
+        if pid is not None:
+            delete = button("Usuń osobę", self.confirm_delete, "flat", "edit-delete-symbolic")
+            delete.update_property([Gtk.AccessibleProperty.LABEL], [delete.get_tooltip_text()])
+            self.header.pack_end(delete)
+
+    def confirm_delete(self):
+        pid = self.pid
+        person = self.s.person(pid)
+        participants = self.s.one("SELECT count(*) FROM event_participant WHERE person_id=?", (pid,))[0]
+
+        def delete():
+            self.win.delete_person(pid)
+            self.close()
+
+        confirm(
+            self.win,
+            "Usunąć osobę?",
+            f"{name(person)} · liczba powiązanych wydarzeń: {participants}. "
+            "Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. "
+            "Wspólne wydarzenia i pliki pozostaną w archiwum.",
+            "Usuń",
+            delete,
+        )
 
     def set_image(self, value, crop=(0.5, 0.5, 1)):
         self.portrait = value
