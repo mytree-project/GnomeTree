@@ -33,7 +33,7 @@ Ponownie uruchom `./scripts/install-user`, żeby zaktualizować kod, ikony i sko
 /usr/bin/python3 -m gnometree --demo
 ```
 
-Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Zmiany w demonstracji wygasają po zamknięciu aplikacji. Polecenie **Utwórz kopię zapasową** pozwala je zachować.
+Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Polecenie **Zapisz jako…** pozwala zachować demonstrację z wprowadzonymi zmianami w osobnym pliku `.gtree`.
 
 ## Pierwsze wpisy
 
@@ -109,11 +109,9 @@ Uruchom aplikację bez argumentów, aby zacząć nowy dokument. Istniejące arch
 
 Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przy otwieraniu. GnomeTree blokuje równoczesną edycję tego samego pliku w tym samym profilu danych. Jeśli plik zostanie zmieniony z zewnątrz, użyj **Zapisz jako…**, aby zachować swoją wersję pod inną nazwą.
 
-Kopie robocze znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Po awarii otwórz **Odzyskaj dokument…** i wybierz dokument, także taki, który nie miał jeszcze nazwy. Odzyskanie otwiera kopię roboczą do sprawdzenia. Dopiero polecenie **Zapisz** aktualizuje plik `.gtree`.
+Po awarii GnomeTree automatycznie proponuje odzyskanie niezapisanych zmian przy otwieraniu danego pliku. Przy uruchomieniu bez wskazanego pliku pyta kolejno o wszystkie odnalezione kopie robocze ze zmianami, także o dokumenty bez nazwy. **Odzyskaj i zapisz** aktualizuje plik `.gtree` po potwierdzeniu. Jeśli plik zmienił się poza GnomeTree, odzyskane dane można zachować przez **Zapisz jako…**. **Odrzuć zmiany** otwiera ostatnią zapisaną wersję, a **Później** zachowuje kopię roboczą na kolejne otwarcie. Odzyskany dokument bez nazwy można zapisać po wyborze pliku docelowego.
 
-Jeśli masz archiwum utworzone przez starszą wersję aplikacji w `$XDG_DATA_HOME/gnometree/`, wybierz **Otwórz poprzednie archiwum lokalne**. Dane zostaną skopiowane do nowego dokumentu, który możesz zapisać jako plik `.gtree`.
-
-Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Możesz nadal użyć **Utwórz kopię zapasową…** do wyeksportowania migawki. **Przywróć kopię zapasową…** wczytuje migawkę do bieżącej kopii roboczej po potwierdzeniu. Kopie i dokumenty przechowuj jak prywatne dokumenty rodzinne.
+Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Plik `.gtree` jest archiwum ZIP zawierającym migawkę bazy SQLite i wszystkie powiązane media.
 
 ## Testy
 
@@ -139,7 +137,7 @@ Testy korzystają z katalogów tymczasowych. Bez wymaganych bibliotek graficznyc
 
 ## Zakres MVP
 
-Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import i przywracanie działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
+Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import oraz otwieranie i zapisywanie dokumentów działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
 
 Do ręcznego sprawdzenia na komputerze docelowym pozostają integracja z menu i selektorem plików GNOME, działanie pod Waylandem przy skalowaniu ułamkowym oraz wydajność na własnej kolekcji skanów. Kierunki dalszego rozwoju obejmują wymianę GEDCOM, źródła i cytowania, eksport drzewa oraz usprawnianie układu rozbudowanych rodzin.
 

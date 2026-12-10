@@ -137,7 +137,7 @@ class DocumentWindowTests(unittest.TestCase):
         self.assertFalse(window.get_visible())
         self.assertTrue(self.path.is_file())
 
-    def test_startup_offers_recovery_and_does_not_save_automatically(self):
+    def interrupted_document(self):
         documents = Documents()
         doc = documents.open()
         doc.store.save_person("Jan")
@@ -145,19 +145,62 @@ class DocumentWindowTests(unittest.TestCase):
         saved = self.path.read_bytes()
         doc.store.save_person("Maria")
         doc.release()
+        return documents, saved
+
+    def test_startup_offers_recovery_and_saves_the_named_document_after_consent(self):
+        documents, saved = self.interrupted_document()
 
         self.app.activate()
         pump()
         blank = self.app.get_active_window()
-        self.assertIsNotNone(blank.get_visible_dialog())
-        click(blank.get_visible_dialog(), "Odzyskaj")
-        recovered = next(w for w in self.app.get_windows() if w is not blank)
-        self.assertIn("●", recovered.get_title())
-        self.assertEqual(len(recovered.store.people()), 2)
+        prompt = blank.get_visible_dialog()
+        self.assertIn(str(self.path), prompt.get_body())
         self.assertEqual(self.path.read_bytes(), saved)
+        click(prompt, "Odzyskaj i zapisz")
+        recovered = next(w for w in self.app.get_windows() if w is not blank)
+        self.assertFalse(recovered.document.dirty)
+        self.assertEqual(len(recovered.store.people()), 2)
+        self.assertNotEqual(self.path.read_bytes(), saved)
         recovered.close()
-        pump()
-        click(recovered.close_prompt, "Odrzuć zmiany")
         blank.close()
         pump()
         self.assertEqual(list(documents.recoverable()), [])
+        doc = documents.open(self.path)
+        self.assertEqual(len(doc.store.people()), 2)
+        doc.discard()
+
+    def test_open_named_document_can_defer_and_then_discard_recovery(self):
+        from gnometree.ui.gtk import Gio
+
+        documents, saved = self.interrupted_document()
+        file = Gio.File.new_for_path(str(self.path))
+        self.app.open([file], "")
+        pump()
+        host = self.app.get_active_window()
+        self.assertIn(str(self.path), host.get_visible_dialog().get_body())
+        click(host.get_visible_dialog(), "Później")
+        self.assertEqual(self.path.read_bytes(), saved)
+        self.assertEqual(len(list(documents.recoverable())), 1)
+
+        self.app.open([file], "")
+        pump()
+        host = self.app.get_active_window()
+        click(host.get_visible_dialog(), "Odrzuć zmiany")
+        opened = self.app.get_active_window()
+        self.assertEqual(opened.document.path, self.path)
+        self.assertEqual([p["given"] for p in opened.store.people()], ["Jan"])
+        self.assertEqual(self.path.read_bytes(), saved)
+        self.assertEqual(list(documents.recoverable()), [])
+
+    def test_startup_recovers_an_unnamed_document_without_writing_a_file(self):
+        interrupted = Documents().open()
+        interrupted.store.save_person("Anna")
+        interrupted.release()
+        self.app.activate()
+        pump()
+        blank = self.app.get_active_window()
+        click(blank.get_visible_dialog(), "Odzyskaj")
+        recovered = next(w for w in self.app.get_windows() if w is not blank)
+        self.assertIsNone(recovered.document.path)
+        self.assertTrue(recovered.document.dirty)
+        self.assertEqual(recovered.store.people()[0]["given"], "Anna")

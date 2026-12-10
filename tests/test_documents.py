@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 import sys
@@ -5,10 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from gnometree.documents import DocumentBusy, Documents
-from gnometree.family import Family
 from gnometree.media import Library
 
 
@@ -146,16 +146,63 @@ os.kill(os.getpid(), signal.SIGKILL)
         self.assertEqual(unnamed.store.people()[0]["given"], "Bez nazwy")
         unnamed.discard()
 
-    def test_old_local_archive_can_be_opened_in_an_unnamed_document(self):
-        legacy = Family(self.documents.root)
-        legacy.save_person("Julia")
-        legacy.close()
-        doc = self.documents.import_legacy()
-        self.assertTrue(doc.dirty)
-        self.assertIsNone(doc.path)
-        self.assertEqual(doc.store.people()[0]["given"], "Julia")
-        doc.store.save_person("Maria")
-        doc.discard()
-        legacy = Family(self.documents.root)
-        self.assertEqual(len(legacy.people()), 1)
-        legacy.close()
+    def test_unchanged_named_and_unnamed_working_copies_do_not_require_recovery(self):
+        named = self.documents.open()
+        named.store.save_person("Julia")
+        named.save(self.path)
+        named.release()
+        self.documents.open().release()
+
+        self.assertEqual(list(self.documents.recoverable()), [])
+        self.assertEqual(list(self.documents.sessions.iterdir()), [])
+        with ZipFile(self.path) as archive:
+            self.assertNotIn("session.json", archive.namelist())
+        opened = self.documents.open(self.path)
+        self.assertEqual(opened.store.people()[0]["given"], "Julia")
+        opened.discard()
+
+    def test_reopening_saved_version_preserves_working_copy_when_source_is_invalid(self):
+        doc = self.documents.open()
+        doc.save(self.path)
+        doc.store.save_person("Do odzyskania")
+        doc.release()
+        self.path.write_bytes(b"not a .gtree archive")
+
+        with self.assertRaises(BadZipFile):
+            self.documents.reopen_saved(doc.folder)
+        self.assertEqual(list(self.documents.recoverable()), [(doc.folder, self.path)])
+        recovered = self.documents.recover(doc.folder)
+        self.assertEqual(recovered.store.people()[0]["given"], "Do odzyskania")
+        recovered.discard()
+
+    def test_interrupted_save_detects_whether_the_archive_was_replaced(self):
+        doc = self.documents.open()
+        doc.store.save_person("Julia")
+        doc.save(self.path)
+        previous = self.path.read_bytes()
+        doc.store.save_person("Ewa")
+
+        with patch("gnometree.backup.os", wraps=os) as backup_os:
+            backup_os.replace.side_effect = OSError("Zapis przerwany")
+            with self.assertRaises(OSError):
+                doc.save()
+        doc.release()
+        self.assertEqual(self.path.read_bytes(), previous)
+        self.assertEqual(list(self.documents.recoverable()), [(doc.folder, self.path)])
+
+        doc = self.documents.recover(doc.folder)
+        write_record = doc.record
+
+        def interrupted_record(*args, **kwargs):
+            if "pending" not in kwargs:
+                raise OSError("Zapis przerwany")
+            write_record(*args, **kwargs)
+
+        with patch.object(doc, "record", side_effect=interrupted_record):
+            with self.assertRaises(OSError):
+                doc.save()
+        doc.release()
+        self.assertEqual(list(self.documents.recoverable()), [])
+        opened = self.documents.open(self.path)
+        self.assertEqual({person["given"] for person in opened.store.people()}, {"Julia", "Ewa"})
+        opened.discard()

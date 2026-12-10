@@ -1,13 +1,12 @@
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from zipfile import BadZipFile
 
 from ..demo import populate
-from ..documents import Documents
+from ..documents import Documents, RecoveryRequired
 from ..family import Family
 from .gtk import Adw, Gdk, Gio, Gtk
-from .widgets import Dialog, ERRORS, box, button, confirm, label
+from .widgets import ERRORS
 from .window import Window
 
 
@@ -21,13 +20,6 @@ class Application(Adw.Application):
         self.documents = None
         self.demo_store = None
         self.demo_dir = None
-
-    @property
-    def has_legacy_archive(self):
-        root = self.documents.root
-        return any((folder / "archive.sqlite").is_file() for folder in (
-            root, root.with_name(root.name + ".restore-old")
-        ))
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -61,8 +53,8 @@ class Application(Adw.Application):
             Window(self, self.demo_store, demo=True).present()
         else:
             window = self.open_document()
-            if window is not None and next(self.documents.recoverable(), None) is not None:
-                self.show_recovery(window)
+            if window is not None:
+                self.offer_recovery(iter(self.documents.recoverable()), window)
 
     def do_open(self, files, _count, _hint):
         if self.demo:
@@ -94,6 +86,16 @@ class Application(Adw.Application):
                     raise
                 raise ValueError(f"Plik „{Path(filename).name}” nie zawiera poprawnego archiwum GnomeTree.") from exc
             return self.present_document(document)
+        except RecoveryRequired as recovery:
+            parent = self.get_active_window()
+            temporary = not isinstance(parent, Window)
+            if temporary:
+                parent = Adw.ApplicationWindow(
+                    application=self, title="GnomeTree", default_width=560, default_height=320,
+                )
+                parent.present()
+            self.offer_recovery(iter([(recovery.folder, recovery.path)]), parent, temporary=temporary)
+            return None
         except ERRORS as exc:
             self.show_error(exc, create_window=filename is not None)
             return None
@@ -122,39 +124,44 @@ class Application(Adw.Application):
             window.present()
         alert.present(window)
 
-    def open_legacy(self):
-        self.get_active_window().guarded(lambda: self.present_document(self.documents.import_legacy()))
+    def offer_recovery(self, sessions, parent, *, temporary=False):
+        candidate = next(sessions, None)
+        if candidate is None:
+            if temporary:
+                parent.destroy()
+            return
+        folder, source = candidate
+        title = str(source) if source else "Nowy dokument bez nazwy"
+        body = (
+            "Odzyskanie zapisze zmiany do tego pliku. Odrzucenie otworzy ostatnią zapisaną wersję."
+            if source else "Odzyskanie otworzy niezapisany dokument. Odrzucenie usunie jego kopię roboczą."
+        )
+        prompt = Adw.AlertDialog(heading="Odzyskać niezapisane zmiany?", body=f"{title}\n\n{body}")
+        prompt.add_response("later", "Później")
+        prompt.add_response("discard", "Odrzuć zmiany")
+        prompt.add_response("recover", "Odzyskaj i zapisz" if source else "Odzyskaj")
+        prompt.set_default_response("later")
+        prompt.set_close_response("later")
+        prompt.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        prompt.set_response_appearance("recover", Adw.ResponseAppearance.SUGGESTED)
 
-    def show_recovery(self, window):
-        picker = Dialog(window, "Odzyskaj dokument", 540, 350, "Zamknij")
-
-        def recover(folder):
-            self.present_document(self.documents.recover(folder))
-            picker.close()
-
-        def discard(folder, row):
-            self.documents.discard(folder)
-            picker.body.remove(row)
-
-        sessions = list(self.documents.recoverable())
-        if not sessions:
-            picker.body.append(label("Brak dokumentów do odzyskania."))
-        for folder, source in sessions:
-            row = box(False)
-            title = str(source) if source else "Nowy dokument bez nazwy"
+        def respond(_dialog, response):
+            window = parent
             try:
-                updated = datetime.fromtimestamp((folder / "archive" / "archive.sqlite").stat().st_mtime)
-            except FileNotFoundError:
-                updated = None
-            if updated is not None:
-                title += f"\n{updated:%Y-%m-%d %H:%M:%S}"
-            caption = label(title, wrap=True)
-            caption.set_hexpand(True)
-            row.append(caption)
-            row.append(button("Odzyskaj", lambda f=folder: window.guarded(lambda: recover(f))))
-            row.append(button("Odrzuć…", lambda f=folder, r=row: confirm(
-                window, "Odrzucić kopię roboczą?", "Niezapisane zmiany zostaną usunięte.",
-                "Odrzuć", lambda: discard(f, r),
-            )))
-            picker.body.append(row)
-        picker.open()
+                if response == "recover":
+                    window = self.present_document(self.documents.recover(folder))
+                    if source is not None:
+                        window.save_document()
+                elif response == "discard":
+                    document = self.documents.reopen_saved(folder)
+                    if document is not None:
+                        window = self.present_document(document)
+            except ERRORS as exc:
+                self.show_error(exc, create_window=False)
+                return
+            if temporary and window is not parent:
+                parent.destroy()
+            self.offer_recovery(sessions, window, temporary=temporary and window is parent)
+
+        prompt.connect("response", respond)
+        prompt.present(parent)

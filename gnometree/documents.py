@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from . import backup
@@ -15,6 +17,12 @@ from .family import Family
 
 class DocumentBusy(ValueError):
     pass
+
+
+class RecoveryRequired(DocumentBusy):
+    def __init__(self, folder, path):
+        super().__init__("Istnieje kopia robocza z niezapisanymi zmianami tego dokumentu.")
+        self.folder, self.path = folder, path
 
 
 def lock(path):
@@ -37,10 +45,14 @@ def file_version(path):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def archive_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 class Documents:
     def __init__(self, root=None):
         self.root = Path(root or data_root()).resolve()
-        # Legacy restore can replace its whole archive directory.
         self.state = self.root.with_name(self.root.name + "-documents")
         self.sessions = self.state / "sessions"
         self.locks = self.state / "locks"
@@ -50,9 +62,9 @@ class Documents:
         sync_directory(self.state)
         sync_directory(self.state.parent)
 
-    def path(self, filename, *, document=True):
+    def path(self, filename):
         path = Path(filename).absolute()
-        if document and path.suffix.lower() != ".gtree":
+        if path.suffix.lower() != ".gtree":
             raise ValueError("Wybierz nazwę pliku z rozszerzeniem .gtree.")
         path = path.resolve()
         if any(path.is_relative_to(directory) for directory in (self.root, self.state)) or (
@@ -65,9 +77,8 @@ class Documents:
         key = hashlib.sha256(os.fsencode(path)).hexdigest()
         file_lock = lock(self.locks / key)
         try:
-            for _folder, source in self.recoverable():
-                if source == path:
-                    raise DocumentBusy("Istnieje kopia robocza tego dokumentu. Wybierz Odzyskaj dokument…")
+            for folder, source in self.recoverable(path):
+                raise RecoveryRequired(folder, source)
         except BaseException:
             file_lock.close()
             raise
@@ -76,6 +87,9 @@ class Documents:
     def open(self, filename=None):
         path = self.path(filename) if filename is not None else None
         file_lock = self.lock_file(path) if path is not None else None
+        return self.open_locked(path, file_lock)
+
+    def open_locked(self, path, file_lock):
         folder = None
         session_lock = None
         store = None
@@ -89,7 +103,7 @@ class Documents:
                 if file_version(path) != version:
                     raise ValueError("Plik zmienił się podczas otwierania. Otwórz go ponownie.")
             doc = Document(self, folder, store, session_lock, path, version, file_lock)
-            doc.record(path, version)
+            doc.record(path, version, archive_digest(store.root / "archive.sqlite"))
             sync_directory(self.sessions)
             return doc
         except BaseException:
@@ -103,11 +117,16 @@ class Documents:
                 file_lock.close()
             raise
 
-    def recoverable(self):
+    def recoverable(self, source=None):
         for folder in sorted(self.sessions.glob("document-*")):
             try:
                 with lock(folder / "session.lock"):
-                    path, _version = self.read_session(folder)
+                    path, _, saved = self.read_session(folder)
+                    if source is not None and path != source:
+                        continue
+                    if saved is not None and self.is_saved(folder, saved):
+                        self.remove_session(folder)
+                        continue
             except (DocumentBusy, FileNotFoundError, json.JSONDecodeError, KeyError):
                 continue
             yield folder, path
@@ -115,14 +134,36 @@ class Documents:
     @staticmethod
     def read_session(folder):
         record = json.loads((folder / "session.json").read_text())
-        return Path(record["source"]) if record["source"] is not None else None, record["version"]
+        pending = record.get("pending")
+        if pending is not None:
+            target = Path(pending["source"])
+            try:
+                version = file_version(target)
+            except OSError:
+                version = None
+            # A rename changes ctime. The other fields identify the staged archive.
+            if version is not None and version[:-1] == pending["snapshot"]:
+                return target, version, pending["saved_archive"]
+        path = Path(record["source"]) if record["source"] is not None else None
+        return path, record["version"], record.get("saved_archive")
+
+    @staticmethod
+    def is_saved(folder, saved):
+        path = folder / "archive" / "archive.sqlite"
+        try:
+            # Opening the database rolls back an interrupted SQLite transaction first.
+            with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
+                db.execute("PRAGMA user_version").fetchone()
+            return archive_digest(path) == saved
+        except (sqlite3.Error, OSError):
+            return False
 
     def recover(self, folder):
         session_lock = lock(folder / "session.lock")
         file_lock = None
         store = None
         try:
-            path, version = self.read_session(folder)
+            path, version, _ = self.read_session(folder)
             if path is not None:
                 file_lock = self.lock_file(path)
             root = folder / "archive"
@@ -141,31 +182,26 @@ class Documents:
             session_lock.close()
             raise
 
-    def discard(self, folder):
+    def reopen_saved(self, folder):
         with lock(folder / "session.lock"):
-            self.remove_session(folder)
+            path, _, _ = self.read_session(folder)
+            if path is None:
+                self.remove_session(folder)
+                return None
+            # Preserve the old working copy until the selected file has passed validation.
+            doc = self.open_locked(path, self.lock_file(path))
+            try:
+                self.remove_session(folder)
+            except BaseException:
+                doc.discard()
+                raise
+            return doc
 
     def remove_session(self, folder):
         (folder / "session.json").unlink(missing_ok=True)
         sync_directory(folder)
         shutil.rmtree(folder, ignore_errors=True)
         sync_directory(self.sessions)
-
-    def import_legacy(self):
-        with tempfile.TemporaryDirectory(dir=self.state) as temp:
-            snapshot = Path(temp) / "legacy.gtree"
-            legacy = Family(self.root)
-            try:
-                backup.backup(legacy, snapshot)
-            finally:
-                legacy.close()
-            doc = self.open()
-            try:
-                backup.restore(doc.store, snapshot)
-            except BaseException:
-                doc.discard()
-                raise
-            return doc
 
 
 class Document:
@@ -187,8 +223,14 @@ class Document:
     def dirty(self):
         return self.revision != self.saved
 
-    def record(self, path, version):
-        record = {"source": str(path) if path is not None else None, "version": version}
+    def record(self, path, version, digest, *, pending=None):
+        record = {
+            "source": str(path) if path is not None else None,
+            "version": version,
+            "saved_archive": digest,
+        }
+        if pending is not None:
+            record["pending"] = pending
         fd, filename = tempfile.mkstemp(dir=self.folder)
         temp = Path(filename)
         try:
@@ -217,22 +259,28 @@ class Document:
                     )
 
             check_file()
-            backup.backup(self.store, path, before_replace=check_file)
+            digest = archive_digest(self.store.root / "archive.sqlite")
+
+            def prepare_replace(snapshot):
+                source, saved_version, saved_digest = self.documents.read_session(self.folder)
+                self.record(source, saved_version, saved_digest, pending={
+                    "source": str(path),
+                    "snapshot": file_version(snapshot)[:-1],
+                    "saved_archive": digest,
+                })
+                check_file()
+
+            backup.backup(self.store, path, before_replace=prepare_replace)
             version = file_version(path)
-            self.record(path, version)
             if switching:
                 if self.file_lock is not None:
                     self.file_lock.close()
                 self.file_lock, file_lock = file_lock, None
             self.path, self.version, self.saved = path, version, self.revision
+            self.record(path, version, digest)
         finally:
             if file_lock is not None:
                 file_lock.close()
-
-    def backup(self, filename):
-        path = self.documents.path(filename, document=False)
-        with self.documents.lock_file(path):
-            backup.backup(self.store, path)
 
     def discard(self):
         self.documents.remove_session(self.folder)

@@ -12,7 +12,7 @@ from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
-from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
+from .widgets import ERRORS, box, button, choose_file, clear, label, scroll
 
 
 TREE_VIEW_LABELS = {
@@ -116,31 +116,28 @@ class Window(Adw.ApplicationWindow):
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         header.set_title_widget(switcher)
         menu = Gio.Menu()
-        actions = [
-            ("backup", "Utwórz kopię zapasową…", self.backup),
-            ("restore", "Przywróć kopię zapasową…", self.restore),
-        ]
+        actions = []
         if document is not None:
-            actions[:0] = [
+            actions = [
                 ("new", "Nowy dokument", lambda: app.open_document()),
                 ("open", "Otwórz dokument…", self.open_document),
                 ("save", "Zapisz", self.save_document),
                 ("save-as", "Zapisz jako…", lambda: self.save_document(save_as=True)),
-                ("recover", "Odzyskaj dokument…", lambda: app.show_recovery(self)),
             ]
-            if app.has_legacy_archive:
-                actions.append(("legacy", "Otwórz poprzednie archiwum lokalne", app.open_legacy))
             self.connect("close-request", self.close_document)
+        elif demo:
+            actions = [("save-as", "Zapisz jako…", self.save_demo)]
         for action, title, fn in actions:
             a = Gio.SimpleAction.new(action, None)
             a.connect("activate", lambda _a, _v, f=fn: f())
             self.add_action(a)
             menu.append(title, "win." + action)
-        header.pack_end(
-            Gtk.MenuButton(
-                icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+        if actions:
+            header.pack_end(
+                Gtk.MenuButton(
+                    icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+                )
             )
-        )
         frame.add_top_bar(header)
         panes = Gtk.Paned(
             orientation=Gtk.Orientation.HORIZONTAL,
@@ -505,6 +502,15 @@ class Window(Adw.ApplicationWindow):
         else:
             self.guarded(write)
 
+    def save_demo(self):
+        def write(path):
+            if Path(path).suffix.lower() != ".gtree":
+                raise ValueError("Wybierz nazwę pliku z rozszerzeniem .gtree.")
+            backup.backup(self.store, path)
+            self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
+
+        choose_file(self, "Zapisz jako…", write, True, patterns=("*.gtree",))
+
     def close_document(self, _window):
         if self.closing_document:
             return False
@@ -548,34 +554,3 @@ class Window(Adw.ApplicationWindow):
             return True
         self.closing_document = True
         return False
-
-    def backup(self):
-        def save(path):
-            if self.document is not None:
-                self.document.backup(path)
-            else:
-                backup.backup(self.store, path)
-            self.toasts.add_toast(Adw.Toast.new("Zapisano kopię archiwum"))
-
-        choose_file(self, "Utwórz kopię zapasową", save, True)
-
-    def restore(self):
-        def selected(path):
-            def apply():
-                backup.restore(self.store, path)
-                self.nav = Navigation(self.store.home)
-                self.map_page.positioned = False
-                self.canvas.recenter(reset_scale=True)
-                self.stack.set_visible_child_name("tree")
-                self.changed()
-                self.toasts.add_toast(Adw.Toast.new("Przywrócono archiwum"))
-
-            confirm(
-                self,
-                "Przywrócić kopię zapasową?",
-                "Całe bieżące archiwum, łącznie z mediami i ustawieniami, zostanie zastąpione zawartością kopii.",
-                "Przywróć",
-                apply,
-            )
-
-        choose_file(self, "Wybierz kopię zapasową", selected)

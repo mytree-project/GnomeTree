@@ -38,7 +38,7 @@ def backup(store, destination, *, before_replace=None):
         with snapshot.open("rb") as stream:
             os.fsync(stream.fileno())
         if before_replace is not None:
-            before_replace()
+            before_replace(snapshot)
         os.replace(snapshot, destination)
         sync_directory(destination.parent)
 
