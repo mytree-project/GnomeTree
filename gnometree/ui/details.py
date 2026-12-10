@@ -160,6 +160,14 @@ class Details(Gtk.Box):
             body.append(label(p["notes"], wrap=True))
         section(body, "Linia życia")
         body.append(self.timeline(pid, birth, death))
+        hidden = s.timeline(pid, hidden=True)
+        if hidden:
+            section(body, "Wydarzenia poza linią życia")
+            for event, child in hidden:
+                entry = box(spacing=2)
+                entry.append(date_and_place(win, event))
+                entry.append(timeline_event(win, pid, event, child))
+                body.append(entry)
         body.append(button("Dodaj wydarzenie", lambda: EventForm(win, pid).open()))
 
         def delete():

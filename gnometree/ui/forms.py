@@ -265,6 +265,15 @@ class EventForm(Dialog):
         self.date = DateInput(self.body, "Data", GeneDate.from_row(e) if e else GeneDate())
         self.place = PlaceInput(self.body, win, "Miejsce", e)
         self.description = multiline(self.body, "Opis", e["description"] if e else "")
+        self.show_on_timeline = Gtk.CheckButton(
+            label="Pokaż na linii życia", active=bool(e["show_on_timeline"]) if e else kind != "custom",
+        )
+        self.body.append(self.show_on_timeline)
+        self.timeline_hint = label(
+            "Narodziny i śmierć wyznaczają granice linii życia osoby głównej.", "dim-label", True,
+        )
+        self.timeline_hint.set_visible(kind in ("birth", "death"))
+        self.body.append(self.timeline_hint)
         section(self.body, "Uczestnicy")
         self.people = self.s.participants(eid) if e else {pid: "participant"}
         self.members = box()
@@ -278,9 +287,12 @@ class EventForm(Dialog):
         return list(TYPES)[self.kind.get_selected()]
 
     def reset_roles(self, *args):
+        kind = self.type()
+        self.show_on_timeline.set_active(kind != "custom")
+        self.timeline_hint.set_visible(kind in ("birth", "death"))
         self.people = {p: "participant" for p in self.people}
-        if self.type() != "custom":
-            self.people[self.pid] = "spouse" if self.type() == "marriage" else "subject"
+        if kind != "custom":
+            self.people[self.pid] = "spouse" if kind == "marriage" else "subject"
         self.render()
 
     def add(self, pid):
@@ -334,5 +346,6 @@ class EventForm(Dialog):
             self.title.get_text(),
             contents(self.description),
             self.eid,
+            show_on_timeline=self.show_on_timeline.get_active(),
         )
         self.win.changed()

@@ -282,7 +282,10 @@ class Family(Database):
             (text.strip().casefold(), mapped_only),
         )
 
-    def save_event(self, kind, people, when=GeneDate(), place="", title="", description="", eid=None):
+    def save_event(
+        self, kind, people, when=GeneDate(), place="", title="", description="", eid=None,
+        *, show_on_timeline=None,
+    ):
         if kind not in TYPES or not people:
             raise ValueError("Wydarzenie wymaga co najmniej jednego uczestnika.")
         roles = list(people.values())
@@ -301,7 +304,7 @@ class Family(Database):
                 )
                 if previous:
                     raise ValueError(
-                        "To małżeństwo jest już na linii życia. Otwórz je i wybierz „Edytuj wydarzenie”."
+                        "To małżeństwo jest już zapisane. Otwórz je i wybierz „Edytuj wydarzenie”."
                     )
             if kind in ("birth", "death"):
                 for pid, role in people.items():
@@ -311,11 +314,14 @@ class Family(Database):
                     ):
                         raise ValueError("Osoba ma już takie wydarzenie. Edytuj istniejący wpis.")
             if eid is None:
+                if show_on_timeline is None:
+                    show_on_timeline = kind != "custom"
                 eid = self.db.execute("INSERT INTO event(type) VALUES(?)", (kind,)).lastrowid
             location = Place(place) if isinstance(place, str) else place
             self.db.execute(
-                "UPDATE event SET type=?,title=?,place_id=?,description=? WHERE id=?",
-                (kind, title.strip(), location.resolve(self), description.strip(), eid),
+                "UPDATE event SET type=?,title=?,place_id=?,description=?,"
+                "show_on_timeline=coalesce(?,show_on_timeline) WHERE id=?",
+                (kind, title.strip(), location.resolve(self), description.strip(), show_on_timeline, eid),
             )
             self.db.execute(
                 "INSERT OR REPLACE INTO genealogical_date VALUES(?,?,?,?,?,?,?,?)",
@@ -364,10 +370,9 @@ class Family(Database):
                 )
 
 
-    def timeline(self, pid):
-        direct = {
-            r[0] for r in self.rows("SELECT event_id FROM event_participant WHERE person_id=?", (pid,))
-        }
+    def timeline(self, pid, *, hidden=False):
+        """Return the visible or hidden events for a person, including their children's births."""
+        direct = dict(self.rows("SELECT event_id,role FROM event_participant WHERE person_id=?", (pid,)))
         child = dict(
             self.rows(
                 "SELECT v.id,v.person_id FROM vitals v JOIN relationship r "
@@ -375,5 +380,11 @@ class Family(Database):
                 (pid,),
             )
         )
-        items = [(self.event(e), child.get(e)) for e in direct | child.keys()]
+        items = []
+        for eid in direct.keys() | child.keys():
+            event = self.event(eid)
+            boundary = direct.get(eid) == "subject" and event["type"] in ("birth", "death")
+            visible = bool(event["show_on_timeline"]) or boundary
+            if visible != hidden:
+                items.append((event, child.get(eid)))
         return sorted(items, key=lambda pair: (GeneDate.from_row(pair[0]).sort_key(), pair[0]["id"]))

@@ -19,7 +19,7 @@ def sync_directory(path):
 
 MIGRATIONS = (
     "schema.sql", "002-person-sex.sql", "003-person-portrait.sql", "004-places.sql",
-    "005-media-edit.sql",
+    "005-media-edit.sql", "006-event-timeline.sql",
 )
 
 
