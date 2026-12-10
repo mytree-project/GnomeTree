@@ -1182,7 +1182,8 @@ class Desktop(unittest.TestCase):
         anchor = next(
             w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
         )
-        timeline = anchor.get_next_sibling()
+        self.assertIsInstance(anchor.get_next_sibling(), Gtk.Separator)
+        timeline = anchor.get_parent().get_next_sibling()
         expected = (
             (["1940", "Kraków"], ["Narodziny"]),
             (["1958", "Kraków"], ["Zawarcie małżeństwa", "Jan Nowak"]),
