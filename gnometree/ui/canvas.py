@@ -5,7 +5,7 @@ from enum import Enum, auto
 import cairo
 
 from ..dates import GeneDate
-from ..family import ACTIONS, name, person_initials
+from ..family import ACTIONS, SEX, name, person_initials
 from ..tree import (
     ANCESTORS, DESCENDANTS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
     branch_relatives, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
@@ -28,6 +28,21 @@ TOOLS_HEIGHT = 42
 RELATION_ICONS = {
     "father": "♂", "mother": "♀", "son": "♂", "daughter": "♀",
     "spouse": "♡", "brother": "♂", "sister": "♀",
+}
+
+SEX_SYMBOLS = {"male": "♂\ufe0e", "female": "♀\ufe0e"}
+PERSON_FILLS = {
+    # Each pair contains the base fill and its muted variant for a recorded death.
+    False: {
+        "male": ("d6eaf9", "dde5eb"),
+        "female": ("f9e3be", "eee6d9"),
+        "unknown": ("e8eaeb", "dce0e1"),
+    },
+    True: {
+        "male": ("253f57", "313d48"),
+        "female": ("55402a", "484036"),
+        "unknown": ("43484b", "383a3c"),
+    },
 }
 
 
@@ -273,8 +288,10 @@ class TreeCanvas(Gtk.DrawingArea):
         super().__init__(hexpand=True, vexpand=True, focusable=True)
         self.win = win
         self.graph = {}
+        self.hovered = None
         self.scale = DEFAULT_SCALE
         self.view_center = None
+        self.ox = self.oy = 0
         self.fit_requested = False
         self.cards = {}
         self.vital_labels = {}
@@ -299,6 +316,10 @@ class TreeCanvas(Gtk.DrawingArea):
         wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
         wheel.connect("scroll", self.scroll)
         self.add_controller(wheel)
+        pointer = Gtk.EventControllerMotion()
+        pointer.connect("motion", self.hover)
+        pointer.connect("leave", lambda *_: self.set_hover(None))
+        self.add_controller(pointer)
         self.set_has_tooltip(True)
         self.connect("query-tooltip", self.tooltip)
         Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self.queue_draw())
@@ -309,6 +330,10 @@ class TreeCanvas(Gtk.DrawingArea):
         self.graph = self.win.store.graph(self.spouses)
         people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
         self.sexes = {p["id"]: p["sex"] for p in people}
+        self.deceased = {
+            row["person_id"] for row in self.win.store.rows("SELECT person_id FROM vitals WHERE type='death'")
+        }
+        self.hovered = None
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
         self.person_labels = {p["id"]: (name(p), person_initials(p)) for p in people}
         self.births = {
@@ -330,6 +355,7 @@ class TreeCanvas(Gtk.DrawingArea):
         if self.mode is mode:
             return
         self.mode = mode
+        self.hovered = None
         if self.pop:
             self.pop.popdown()
         self.viewport = None
@@ -406,6 +432,13 @@ class TreeCanvas(Gtk.DrawingArea):
             self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
             self.queue_draw()
 
+    def person_fill(self, pid, dark):
+        return PERSON_FILLS[dark][self.sexes[pid]][pid in self.deceased]
+
+    def marked_name(self, pid, text):
+        marks = ("†" if pid in self.deceased else "") + SEX_SYMBOLS.get(self.sexes[pid], "")
+        return f"{marks} {text}" if marks else text
+
     def date_lines(self, pid):
         if pid not in self.vital_labels:
             lines = []
@@ -454,7 +487,7 @@ class TreeCanvas(Gtk.DrawingArea):
         bg, card, line, fg, sub, accent, avatarbg = (
             ("202622", "2e3831", "607367", "f0f5ef", "b4c6b8", "8bd7aa", "40584a")
             if dark
-            else ("f3f6f1", "ffffff", "a3b6a8", "203d2c", "54695c", "297551", "e0ede2")
+            else ("f3f6f1", "ffffff", "a3b6a8", "203d2c", "506559", "297551", "e0ede2")
         )
         ink(cr, bg)
         cr.paint()
@@ -510,10 +543,20 @@ class TreeCanvas(Gtk.DrawingArea):
             pid = scene.person_id(node)
             text, dates, pic, initials = self.card(pid)
             rounded(cr, x - 90, y - 38, 180, 76, 11)
-            ink(cr, card)
+            ink(cr, self.person_fill(pid, dark))
             cr.fill_preserve()
-            ink(cr, accent if pid == nav.center or pid == nav.detail else line)
-            cr.set_line_width(2.4 if pid == nav.center else 1)
+            if pid == nav.detail:
+                ink(cr, accent)
+                cr.set_line_width(3.2)
+            elif pid == nav.center:
+                ink(cr, accent)
+                cr.set_line_width(2.4)
+            elif pid == self.hovered:
+                ink(cr, fg)
+                cr.set_line_width(1.6)
+            else:
+                ink(cr, line)
+                cr.set_line_width(1)
             cr.stroke()
             cr.save()
             cr.arc(x - 64, y, 18, 0, 2 * math.pi)
@@ -530,6 +573,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 ink(cr, accent)
                 centered_text(cr, initials, x - 64, y, "Cantarell Bold", 14)
             cr.restore()
+            text = self.marked_name(pid, text)
             title = card_label(cr, text, 13, bold=True, lines=2)
             if len(dates) == 2 and title.get_line_count() == 2 and self.more_action(node):
                 title_width = MORE_MARKER_X - CARD_BUTTON_RADIUS - CARD_TEXT_X - 4
@@ -573,10 +617,7 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.scale(self.scale, self.scale)
 
     def draw_rosette(self, cr, detail, dark, accent, fg):
-        empty, first_branch, second_branch, border, center_fill = (
-            ("29302b", "344a3c", "383e51", "6d7d73", "35473b") if dark else
-            ("edf1eb", "d8eadc", "dfe7f3", "9daf9f", "f8fcf8")
-        )
+        empty, border = ("242a26", "6d7d73") if dark else ("f5f7f3", "9daf9f")
         start = ROSETTE_START_ANGLE
         left, top, right, bottom = cr.clip_extents()
         has_radial_rings = len(self.rosette.rings) >= ROSETTE_RADIAL_START
@@ -594,7 +635,7 @@ class TreeCanvas(Gtk.DrawingArea):
                     first = start + math.tau * sector.start
                     last = start + math.tau * sector.end
                     annular_sector(cr, inner, outer, first, last)
-                    ink(cr, first_branch if sector.branch % 2 == 0 else second_branch)
+                    ink(cr, self.person_fill(sector.person, dark))
                     cr.fill()
 
             ink(cr, border)
@@ -619,10 +660,10 @@ class TreeCanvas(Gtk.DrawingArea):
                     continue
                 first = start + math.tau * sector.start
                 sweep = math.tau * (sector.end - sector.start)
-                if pid == detail:
-                    annular_sector(cr, inner, outer, first, first + sweep)
-                    ink(cr, accent)
-                    cr.set_line_width(2)
+                if pid == detail or pid == self.hovered:
+                    annular_sector(cr, inner + 2, outer - 2, first, first + sweep)
+                    ink(cr, accent if pid == detail else fg)
+                    cr.set_line_width(3.2 if pid == detail else 1.6)
                     cr.stroke()
                 available = middle * sweep * self.scale
                 if not show_labels or (not radial and available < 24):
@@ -632,6 +673,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 if not (left - reach <= x <= right + reach and top - reach <= y <= bottom + reach):
                     continue
                 title, initials = self.person_labels[pid]
+                title = self.marked_name(pid, title)
                 ink(cr, fg)
                 if radial:
                     dates = self.date_lines(pid) if show_dates else ()
@@ -644,7 +686,10 @@ class TreeCanvas(Gtk.DrawingArea):
                             continue
                         if dates and rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
                             continue
-                    rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
+                    if not rosette_caption(
+                        cr, self.marked_name(pid, initials), (), inner, outer, angle, sweep, outward=outward,
+                    ):
+                        rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 
         if self.rosette.rings:
             cr.new_sub_path()
@@ -654,15 +699,16 @@ class TreeCanvas(Gtk.DrawingArea):
             cr.stroke()
         cr.new_sub_path()
         cr.arc(0, 0, ROSETTE_CENTER_RADIUS, 0, math.tau)
-        ink(cr, center_fill)
+        center = self.rosette.center
+        ink(cr, self.person_fill(center, dark))
         cr.fill_preserve()
         ink(cr, accent)
-        cr.set_line_width(2.4)
+        cr.set_line_width(3.2 if center in (detail, self.hovered) else 2.4)
         cr.stroke()
-        title, _initials = self.person_labels[self.rosette.center]
-        dates = self.date_lines(self.rosette.center)
+        title, _initials = self.person_labels[center]
+        dates = self.date_lines(center)
         ink(cr, fg)
-        rosette_center_caption(cr, title, dates)
+        rosette_center_caption(cr, self.marked_name(center, title), dates)
 
     def more_action(self, pid):
         scene = self.scene
@@ -697,6 +743,16 @@ class TreeCanvas(Gtk.DrawingArea):
                 return node, "card"
         return None, None
 
+    def hover(self, _controller, x, y):
+        node, kind = self.target(x, y)
+        pid = self.scene.person_id(node) if kind == "card" and self.scene else node
+        self.set_hover(pid if kind == "card" else None)
+
+    def set_hover(self, pid):
+        if pid != self.hovered:
+            self.hovered = pid
+            self.queue_draw()
+
     def tooltip(self, _w, x, y, _keyboard, t):
         node, kind = self.target(x, y)
         if node is not None:
@@ -705,8 +761,9 @@ class TreeCanvas(Gtk.DrawingArea):
                 "add": "Zamknij akcje" if node == self.add_owner else "Dodaj krewnego",
             }
             if kind == "card":
-                title, dates, *_ = self.card(self.scene.person_id(node) if self.scene else node)
-                t.set_text("\n".join([title, *dates]))
+                pid = self.scene.person_id(node) if self.scene else node
+                title, _initials = self.person_labels[pid]
+                t.set_text("\n".join([title, f"Płeć: {SEX[self.sexes[pid]]}", *self.date_lines(pid)]))
             elif kind == "more":
                 families = [
                     f"{label} ({len(people[node])})"
