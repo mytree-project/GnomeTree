@@ -4,21 +4,36 @@ cd "$(dirname "$0")/.."
 prefix=${XDG_DATA_HOME:-"$HOME/.local/share"}
 dest="$prefix/gnometree-app"
 bindir=${BINDIR:-"$HOME/.local/bin"}
-mkdir -p "$dest" "$bindir" "$prefix/applications" "$prefix/icons/hicolor/scalable/apps"
+for tool in update-mime-database update-desktop-database; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf 'Brak polecenia %s. Zainstaluj pakiety shared-mime-info i desktop-file-utils.\n' "$tool" >&2
+        exit 1
+    fi
+done
+mkdir -p "$dest" "$bindir" "$prefix/applications" "$prefix/mime/packages" \
+    "$prefix/icons/hicolor/scalable/apps" "$prefix/icons/hicolor/scalable/mimetypes"
+bindir=$(cd "$bindir" && pwd)
 cp -R gnometree "$dest/"
 cat > "$bindir/gnometree" <<'LAUNCH'
 #!/bin/sh
-cd "${XDG_DATA_HOME:-"$HOME/.local/share"}/gnometree-app"
-exec /usr/bin/python3 -m gnometree "$@"
+PYTHONPATH="${XDG_DATA_HOME:-"$HOME/.local/share"}/gnometree-app${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec /usr/bin/python3 -P -m gnometree "$@"
 LAUNCH
 chmod +x "$bindir/gnometree"
 # Desktop launchers may inherit a PATH without ~/.local/bin.
+# Escape the absolute path for both the desktop file and its quoted Exec argument.
+launcher=$(printf '%s' "$bindir/gnometree" | sed 's/\\/\\\\\\\\/g; s/["$`]/\\\\&/g; s/%/%%/g')
 desktop="$prefix/applications/io.github.saulgajda.GnomeTree.desktop"
 while IFS= read -r line; do
     case "$line" in
-        Exec=*) printf 'Exec="%s/gnometree"\n' "$bindir" ;;
+        Exec=*) printf 'Exec="%s" %%f\n' "$launcher" ;;
         *) printf '%s\n' "$line" ;;
     esac
 done < data/io.github.saulgajda.GnomeTree.desktop > "$desktop"
-cp data/*.svg "$prefix/icons/hicolor/scalable/apps/"
-echo "Zainstalowano GnomeTree w menu aplikacji."
+cp data/io.github.saulgajda.GnomeTree.xml "$prefix/mime/packages/"
+cp data/io.github.saulgajda.GnomeTree.svg "$prefix/icons/hicolor/scalable/apps/"
+cp data/application-x-gnometree.svg "$prefix/icons/hicolor/scalable/mimetypes/"
+update-mime-database "$prefix/mime"
+update-desktop-database "$prefix/applications"
+echo "Zainstalowano GnomeTree w menu aplikacji i zarejestrowano pliki .gtree."

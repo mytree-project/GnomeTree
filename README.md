@@ -15,13 +15,17 @@ Wykonaj poniższe polecenia w katalogu źródeł.
 
 Skrypt instaluje zależności przez APT, DNF lub Pacman (Arch Linux i Manjaro) i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Archiwum działa lokalnie. Widok mapy pobiera kafelki OpenStreetMap dla oglądanego obszaru i korzysta z pamięci podręcznej. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
 
-Instalacja wpisu menu GNOME dla bieżącego użytkownika jest opcjonalna.
+Instalacja wpisu menu GNOME i skojarzenia plików `.gtree` dla bieżącego użytkownika jest opcjonalna. Wymaga pakietów `shared-mime-info` i `desktop-file-utils`, które instaluje też skrypt `install-deps`.
 
 ```sh
 ./scripts/install-user
 ```
 
-Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje ikonę, wpis menu i polecenie `~/.local/bin/gnometree`. Domyślna wartość `XDG_DATA_HOME` to `~/.local/share`. Ponowne wykonanie skryptu aktualizuje kod aplikacji. Zmienna instalatora `BINDIR` pozwala wybrać katalog polecenia.
+Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje wpis menu i polecenie `~/.local/bin/gnometree` oraz rejestruje typ MIME i ikonę dokumentu `.gtree`. Domyślna wartość `XDG_DATA_HOME` to `~/.local/share`. Zmienna `BINDIR` pozwala wybrać katalog polecenia.
+
+Po instalacji dwuklik pliku `.gtree` otwiera go w GnomeTree, jeśli system wybrał GnomeTree jako domyślną aplikację dla tego typu. GnomeTree jest też dostępne w menu **Otwórz za pomocą**. Instalator respektuje wcześniejszy wybór domyślnej aplikacji. Polecenie **Zapisz** aktualizuje otwarty plik.
+
+Ponownie uruchom `./scripts/install-user`, żeby zaktualizować kod, ikony i skojarzenie. Polecenie `./scripts/uninstall-user` usuwa instalację i odświeża systemowe rejestry typów plików. Użyj tych samych ustawień `XDG_DATA_HOME` i `BINDIR` co przy instalacji. Pliki `.gtree` i kopie robocze pozostają na dysku.
 
 ### Obejrzenie fikcyjnej rodziny
 
@@ -29,7 +33,7 @@ Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje ikonę, wpis
 /usr/bin/python3 -m gnometree --demo
 ```
 
-Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Zmiany w demonstracji wygasają po zamknięciu aplikacji. Polecenie **Utwórz kopię zapasową** pozwala je zachować.
+Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Polecenie **Zapisz jako…** pozwala zachować demonstrację z wprowadzonymi zmianami w osobnym pliku `.gtree`.
 
 ## Pierwsze wpisy
 
@@ -95,11 +99,19 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 
 ## Przechowywanie i przenoszenie danych
 
-Właściwe archiwum znajduje się w `$XDG_DATA_HOME/gnometree/`. Zawiera `archive.sqlite` i katalog `media/`. Identyczne bajtowo pliki mają jedną kopię, nawet po wielokrotnym zaimportowaniu. Importowany oryginał pozostaje własnością użytkownika. Jednocześnie archiwum otwiera jeden proces.
+Uruchom aplikację bez argumentów, aby zacząć nowy dokument. Istniejące archiwum otworzysz z menu **Otwórz dokument…** albo za pomocą polecenia:
 
-W menu głównego okna wybierz **Utwórz kopię zapasową**. Plik `.gtree` to archiwum ZIP z migawką SQLite i kompletem zarejestrowanych plików. Zawiera również oznaczenia, uczestników, zdjęcia profilowe i wybór osoby wyróżnionej. Kopię przechowuj jak prywatne dokumenty rodzinne.
+```sh
+/usr/bin/python3 -m gnometree ścieżka/do/rodzina.gtree
+```
 
-Na drugim komputerze zainstaluj GnomeTree, wybierz **Przywróć kopię zapasową** i wskaż plik. Przywracanie zastępuje całe bieżące archiwum po potwierdzeniu. Jeżeli chcesz je zachować, najpierw wykonaj jego kopię. Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przed podmianą katalogu.
+**Ctrl+S** zapisuje bazę i wszystkie powiązane media do bieżącego pliku `.gtree`. Pierwszy zapis nowego dokumentu otwiera okno **Zapisz jako…**. To samo polecenie pozwala zapisać osobną kopię i dalej pracować na niej. Kropka przy nazwie dokumentu oznacza zmiany czekające na zapis. Przed zamknięciem takiego dokumentu możesz zapisać zmiany, odrzucić je lub anulować zamknięcie.
+
+Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przy otwieraniu. GnomeTree blokuje równoczesną edycję tego samego pliku w tym samym profilu danych. Jeśli plik zostanie zmieniony z zewnątrz, użyj **Zapisz jako…**, aby zachować swoją wersję pod inną nazwą.
+
+Po awarii GnomeTree automatycznie proponuje odzyskanie niezapisanych zmian przy otwieraniu danego pliku. Przy uruchomieniu bez wskazanego pliku pyta kolejno o wszystkie odnalezione kopie robocze ze zmianami, także o dokumenty bez nazwy. **Odzyskaj i zapisz** aktualizuje plik `.gtree` po potwierdzeniu. Jeśli plik zmienił się poza GnomeTree, odzyskane dane można zachować przez **Zapisz jako…**. **Odrzuć zmiany** otwiera ostatnią zapisaną wersję, a **Później** zachowuje kopię roboczą na kolejne otwarcie. Odzyskany dokument bez nazwy można zapisać po wyborze pliku docelowego.
+
+Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Plik `.gtree` jest archiwum ZIP zawierającym migawkę bazy SQLite i wszystkie powiązane media.
 
 ## Testy
 
@@ -125,7 +137,7 @@ Testy korzystają z katalogów tymczasowych. Bez wymaganych bibliotek graficznyc
 
 ## Zakres MVP
 
-Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import i przywracanie działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
+Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import oraz otwieranie i zapisywanie dokumentów działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
 
 Do ręcznego sprawdzenia na komputerze docelowym pozostają integracja z menu i selektorem plików GNOME, działanie pod Waylandem przy skalowaniu ułamkowym oraz wydajność na własnej kolekcji skanów. Kierunki dalszego rozwoju obejmują wymianę GEDCOM, źródła i cytowania, eksport drzewa oraz usprawnianie układu rozbudowanych rodzin.
 

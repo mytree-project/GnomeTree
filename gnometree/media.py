@@ -5,6 +5,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from .database import sync_directory
+
 
 MEDIA_DIGESTS = (
     "SELECT digest FROM media UNION SELECT edited_digest FROM media WHERE edited_digest IS NOT NULL"
@@ -18,7 +20,7 @@ EVENT_MEDIA_CANDIDATES = (
 
 
 def managed_path(root, digest):
-    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Nieprawidłowy identyfikator pliku w archiwum.")
     return root / "media" / digest
 
@@ -76,6 +78,7 @@ class Library:
         if not path.exists():
             stage.replace(path)
             self.s.on_rollback(lambda: path.unlink(missing_ok=True))
+            sync_directory(path.parent)
 
     def _forget(self, digest):
         if digest is None:

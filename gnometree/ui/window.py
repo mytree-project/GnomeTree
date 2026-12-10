@@ -12,7 +12,7 @@ from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
-from .widgets import ERRORS, box, button, choose_file, clear, confirm, label, scroll
+from .widgets import ERRORS, box, button, choose_file, clear, label, scroll
 
 
 TREE_VIEW_LABELS = {
@@ -89,7 +89,7 @@ def tree_view_icon(area, cr, width, height, mode):
 
 
 class Window(Adw.ApplicationWindow):
-    def __init__(self, app, store, demo=False):
+    def __init__(self, app, store, demo=False, *, document=None):
         super().__init__(
             application=app,
             title="GnomeTree" + (" · Demo" if demo else ""),
@@ -97,6 +97,10 @@ class Window(Adw.ApplicationWindow):
             default_height=760,
         )
         self.store = store
+        self.document = document
+        self.closing_document = False
+        self.close_prompt = None
+        self.choosing_save_path = False
         self.lib = Library(store)
         self.nav = Navigation(store.home)
         self.toasts = Adw.ToastOverlay()
@@ -105,23 +109,35 @@ class Window(Adw.ApplicationWindow):
         self.toasts.set_child(frame)
         self.stack = Adw.ViewStack(hexpand=True, vexpand=True)
         header = Adw.HeaderBar()
-        header.pack_start(label("GnomeTree · Demo" if demo else "GnomeTree", "heading"))
+        self.document_title = label("GnomeTree · Demo" if demo else "GnomeTree", "heading")
+        self.document_title.set_max_width_chars(26)
+        self.document_title.set_ellipsize(Pango.EllipsizeMode.END)
+        header.pack_start(self.document_title)
         switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
         header.set_title_widget(switcher)
         menu = Gio.Menu()
-        for action, title, fn in (
-            ("backup", "Utwórz kopię zapasową…", self.backup),
-            ("restore", "Przywróć kopię zapasową…", self.restore),
-        ):
+        actions = []
+        if document is not None:
+            actions = [
+                ("new", "Nowy dokument", lambda: app.open_document()),
+                ("open", "Otwórz dokument…", self.open_document),
+                ("save", "Zapisz", self.save_document),
+                ("save-as", "Zapisz jako…", lambda: self.save_document(save_as=True)),
+            ]
+            self.connect("close-request", self.close_document)
+        elif demo:
+            actions = [("save-as", "Zapisz jako…", self.save_demo)]
+        for action, title, fn in actions:
             a = Gio.SimpleAction.new(action, None)
             a.connect("activate", lambda _a, _v, f=fn: f())
             self.add_action(a)
             menu.append(title, "win." + action)
-        header.pack_end(
-            Gtk.MenuButton(
-                icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+        if actions:
+            header.pack_end(
+                Gtk.MenuButton(
+                    icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menu archiwum"
+                )
             )
-        )
         frame.add_top_bar(header)
         panes = Gtk.Paned(
             orientation=Gtk.Orientation.HORIZONTAL,
@@ -423,6 +439,7 @@ class Window(Adw.ApplicationWindow):
             )))
 
     def changed(self, detail=None):
+        self.update_document_title()
         if not self.store.person(self.nav.center):
             self.nav.focus(self.store.home)
             self.canvas.recenter()
@@ -445,30 +462,95 @@ class Window(Adw.ApplicationWindow):
     def medium(self, mid, *, editing=False):
         return self.guarded(lambda: MediaDialog(self, mid, editing=editing).open())
 
-    def backup(self):
-        def save(path):
+    def update_document_title(self):
+        if self.document is None:
+            return
+        path = self.document.path
+        title = path.name if path else "Nowy dokument"
+        if self.document.dirty:
+            title = "● " + title
+        self.document_title.set_label(title)
+        tooltip = str(path) if path else "Dokument bez nazwy"
+        if self.document.dirty:
+            tooltip += " · Niezapisane zmiany"
+        self.document_title.set_tooltip_text(tooltip)
+        self.set_title(f"{title} · GnomeTree")
+
+    def open_document(self):
+        choose_file(
+            self, "Otwórz dokument", self.get_application().open_document, patterns=("*.gtree",)
+        )
+
+    def save_document(self, *, save_as=False, close_after=False):
+        if self.choosing_save_path or self.close_prompt is not None:
+            return
+
+        def write(path=None):
+            self.document.save(path)
+            self.update_document_title()
+            if close_after:
+                self.close()
+            else:
+                self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
+
+        if save_as or self.document.path is None:
+            def finished():
+                self.choosing_save_path = False
+
+            self.choosing_save_path = True
+            choose_file(self, "Zapisz jako…", write, True, finished=finished)
+        else:
+            self.guarded(write)
+
+    def save_demo(self):
+        def write(path):
+            if Path(path).suffix.lower() != ".gtree":
+                raise ValueError("Wybierz nazwę pliku z rozszerzeniem .gtree.")
             backup.backup(self.store, path)
-            self.toasts.add_toast(Adw.Toast.new("Zapisano kopię archiwum"))
+            self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
 
-        choose_file(self, "Utwórz kopię zapasową", save, True)
+        choose_file(self, "Zapisz jako…", write, True, patterns=("*.gtree",))
 
-    def restore(self):
-        def selected(path):
-            def apply():
-                backup.restore(self.store, path)
-                self.nav = Navigation(self.store.home)
-                self.map_page.positioned = False
-                self.canvas.recenter(reset_scale=True)
-                self.stack.set_visible_child_name("tree")
-                self.changed()
-                self.toasts.add_toast(Adw.Toast.new("Przywrócono archiwum"))
+    def close_document(self, _window):
+        if self.closing_document:
+            return False
+        if self.choosing_save_path or self.close_prompt is not None:
+            return True
+        dialog = self.get_visible_dialog()
+        if dialog is not None:
+            dialog.close()
+            return True
+        if not self.document.dirty:
+            return self.finish_document_close()
 
-            confirm(
-                self,
-                "Przywrócić kopię zapasową?",
-                "Całe bieżące archiwum, łącznie z mediami i ustawieniami, zostanie zastąpione zawartością kopii.",
-                "Przywróć",
-                apply,
-            )
+        prompt = Adw.AlertDialog(
+            heading="Zapisać zmiany?",
+            body="Dokument zawiera zmiany, których nie zapisano do pliku .gtree.",
+        )
+        self.close_prompt = prompt
+        prompt.add_response("cancel", "Anuluj")
+        prompt.add_response("discard", "Odrzuć zmiany")
+        prompt.add_response("save", "Zapisz")
+        prompt.set_default_response("save")
+        prompt.set_close_response("cancel")
+        prompt.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        prompt.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        prompt.connect("response", self.close_response)
+        prompt.present(self)
+        return True
 
-        choose_file(self, "Wybierz kopię zapasową", selected)
+    def close_response(self, _prompt, response):
+        self.close_prompt = None
+        if response == "discard" and not self.finish_document_close():
+            self.close()
+        elif response == "save":
+            self.save_document(close_after=True)
+
+    def finish_document_close(self):
+        try:
+            self.document.discard()
+        except ERRORS as exc:
+            self.toasts.add_toast(Adw.Toast.new(str(exc)))
+            return True
+        self.closing_document = True
+        return False

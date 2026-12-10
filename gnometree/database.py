@@ -9,6 +9,14 @@ def data_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
 
 
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 MIGRATIONS = (
     "schema.sql", "002-person-sex.sql", "003-person-portrait.sql", "004-places.sql",
     "005-media-edit.sql",
@@ -65,6 +73,7 @@ class Database:
         self.db = sqlite3.connect(self.root / "archive.sqlite", isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.create_function("casefold", 1, str.casefold, deterministic=True)
+        self.db.execute("PRAGMA synchronous=EXTRA")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA trusted_schema=OFF")
         migrate(self.db)

@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+prefix=${XDG_DATA_HOME:-"$HOME/.local/share"}
+bindir=${BINDIR:-"$HOME/.local/bin"}
+
+rm -f -- "$bindir/gnometree" \
+    "$prefix/applications/io.github.saulgajda.GnomeTree.desktop" \
+    "$prefix/mime/packages/io.github.saulgajda.GnomeTree.xml" \
+    "$prefix/icons/hicolor/scalable/apps/io.github.saulgajda.GnomeTree.svg" \
+    "$prefix/icons/hicolor/scalable/mimetypes/application-x-gnometree.svg"
+rm -rf -- "$prefix/gnometree-app/gnometree"
+if [ -d "$prefix/gnometree-app" ]; then
+    rmdir "$prefix/gnometree-app" 2>/dev/null || true
+fi
+if [ -d "$prefix/mime/packages" ]; then
+    update-mime-database "$prefix/mime"
+fi
+if [ -d "$prefix/applications" ]; then
+    update-desktop-database "$prefix/applications"
+fi
+echo "Odinstalowano GnomeTree z menu aplikacji i usunięto rejestrację plików .gtree."

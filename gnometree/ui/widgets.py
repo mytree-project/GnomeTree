@@ -183,7 +183,7 @@ def confirm(win, title, message, action, fn):
     d.present(win)
 
 
-def choose_file(win, title, fn, save=False, patterns=()):
+def choose_file(win, title, fn, save=False, patterns=(), *, finished=None):
     dialog = Gtk.FileDialog(title=_(title), modal=True)
     if patterns:
         file_filter = Gtk.FileFilter()
@@ -201,6 +201,9 @@ def choose_file(win, title, fn, save=False, patterns=()):
         start, finish = dialog.open, dialog.open_finish
 
     def respond(_dialog, result):
+        if finished is not None:
+            finished()
+
         def selected():
             try:
                 file = finish(result)

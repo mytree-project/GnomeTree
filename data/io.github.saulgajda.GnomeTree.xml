@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-gnometree">
+    <comment>GnomeTree family tree</comment>
+    <comment xml:lang="pl">Dokument drzewa genealogicznego GnomeTree</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-gnometree"/>
+    <glob pattern="*.gtree"/>
+  </mime-type>
+</mime-info>
