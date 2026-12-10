@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 from gnometree import backup
 from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
-from gnometree.family import Family, TYPES
+from gnometree.family import Family, TYPES, name
 from gnometree.places import Place
 from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
 
@@ -1669,6 +1669,72 @@ class Desktop(unittest.TestCase):
             isinstance(w, Gtk.Button) and w.get_tooltip_text() == new_name
             for w in descendants(self.w.media_page.cards)
         ))
+
+    def test_media_annotation_tooltip_and_person_hover(self):
+        source = Path(self.temp.name) / "rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 400, 300) as surface:
+            surface.write_to_png(str(source))
+        mid = self.w.import_validated(str(source))
+        first = self.s.save_person("Teresa", "Nowak")
+        second = self.s.save_person()
+        for pid, x in ((first, 0.25), (first, 0.45), (second, 0.65)):
+            self.w.lib.annotate(mid, pid, (x, 0.40, 0.10, 0.20))
+        medium = self.w.medium(mid)
+        pump()
+        preview = medium.preview
+
+        def coords(fraction, row=0.50):
+            x, y, w, h = preview.bounds
+            return round(x + w * fraction), round(y + h * row)
+
+        def colors():
+            w, h = preview.get_width(), preview.get_height()
+            with cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h) as surface:
+                preview.draw(preview, cairo.Context(surface), w, h)
+                surface.flush()
+                data = surface.get_data()
+                offsets = [y * surface.get_stride() + x * 4 for x, y in map(coords, (0.30, 0.50, 0.70))]
+                return [bytes(data[offset:offset + 4]) for offset in offsets]
+
+        def hover_for(pid):
+            item = next(
+                w for w in descendants(medium.links)
+                if isinstance(w, Gtk.Button) and w.get_label() == name(self.s.person(pid))
+            )
+            return next(
+                c for c in item.get_parent().observe_controllers() if isinstance(c, Gtk.EventControllerMotion)
+            )
+
+        normal = colors()
+        first_hover = hover_for(first)
+        first_hover.emit("enter", 0.0, 0.0)
+        highlighted = colors()
+        self.assertNotEqual(highlighted[0], normal[0])
+        self.assertEqual(highlighted, [highlighted[0], highlighted[0], normal[2]])
+        first_hover.emit("leave")
+        self.assertEqual(colors(), normal)
+        hover_for(second).emit("enter", 0.0, 0.0)
+        self.assertEqual(preview.highlighted_person, second)
+        self.assertNotEqual(colors()[2], normal[2])
+        self.assertEqual(colors()[:2], normal[:2])
+
+        click(medium.dialog, "Edytuj medium")
+        self.assertIsNone(preview.highlighted_person)
+        preview.scale_by(1.6)
+        preview.start_pan()
+        preview.pan_by(None, 30, -15)
+        pump()
+        tooltip = Mock()
+        self.assertTrue(preview.annotation_tooltip(preview, *coords(0.70), False, tooltip))
+        tooltip.set_text.assert_called_once_with(name(self.s.person(second)))
+        self.assertFalse(preview.annotation_tooltip(preview, *coords(0.50, 0.65), False, tooltip))
+        hover_for(first).emit("enter", 0.0, 0.0)
+        toggle = next(w for w in descendants(medium.dialog) if isinstance(w, Gtk.CheckButton))
+        toggle.set_active(False)
+        self.assertFalse(preview.annotation_tooltip(preview, *coords(0.50), False, tooltip))
+        hidden = colors()
+        hover_for(first).emit("leave")
+        self.assertEqual(colors(), hidden)
 
     def test_media_preview_and_editing_with_independent_annotation_visibility(self):
         source = Path(self.temp.name) / "rodzina.png"

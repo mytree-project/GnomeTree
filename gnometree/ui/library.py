@@ -248,6 +248,7 @@ class Preview(Gtk.DrawingArea):
         self.zoom = 1.0
         self.pan = (0, 0)
         self.show_annotations = True
+        self.highlighted_person = None
         self.mode = False
         self.edit_id = None
         self.draft = None
@@ -255,6 +256,8 @@ class Preview(Gtk.DrawingArea):
         self.dragged = False
         self.bounds = (0, 0, 1, 1)
         self.set_draw_func(self.draw)
+        self.set_has_tooltip(True)
+        self.connect("query-tooltip", self.annotation_tooltip)
         drag = Gtk.GestureDrag(button=Gdk.BUTTON_PRIMARY)
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.update)
@@ -332,7 +335,10 @@ class Preview(Gtk.DrawingArea):
         dx, dy = self.pan
         self.pan = (max(-limit_x, min(limit_x, dx)), max(-limit_y, min(limit_y, dy)))
         x, y = margin_x + self.pan[0], margin_y + self.pan[1]
-        self.bounds = x, y, ww, hh
+        bounds = x, y, ww, hh
+        if bounds != self.bounds:
+            self.bounds = bounds
+            self.trigger_tooltip_query()
         cr.save()
         cr.translate(x, y)
         cr.scale(scale, scale)
@@ -360,15 +366,24 @@ class Preview(Gtk.DrawingArea):
                 cr.stroke()
             return
         annotations = self.d.annotations if self.show_annotations else ()
-        rectangles = [tuple(a[k] for k in ("x", "y", "w", "h")) for a in annotations]
+        rectangles = [
+            (tuple(a[k] for k in ("x", "y", "w", "h")), a["person_id"] == self.highlighted_person)
+            for a in annotations
+        ]
+        rectangles.sort(key=lambda item: item[1])
         if self.draft:
-            rectangles.append(self.draft)
-        for rect in rectangles:
+            rectangles.append((self.draft, False))
+        for rect, highlighted in rectangles:
             left, t, rw, rh = rect
             cr.rectangle(x + left * ww, y + t * hh, rw * ww, rh * hh)
-            cr.set_source_rgba(0.15, 0.80, 0.52, 0.16)
+            fill = (1, 0.67, 0.10, 0.28) if highlighted else (0.15, 0.80, 0.52, 0.16)
+            cr.set_source_rgba(*fill)
             cr.fill_preserve()
-            cr.set_source_rgb(0.42, 1, 0.65)
+            if highlighted:
+                cr.set_source_rgb(0.22, 0.14, 0.04)
+                cr.set_line_width(5)
+                cr.stroke_preserve()
+            cr.set_source_rgb(*((1, 0.76, 0.23) if highlighted else (0.42, 1, 0.65)))
             cr.set_line_width(2)
             cr.stroke()
 
@@ -427,14 +442,32 @@ class Preview(Gtk.DrawingArea):
             choose_person(self.d.win, picked, include=linked)
         self.queue_draw()
 
-    def hit(self, _g, _n, x, y):
-        if not self.show_annotations or self.mode or self.started or self.dragged:
-            return
+    def annotation_at(self, x, y):
+        if not self.show_annotations or self.mode:
+            return None
         nx, ny = self.normalized(x, y)
         for a in self.d.annotations:
             if a["x"] <= nx <= a["x"] + a["w"] and a["y"] <= ny <= a["y"] + a["h"]:
-                self.d.profile(a["person_id"])
-                return
+                return a
+        return None
+
+    def annotation_tooltip(self, _widget, x, y, keyboard, tooltip):
+        annotation = None if keyboard else self.annotation_at(x, y)
+        if annotation is None:
+            return False
+        tooltip.set_text(name(self.d.s.person(annotation["person_id"])))
+        return True
+
+    def highlight_person(self, pid):
+        if pid != self.highlighted_person:
+            self.highlighted_person = pid
+            self.queue_draw()
+
+    def hit(self, _g, _n, x, y):
+        if not self.started and not self.dragged:
+            annotation = self.annotation_at(x, y)
+            if annotation is not None:
+                self.d.profile(annotation["person_id"])
 
 
 def prepare_image_edit(path, clockwise, crop):
@@ -634,6 +667,7 @@ class MediaDialog(Dialog):
 
     def toggle_annotations(self, toggle):
         self.preview.show_annotations = toggle.get_active()
+        self.preview.trigger_tooltip_query()
         self.preview.queue_draw()
 
     def rename(self):
@@ -662,6 +696,7 @@ class MediaDialog(Dialog):
 
     def mode(self, on, aid=None):
         self.preview.mode = on
+        self.preview.trigger_tooltip_query()
         self.preview.edit_id = aid
         self.preview.started = False
         self.preview.draft = None
@@ -693,23 +728,30 @@ class MediaDialog(Dialog):
 
     def refresh(self):
         clear(self.links)
+        self.preview.highlight_person(None)
         editing = self.edit_button.get_active()
         self.annotations = self.s.rows(
             "SELECT * FROM annotation WHERE media_id=? ORDER BY id DESC", (self.mid,)
         )
+        self.preview.trigger_tooltip_query()
         self.preview.queue_draw()
         if self.annotations:
             section(self.links, "Oznaczenia osób")
         for a in self.annotations:
             aid = a["id"]
+            pid = a["person_id"]
             row = box(False)
             person = button(
-                name(self.s.person(a["person_id"])),
-                lambda p=a["person_id"]: self.profile(p),
+                name(self.s.person(pid)),
+                lambda p=pid: self.profile(p),
                 "flat",
             )
             person.get_child().set_ellipsize(Pango.EllipsizeMode.END)
             row.append(person)
+            hover = Gtk.EventControllerMotion()
+            hover.connect("enter", lambda _motion, _x, _y, p=pid: self.preview.highlight_person(p))
+            hover.connect("leave", lambda _motion: self.preview.highlight_person(None))
+            row.add_controller(hover)
             if editing:
                 row.append(
                     button(
