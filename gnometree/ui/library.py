@@ -151,6 +151,23 @@ class Thumbnail(Gtk.Overlay):
             cr.paint()
 
 
+def media_tile(path, kind, title, size, open_medium, *, show_kind=False):
+    body = box(spacing=6, margin=8)
+    image = Thumbnail(path, kind)
+    image.set_size_request(*size)
+    body.append(image)
+    caption = label(title, "heading")
+    caption.set_max_width_chars(20)
+    caption.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+    body.append(caption)
+    if show_kind:
+        body.append(label("Dokument PDF" if kind == "pdf" else "Obraz", "dim-label"))
+    tile = Gtk.Button(child=body, tooltip_text=title)
+    tile.add_css_class("card")
+    tile.connect("clicked", lambda _button: open_medium())
+    return tile
+
+
 class MediaPage(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -209,18 +226,10 @@ class MediaPage(Gtk.Box):
         self.empty.set_visible(not items)
         for item in items:
             mid = item["id"]
-            body = box(spacing=6, margin=8)
-            image = Thumbnail(self.win.lib.path(mid), item["type"])
-            image.set_size_request(174, 136)
-            body.append(image)
-            w = label(item["name"], "heading")
-            w.set_max_width_chars(20)
-            w.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-            body.append(w)
-            body.append(label("Dokument PDF" if item["type"] == "pdf" else "Obraz", "dim-label"))
-            tile = Gtk.Button(child=body, tooltip_text=item["name"])
-            tile.add_css_class("card")
-            tile.connect("clicked", lambda _w, k=mid: self.win.medium(k))
+            tile = media_tile(
+                self.win.lib.path(mid), item["type"], item["name"], (174, 136),
+                lambda k=mid: self.win.medium(k), show_kind=True,
+            )
             self.cards.insert(tile, -1)
 
 

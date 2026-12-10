@@ -1377,6 +1377,103 @@ class Desktop(unittest.TestCase):
         self.assertTrue(tile.placeholder.get_mapped())
         self.assertEqual(tile.placeholder.get_icon_name(), "image-missing-symbolic")
 
+    def test_event_media_tiles_open_previews_and_reflect_link_changes(self):
+        source = Path(self.temp.name)
+        photo = source / "Rodzina.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 200, 150) as surface:
+            surface.write_to_png(str(photo))
+        pdf = source / "Akt.pdf"
+        with cairo.PDFSurface(str(pdf), 100, 200) as surface:
+            cairo.Context(surface).show_page()
+
+        pid = self.s.save_person("Jan")
+        eid = self.s.vital(pid, "birth")["id"]
+        photo_id = self.w.import_validated(str(photo))
+        pdf_id = self.w.import_validated(str(pdf))
+        for mid in (photo_id, pdf_id):
+            self.w.lib.assign(mid, "person", pid)
+
+        detail = self.w.event_detail(eid).dialog
+        self.assertTrue(any(
+            isinstance(w, Gtk.Label) and w.get_label() == "Brak powiązanych mediów"
+            for w in descendants(detail)
+        ))
+        self.w.lib.assign(pdf_id, "event", eid)
+        click(detail, "Zamknij")
+        click(self.w.event_detail(eid).dialog, "Powiąż medium")
+        click(self.w.get_visible_dialog(), photo.name)
+        detail = self.w.get_visible_dialog()
+
+        tiles = {w.kind: w for w in descendants(detail) if isinstance(w, Thumbnail)}
+        self.assertEqual(set(tiles), {"image", "pdf"})
+        until = time.monotonic() + 3
+        while time.monotonic() < until and any(tile.pix is None for tile in tiles.values()):
+            pump()
+        for kind, title in (("image", photo.name), ("pdf", pdf.name)):
+            self.assertIsNotNone(tiles[kind].pix)
+            tile = tiles[kind].get_ancestor(Gtk.Button)
+            self.assertTrue(any(
+                isinstance(w, Gtk.Label) and w.get_label() == title for w in descendants(tile)
+            ))
+        click(detail, pdf.name)
+        preview = self.w.get_visible_dialog()
+        self.assertEqual(preview.get_title(), pdf.name)
+        click(preview, "Edytuj medium")
+        event_link = next(
+            w for w in descendants(preview)
+            if isinstance(w, Gtk.Button) and w.get_label() == self.w.event_caption(eid)
+        )
+        click(event_link.get_parent(), "Odłącz powiązanie")
+        click(preview, "Zamknij")
+
+        with patch("gnometree.ui.library.load_thumbnail", return_value=None):
+            detail = self.w.event_detail(eid).dialog
+            tiles = [w for w in descendants(detail) if isinstance(w, Thumbnail)]
+            self.assertEqual([tile.kind for tile in tiles], ["image"])
+            until = time.monotonic() + 3
+            while time.monotonic() < until and not tiles[0].placeholder.get_visible():
+                pump()
+            self.assertTrue(tiles[0].placeholder.get_visible())
+            click(detail, photo.name)
+            self.assertEqual(self.w.get_visible_dialog().get_title(), photo.name)
+
+    def test_event_media_grid_wraps_and_scrolls(self):
+        pid = self.s.save_person("Jan")
+        eid = self.s.vital(pid, "birth")["id"]
+        source = Path(self.temp.name) / "Rodzina.png"
+        for i in range(24):
+            with cairo.ImageSurface(cairo.FORMAT_ARGB32, 24, 24) as surface:
+                context = cairo.Context(surface)
+                context.set_source_rgb(i / 24, 0, 0)
+                context.paint()
+                surface.write_to_png(str(source))
+            mid = self.w.import_validated(str(source))
+            self.w.lib.assign(mid, "person", pid)
+            self.w.lib.assign(mid, "event", eid)
+
+        self.w.set_default_size(1100, 700)
+        detail = self.w.event_detail(eid).dialog
+        pump()
+        grid = next(w for w in descendants(detail) if isinstance(w, Gtk.FlowBox))
+        scroll = grid.get_ancestor(Gtk.ScrolledWindow)
+        self.assertIsNotNone(scroll)
+        self.assertEqual(len([w for w in descendants(grid) if isinstance(w, Thumbnail)]), 24)
+
+        def columns():
+            return len({
+                w.compute_bounds(grid)[1].get_x()
+                for w in descendants(grid) if isinstance(w, Gtk.FlowBoxChild)
+            })
+
+        wide = columns()
+        self.w.set_default_size(450, 550)
+        pump()
+        self.assertGreater(wide, columns())
+        vertical = scroll.get_vadjustment()
+        self.assertGreater(vertical.get_upper(), vertical.get_page_size())
+        horizontal = scroll.get_hadjustment()
+        self.assertLessEqual(horizontal.get_upper(), horizontal.get_page_size())
+
     def test_assign_media_to_events_with_linked_participants(self):
         source = Path(self.temp.name) / "akt.pdf"
         with cairo.PDFSurface(str(source), 200, 100) as surface:
