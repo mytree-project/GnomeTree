@@ -32,7 +32,6 @@ RELATION_ICONS = {
     "spouse": "♡", "brother": "♂", "sister": "♀",
 }
 
-SEX_SYMBOLS = {"male": "♂\ufe0e", "female": "♀\ufe0e"}
 FALLBACK_ACCENT_HUE = 145 / 360
 
 
@@ -460,10 +459,6 @@ class TreeCanvas(Gtk.DrawingArea):
         _, fills = tree_palette(self.accent_hue, dark)
         return fills[self.sexes[pid]][pid in self.deceased]
 
-    def marked_name(self, pid, text):
-        marks = ("†" if pid in self.deceased else "") + SEX_SYMBOLS.get(self.sexes[pid], "")
-        return f"{marks} {text}" if marks else text
-
     def date_lines(self, pid):
         if pid not in self.vital_labels:
             lines = []
@@ -599,7 +594,6 @@ class TreeCanvas(Gtk.DrawingArea):
                 ink(cr, accent)
                 centered_text(cr, initials, x - 64, y, "Cantarell Bold", 14)
             cr.restore()
-            text = self.marked_name(pid, text)
             title = card_label(cr, text, 13, bold=True, lines=2)
             if len(dates) == 2 and title.get_line_count() == 2 and self.more_action(node):
                 title_width = MORE_MARKER_X - CARD_BUTTON_RADIUS - CARD_TEXT_X - 4
@@ -699,7 +693,6 @@ class TreeCanvas(Gtk.DrawingArea):
                 if not (left - reach <= x <= right + reach and top - reach <= y <= bottom + reach):
                     continue
                 title, initials = self.person_labels[pid]
-                title = self.marked_name(pid, title)
                 ink(cr, fg)
                 if radial:
                     dates = self.date_lines(pid) if show_dates else ()
@@ -712,10 +705,7 @@ class TreeCanvas(Gtk.DrawingArea):
                             continue
                         if dates and rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
                             continue
-                    if not rosette_caption(
-                        cr, self.marked_name(pid, initials), (), inner, outer, angle, sweep, outward=outward,
-                    ):
-                        rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
+                    rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 
         if self.rosette.rings:
             cr.new_sub_path()
@@ -734,7 +724,7 @@ class TreeCanvas(Gtk.DrawingArea):
         title, _initials = self.person_labels[center]
         dates = self.date_lines(center)
         ink(cr, fg)
-        rosette_center_caption(cr, self.marked_name(center, title), dates)
+        rosette_center_caption(cr, title, dates)
 
     def more_action(self, pid):
         scene = self.scene

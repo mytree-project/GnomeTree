@@ -454,14 +454,12 @@ class Desktop(unittest.TestCase):
             with self.subTest(dark=dark):
                 base = {canvas.person_fill(pid, dark) for pid in (father, mother, center)}
                 self.assertEqual(len(base), 3)
-        self.assertEqual(canvas.marked_name(center, "Alex"), "Alex")
 
         form = self.w.person_form(center)
         form.sex.set_selected(1)
         form.deceased.set_active(True)
         click(form.dialog, "Zapisz")
         self.assertIsNone(self.s.vital(center, "death")["year"])
-        self.assertEqual(canvas.marked_name(center, "Alex"), "†♀\ufe0e Alex")
         for dark in (False, True):
             self.assertNotEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
 
@@ -469,14 +467,21 @@ class Desktop(unittest.TestCase):
             with self.subTest(mode=mode):
                 canvas.set_tree_view(mode)
                 surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
-                with patch.object(canvas, "person_fill", wraps=canvas.person_fill) as person_fill:
+                with (
+                    patch.object(canvas, "person_fill", wraps=canvas.person_fill) as person_fill,
+                    patch("gnometree.ui.canvas.card_label", wraps=card_label) as card_text,
+                    patch("gnometree.ui.canvas.rosette_center_caption", wraps=rosette_center_caption) as center_text,
+                ):
                     canvas.draw(canvas, cairo.Context(surface), 800, 600)
                 person_fill.assert_any_call(center, Adw.StyleManager.get_default().get_dark())
+                if mode in (TreeView.VERTICAL, TreeView.HOURGLASS):
+                    self.assertIn("Alex", [call.args[1] for call in card_text.call_args_list])
+                else:
+                    self.assertEqual(center_text.call_args.args[1], "Alex")
 
         form = self.w.person_form(center)
         form.deceased.set_active(False)
         click(form.dialog, "Zapisz")
-        self.assertEqual(canvas.marked_name(center, "Alex"), "♀\ufe0e Alex")
         for dark in (False, True):
             self.assertEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
 
@@ -693,11 +698,11 @@ class Desktop(unittest.TestCase):
             canvas.queue_draw()
             pump()
         load_card.assert_not_called()
-        self.assertEqual(plain.call_args.args[1:], ("† Ewa", canvas.date_lines(center)))
+        self.assertEqual(plain.call_args.args[1:], ("Ewa", canvas.date_lines(center)))
         orientations = {args[1]: (args[5], kwargs["outward"]) for args, kwargs in arc.call_args_list}
-        self.assertEqual(orientations[canvas.marked_name(father, "Tomasz")], (math.pi / 2, True))
-        self.assertEqual(orientations[canvas.marked_name(ancestors[0], "Przodek 0")], (3 * math.pi / 2, False))
-        self.assertNotIn("† Ewa", orientations)
+        self.assertEqual(orientations["Tomasz"], (math.pi / 2, True))
+        self.assertEqual(orientations["Przodek 0"], (3 * math.pi / 2, False))
+        self.assertNotIn("Ewa", orientations)
         self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
         self.assertFalse(self.w.generation_controls[DESCENDANTS][0].get_visible())
         right, expand, collapse = self.w.generation_controls[ANCESTORS]
