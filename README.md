@@ -15,13 +15,17 @@ Wykonaj poniższe polecenia w katalogu źródeł.
 
 Skrypt instaluje zależności przez APT, DNF lub Pacman (Arch Linux i Manjaro) i korzysta z `sudo`. Instalacja pakietów może wymagać internetu. Archiwum działa lokalnie. Widok mapy pobiera kafelki OpenStreetMap dla oglądanego obszaru i korzysta z pamięci podręcznej. Jeżeli zależności są już zainstalowane, wystarczy drugie polecenie.
 
-Instalacja wpisu menu GNOME dla bieżącego użytkownika jest opcjonalna.
+Instalacja wpisu menu GNOME i skojarzenia plików `.gtree` dla bieżącego użytkownika jest opcjonalna. Wymaga pakietów `shared-mime-info` i `desktop-file-utils`, które instaluje też skrypt `install-deps`.
 
 ```sh
 ./scripts/install-user
 ```
 
-Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje ikonę, wpis menu i polecenie `~/.local/bin/gnometree`. Domyślna wartość `XDG_DATA_HOME` to `~/.local/share`. Ponowne wykonanie skryptu aktualizuje kod aplikacji. Zmienna instalatora `BINDIR` pozwala wybrać katalog polecenia.
+Skrypt kopiuje aplikację do `$XDG_DATA_HOME/gnometree-app`, dodaje wpis menu i polecenie `~/.local/bin/gnometree` oraz rejestruje typ MIME i ikonę dokumentu `.gtree`. Domyślna wartość `XDG_DATA_HOME` to `~/.local/share`. Zmienna `BINDIR` pozwala wybrać katalog polecenia.
+
+Po instalacji dwuklik pliku `.gtree` otwiera go w GnomeTree, jeśli system wybrał GnomeTree jako domyślną aplikację dla tego typu. GnomeTree jest też dostępne w menu **Otwórz za pomocą**. Instalator respektuje wcześniejszy wybór domyślnej aplikacji. Polecenie **Zapisz** aktualizuje otwarty plik.
+
+Ponownie uruchom `./scripts/install-user`, żeby zaktualizować kod, ikony i skojarzenie. Polecenie `./scripts/uninstall-user` usuwa instalację i odświeża systemowe rejestry typów plików. Użyj tych samych ustawień `XDG_DATA_HOME` i `BINDIR` co przy instalacji. Pliki `.gtree` i kopie robocze pozostają na dysku.
 
 ### Obejrzenie fikcyjnej rodziny
 

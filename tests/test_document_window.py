@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from gnometree.documents import Documents
 from tests.test_desktop import DISPLAY, click, pump
@@ -93,6 +94,24 @@ class DocumentWindowTests(unittest.TestCase):
         self.assertFalse(window.get_visible())
         self.assertEqual(self.path.read_bytes(), saved)
         self.assertEqual(list(documents.recoverable()), [])
+
+    def test_open_incomplete_gtree_explains_the_error_and_keeps_the_current_document(self):
+        from gnometree.ui.gtk import Gio
+
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        document = window.document
+        with ZipFile(self.path, "w") as archive:
+            archive.writestr("test.txt", "Brak bazy archiwum.")
+        self.app.open([Gio.File.new_for_path(str(self.path))], "")
+        pump()
+
+        error = window.get_visible_dialog()
+        self.assertEqual(error.get_heading(), "Nie można otworzyć dokumentu")
+        self.assertIn(self.path.name, error.get_body())
+        self.assertIn("nie zawiera poprawnego archiwum GnomeTree", error.get_body())
+        self.assertIs(window.document, document)
 
     def test_closing_unnamed_document_offers_save_as(self):
         self.app.activate()

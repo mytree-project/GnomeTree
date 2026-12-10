@@ -2,8 +2,9 @@
 Type=Application
 Name=GnomeTree
 Comment=Lokalne archiwum genealogiczne
-Exec=gnometree
+Exec=gnometree %f
 Icon=io.github.saulgajda.GnomeTree
+MimeType=application/x-gnometree;
 Terminal=false
 Categories=Office;Database;
 Keywords=genealogia;rodzina;drzewo;

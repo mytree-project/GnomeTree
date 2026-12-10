@@ -1,6 +1,7 @@
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from zipfile import BadZipFile
 
 from ..demo import populate
 from ..documents import Documents
@@ -86,7 +87,13 @@ class Application(Adw.Application):
         try:
             if self.documents is None:
                 self.documents = Documents()
-            return self.present_document(self.documents.open(filename))
+            try:
+                document = self.documents.open(filename)
+            except (BadZipFile, KeyError) as exc:
+                if filename is None:
+                    raise
+                raise ValueError(f"Plik „{Path(filename).name}” nie zawiera poprawnego archiwum GnomeTree.") from exc
+            return self.present_document(document)
         except ERRORS as exc:
             self.show_error(exc, create_window=filename is not None)
             return None
