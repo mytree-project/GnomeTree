@@ -112,6 +112,7 @@ class DocumentWindowTests(unittest.TestCase):
         self.assertIn(self.path.name, error.get_body())
         self.assertIn("nie zawiera poprawnego archiwum GnomeTree", error.get_body())
         self.assertIs(window.document, document)
+        self.assertEqual(self.app.documents.recent_paths(), [])
 
     def test_closing_unnamed_document_offers_save_as(self):
         self.app.activate()
@@ -339,6 +340,104 @@ class DocumentWindowTests(unittest.TestCase):
         self.assertFalse(window.document.dirty)
         self.assertFalse(previous.folder.exists())
         self.assertEqual(list(documents.recoverable()), [])
+
+    def recent_entries(self, window):
+        from gnometree.ui.gtk import Gio
+
+        menu = window.document_menu
+        recent = menu.get_item_link(menu.get_n_items() - 1, Gio.MENU_LINK_SUBMENU)
+        return [
+            (
+                recent.get_item_attribute_value(i, Gio.MENU_ATTRIBUTE_LABEL).get_string(),
+                recent.get_item_attribute_value(i, Gio.MENU_ATTRIBUTE_TARGET),
+            )
+            for i in range(recent.get_n_items())
+        ]
+
+    def test_recent_menu_distinguishes_duplicate_names_and_uses_window_open_flow(self):
+        self.create_archive()
+        other = self.path.parent / "kopie" / self.path.name
+        other.parent.mkdir()
+        document = Documents().open()
+        document.store.save_person("Jan")
+        document.save(other)
+        document.discard()
+        documents = Documents()
+        documents.remember_path(other)
+        documents.remember_path(self.path)
+        window = self.start_window()
+        previous = window.document
+        previous.store.save_person("Maria")
+        window.changed()
+
+        entries = self.recent_entries(window)
+        self.assertEqual(
+            [label for label, _target in entries],
+            [f"{self.path.name} · {path.parent}" for path in (self.path, other)],
+        )
+        _label, target = entries[1]
+        window.activate_action("win.open-recent", target)
+        pump()
+        click(window.save_prompt, "Anuluj")
+        pump()
+        self.assertIs(window.document, previous)
+        self.assertTrue(previous.dirty)
+        self.assertEqual(documents.recent_paths(), [self.path, other])
+
+        window.activate_action("win.open-recent", target)
+        pump()
+        click(window.save_prompt, "Odrzuć zmiany")
+        pump()
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(window.document.path, other)
+        self.assertEqual(window.store.people()[0]["given"], "Jan")
+        self.assertEqual(documents.recent_paths(), [other, self.path])
+
+    def test_recent_menu_handles_missing_archive_and_preserves_current_changes(self):
+        documents = Documents()
+        documents.remember_path(self.path)
+        window = self.start_window()
+        previous = window.document
+        previous.store.save_person("Maria")
+        window.changed()
+
+        _label, target = self.recent_entries(window)[0]
+        window.activate_action("win.open-recent", target)
+        pump()
+        click(window.save_prompt, "Odrzuć zmiany")
+        pump()
+        self.assertIn(f"Nie znaleziono pliku „{self.path}”", window.get_visible_dialog().get_body())
+        self.assertIs(window.document, previous)
+        self.assertTrue(previous.dirty)
+        self.assertEqual(self.app.get_windows(), [window])
+        self.assertEqual(documents.recent_paths(), [self.path])
+
+    def test_recent_history_tracks_system_open_first_save_and_save_as(self):
+        from gnometree.ui.gtk import Gio
+
+        self.create_archive()
+        self.app.open([Gio.File.new_for_path(str(self.path))], "")
+        pump()
+        first = self.app.get_active_window()
+        self.assertEqual(self.app.documents.recent_paths(), [self.path])
+        second = self.app.open_document()
+        second.store.save_person("Maria")
+        second.changed()
+
+        def save_to(action, path):
+            with patch("gnometree.ui.window.choose_file") as chooser:
+                second.lookup_action(action).activate(None)
+                chooser.call_args.kwargs["finished"]()
+                chooser.call_args.args[2](path)
+
+        saved = self.path.with_name("maria.gtree")
+        save_to("save", saved)
+        self.assertEqual(self.app.documents.recent_paths(), [saved, self.path])
+        copy = self.path.with_name("maria-kopia.gtree")
+        save_to("save-as", copy)
+        self.assertEqual(self.app.documents.recent_paths(), [copy, saved, self.path])
+        self.assertEqual([label for label, _target in self.recent_entries(first)],
+                         [copy.name, saved.name, self.path.name])
 
     def interrupted_document(self):
         documents = Documents()
