@@ -6,6 +6,7 @@ from ..dates import GeneDate
 from ..family import TYPES, name, person_initials
 from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk, Pango
+from .library import media_tile
 from .portrait import PortraitCrop, choose_image, portrait_pixbuf
 from .widgets import Dialog, box, button, choose, choose_file, confirm, label, scroll, section
 
@@ -34,17 +35,6 @@ def place_link(win, event, on_click=None):
     link.get_child().set_wrap(True)
     link.set_tooltip_text("Pokaż miejsce na mapie")
     return link
-
-
-def media_links(win, parent, entity, target, open_medium=None):
-    for mid, title in win.store.rows(
-        f"SELECT m.id,m.name FROM media m JOIN {entity}_media l "
-        f"ON l.media_id=m.id WHERE l.{entity}_id=? ORDER BY m.name",
-        (target,),
-    ):
-        w = button(title, lambda k=mid: (open_medium or win.medium)(k), "flat")
-        w.get_child().set_wrap(True)
-        parent.append(w)
 
 
 def date_and_place(win, event):
@@ -302,7 +292,28 @@ class EventDetails(Dialog):
             self.close()
             win.medium(mid)
 
-        media_links(win, self.body, "event", eid, medium)
+        linked_media = s.rows(
+            "SELECT m.id,m.name,m.type FROM media m JOIN event_media l ON l.media_id=m.id "
+            "WHERE l.event_id=? ORDER BY m.name,m.id",
+            (eid,),
+        )
+        if linked_media:
+            cards = Gtk.FlowBox(
+                selection_mode=Gtk.SelectionMode.NONE,
+                homogeneous=True,
+                min_children_per_line=1,
+                max_children_per_line=5,
+                row_spacing=6,
+                column_spacing=6,
+            )
+            for mid, title, kind in linked_media:
+                cards.insert(
+                    media_tile(win.lib.path(mid), kind, title, (112, 80), lambda k=mid: medium(k)),
+                    -1,
+                )
+            self.body.append(cards)
+        else:
+            self.body.append(label("Brak powiązanych mediów", "dim-label"))
 
         def add(mid):
             win.lib.assign(mid, "event", eid)
