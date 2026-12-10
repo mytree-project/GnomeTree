@@ -1337,7 +1337,11 @@ class Desktop(unittest.TestCase):
         anchor = next(
             w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
         )
-        self.assertIsInstance(anchor.get_next_sibling(), Gtk.Separator)
+        add = anchor.get_next_sibling()
+        self.assertIsInstance(add, Gtk.Button)
+        self.assertEqual(add.get_icon_name(), "list-add-symbolic")
+        self.assertEqual(add.get_tooltip_text(), "Dodaj wydarzenie")
+        self.assertIsInstance(add.get_next_sibling(), Gtk.Separator)
         timeline = anchor.get_parent().get_next_sibling()
         expected = (
             (["1940", "Kraków"], ["Narodziny"]),
@@ -1356,6 +1360,59 @@ class Desktop(unittest.TestCase):
             self.assertEqual([w.get_label() for w in title.observe_children()], caption)
         click(timeline, "Chrzest")
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Chrzest")
+
+    def test_person_profile_header_actions(self):
+        home = self.s.save_person("Jan")
+        viewed = self.s.save_person("Anna")
+        shared = self.s.save_event(
+            "custom", {home: "participant", viewed: "participant"}, description="Wspólny wyjazd.",
+        )
+        self.w.changed(viewed)
+        panel = self.w.details
+        actions = [w for w in descendants(panel) if isinstance(w, Gtk.Button)]
+        self.assertFalse(any("Usuń osobę" in (w.get_label(), w.get_tooltip_text()) for w in actions))
+        plus, = [w for w in actions if w.get_tooltip_text() == "Dodaj wydarzenie"]
+        self.assertIsNone(plus.get_label())
+        self.assertEqual(plus.get_prev_sibling().get_label(), "Linia życia")
+        style = Adw.StyleManager.get_default()
+        previous_scheme = style.get_color_scheme()
+        try:
+            for theme in (Adw.ColorScheme.FORCE_LIGHT, Adw.ColorScheme.FORCE_DARK):
+                style.set_color_scheme(theme)
+                pump()
+                self.assertTrue(plus.get_mapped())
+                self.assertTrue(plus.grab_focus())
+            self.assertTrue(plus.activate())
+            pump(0.35)
+            event = self.w.get_visible_dialog()
+            self.assertEqual(event.get_title(), "Dodaj wydarzenie")
+            title_label = next(w for w in descendants(event) if isinstance(w, Gtk.Label)
+                               and w.get_label() == "Nazwa wydarzenia")
+            title_label.get_next_sibling().set_text("Wycieczka")
+            description, = [w for w in descendants(event) if isinstance(w, Gtk.TextView)]
+            description.get_buffer().set_text("Wycieczka do Łodzi.")
+            click(event, "Zapisz")
+            saved = self.s.one("SELECT id FROM event WHERE title='Wycieczka'")[0]
+            self.assertEqual(self.s.participants(saved), {viewed: "participant"})
+        finally:
+            style.set_color_scheme(previous_scheme)
+
+        click(panel, "Edytuj osobę")
+        editor = self.w.get_visible_dialog()
+        click(editor, "Usuń osobę")
+        alert = self.w.get_visible_dialog()
+        self.assertEqual(alert.get_heading(), "Usunąć osobę?")
+        self.assertEqual(alert.get_default_response(), "cancel")
+        self.assertEqual(alert.get_response_appearance("ok"), Adw.ResponseAppearance.DESTRUCTIVE)
+        click(alert, "Anuluj")
+        self.assertIsNotNone(self.s.person(viewed))
+        self.assertEqual(self.w.get_visible_dialog(), editor)
+        click(editor, "Usuń osobę")
+        click(self.w.get_visible_dialog(), "Usuń")
+        self.assertIsNone(self.s.person(viewed))
+        self.assertEqual(self.s.participants(shared), {home: "participant"})
+        self.assertIsNone(self.w.get_visible_dialog())
+        self.assertIsNone(self.w.nav.detail)
 
     def test_select_profile_photo_from_file(self):
         pid = self.s.save_person("Teresa")

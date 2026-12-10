@@ -158,7 +158,9 @@ class Details(Gtk.Box):
         if p["notes"]:
             section(body, "Notatki")
             body.append(label(p["notes"], wrap=True))
-        section(body, "Linia życia")
+        add_event = button("Dodaj wydarzenie", lambda: EventForm(win, pid).open(), "flat", "list-add-symbolic")
+        add_event.update_property([Gtk.AccessibleProperty.LABEL], [add_event.get_tooltip_text()])
+        section(body, "Linia życia", action=add_event)
         body.append(self.timeline(pid, birth, death))
         hidden = s.timeline(pid, hidden=True)
         if hidden:
@@ -168,21 +170,6 @@ class Details(Gtk.Box):
                 entry.append(date_and_place(win, event))
                 entry.append(timeline_event(win, pid, event, child))
                 body.append(entry)
-        body.append(button("Dodaj wydarzenie", lambda: EventForm(win, pid).open()))
-
-        def delete():
-            participants = s.one("SELECT count(*) FROM event_participant WHERE person_id=?", (pid,))[0]
-            confirm(
-                win,
-                "Usunąć osobę?",
-                f"{name(p)} · liczba powiązanych wydarzeń: {participants}. "
-                "Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. "
-                "Wspólne wydarzenia i pliki pozostaną w archiwum.",
-                "Usuń",
-                lambda: win.delete_person(pid),
-            )
-
-        body.append(button("Usuń osobę", delete, "flat"))
 
     def portrait_menu(self, pid, person):
         win = self.win
