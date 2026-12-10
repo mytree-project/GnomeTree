@@ -1127,6 +1127,11 @@ class Desktop(unittest.TestCase):
         self.assertEqual((wedding["year"], wedding["place"]), (1978, "Kraków"))
         self.assertEqual([p["id"] for p in self.s.people("Nowak")], [b])
         f = EventForm(self.w, a).open()
+        self.assertFalse(f.show_on_timeline.get_active())
+        f.kind.set_selected(1)
+        self.assertTrue(f.show_on_timeline.get_active())
+        f.kind.set_selected(4)
+        self.assertFalse(f.show_on_timeline.get_active())
         f.title.set_text("Podróż")
         f.description.get_buffer().set_text("Wspólny wyjazd do Krakowa.")
         click(f.dialog, "Dodaj uczestnika")
@@ -1134,8 +1139,29 @@ class Desktop(unittest.TestCase):
         click(f.dialog, "Zapisz")
         eid = self.s.one("SELECT id FROM event WHERE title='Podróż'")[0]
         self.assertEqual(set(self.s.participants(eid)), {a, b})
-        details = self.w.event_detail(eid)
-        click(details.dialog, "Anna")
+        panel = self.w.details
+        hidden = next(
+            w for w in descendants(panel)
+            if isinstance(w, Gtk.Label) and w.get_label() == "Wydarzenia poza linią życia"
+        )
+        entry = hidden.get_parent().get_next_sibling()
+        click(entry, "Podróż")
+        details = self.w.get_visible_dialog()
+        click(details, "Edytuj wydarzenie")
+        editor = self.w.get_visible_dialog()
+        visibility = next(
+            w for w in descendants(editor)
+            if isinstance(w, Gtk.CheckButton) and w.get_label() == "Pokaż na linii życia"
+        )
+        self.assertFalse(visibility.get_active())
+        visibility.set_active(True)
+        click(editor, "Zapisz")
+        self.assertTrue(self.s.event(eid)["show_on_timeline"])
+        heading = next(
+            w for w in descendants(panel) if isinstance(w, Gtk.Label) and w.get_label() == "Linia życia"
+        )
+        click(heading.get_parent().get_next_sibling(), "Podróż")
+        click(self.w.get_visible_dialog(), "Anna")
         self.assertEqual(self.w.nav.detail, b)
         self.assertEqual(self.w.nav.center, a)
 
@@ -1283,6 +1309,7 @@ class Desktop(unittest.TestCase):
         self.s.save_event(
             "custom", {pid: "participant", spouse: "participant"}, GeneDate("exact", Point(1970)),
             "Gdańsk", "Przeprowadzka", "Przeprowadzka nad morze.",
+            show_on_timeline=True,
         )
         photo = Path(self.temp.name) / "zdjęcie.png"
         with cairo.ImageSurface(cairo.FORMAT_ARGB32, 24, 24) as surface:

@@ -242,6 +242,7 @@ class Archive(unittest.TestCase):
             dict.fromkeys((a, b, c, d, e), "participant"),
             title="Przeprowadzka",
             description="Wspólny wyjazd.",
+            show_on_timeline=True,
         )
         for p in (a, b):
             self.assertIn(
@@ -269,6 +270,64 @@ class Archive(unittest.TestCase):
             self.assertEqual(
                 [x["place"] for x, _ in self.s.timeline(p) if x["type"] == "marriage"], ["Gdynia"]
             )
+
+    def test_timeline_visibility_preserves_events_and_relationships_after_reopen(self):
+        from gnometree.documents import Documents
+
+        documents = Documents(self.base / "profile")
+        doc = documents.open()
+        try:
+            s = doc.store
+            a, b, child = (s.save_person(name) for name in ("Anna", "Jan", "Ewa"))
+            s.relate(a, "daughter", child)
+            s.relate(b, "daughter", child)
+            custom = s.save_event("custom", {a: "participant", b: "participant"}, description="Wyjazd")
+            marriage_roles = {a: "spouse", b: "spouse"}
+            marriage = s.save_event("marriage", marriage_roles)
+            self.assertIn(marriage, [e["id"] for e, _ in s.timeline(a)])
+            self.assertIn(custom, [e["id"] for e, _ in s.timeline(a, hidden=True)])
+            self.assertNotIn(custom, [e["id"] for e, _ in s.timeline(b)])
+
+            photo = self.base / "album.png"
+            photo.write_bytes(PNG)
+            library = Library(s)
+            medium = library.import_file(photo)
+            library.assign(medium, "person", a)
+            library.assign(medium, "event", marriage)
+            date = GeneDate("exact", Point(1958))
+            s.save_event("marriage", marriage_roles, date, "Kraków", eid=marriage, show_on_timeline=False)
+            s.save_event("marriage", marriage_roles, date, "Kraków", eid=marriage)
+            birth = s.vital(child, "birth")["id"]
+            s.save_event(
+                "birth", {child: "subject", b: "participant"}, eid=birth, show_on_timeline=False,
+            )
+            death = s.save_event("death", {child: "subject", a: "participant"}, show_on_timeline=False)
+            path = self.base / "rodzina.gtree"
+            doc.save(path)
+        finally:
+            doc.discard()
+
+        doc = documents.open(path)
+        try:
+            s = doc.store
+            for pid in (a, b):
+                visible = {event["id"] for event, _ in s.timeline(pid)}
+                hidden = {event["id"]: related for event, related in s.timeline(pid, hidden=True)}
+                self.assertTrue({custom, marriage, birth}.isdisjoint(visible))
+                self.assertEqual(hidden[birth], child)
+                self.assertIn(marriage, hidden)
+            self.assertIn(death, {e["id"] for e, _ in s.timeline(a, hidden=True)})
+            self.assertEqual({e["id"] for e, _ in s.timeline(child)}, {birth, death})
+            self.assertEqual(s.vital(child, "death")["id"], death)
+            self.assertEqual(s.relatives(a)["Małżonkowie"], [b])
+            self.assertEqual(s.participants(marriage), marriage_roles)
+            self.assertEqual(s.event(marriage)["year"], 1958)
+            self.assertEqual(s.event(marriage)["place"], "Kraków")
+            self.assertIsNotNone(s.one(
+                "SELECT 1 FROM event_media WHERE event_id=? AND media_id=?", (marriage, medium),
+            ))
+        finally:
+            doc.discard()
 
     def test_single_marker_per_owner_and_refocus(self):
         populate(self.s)
@@ -402,6 +461,21 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.s.person(self.s.home)["given"], "Barbara")
         self.assertEqual(self.s.person(self.s.home)["sex"], "unknown")
         self.assertEqual(self.s.one("PRAGMA user_version")[0], len(MIGRATIONS))
+
+    def test_restore_keeps_existing_custom_events_visible(self):
+        old = self.base / "old.sqlite"
+        with closing(sqlite3.connect(old)) as db, db:
+            migrate(db, 5)
+            db.execute("INSERT INTO person(id,given) VALUES(1,'Barbara')")
+            db.execute("INSERT INTO event(id,type,description) VALUES(1,'custom','Wyjazd')")
+            db.execute("INSERT INTO genealogical_date(event_id,kind) VALUES(1,'unknown')")
+            db.execute("INSERT INTO event_participant VALUES(1,1,'participant')")
+        archive = self.base / "previous.gtree"
+        with ZipFile(archive, "w") as z:
+            z.write(old, "archive.sqlite")
+        restore(self.s, archive)
+        self.assertEqual([event["id"] for event, _ in self.s.timeline(1)], [1])
+        self.assertEqual(self.s.timeline(1, hidden=True), [])
 
     def test_image_creation_rolls_back_with_outer_edit(self):
         with self.assertRaises(ValueError), self.s.atomic():
