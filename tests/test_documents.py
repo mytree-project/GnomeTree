@@ -22,6 +22,20 @@ class DocumentTests(unittest.TestCase):
         self.media = self.root / "test.pdf"
         self.media.write_bytes(b"%PDF-1.4\nDokument testowy")
 
+    def test_recent_paths_are_limited_ordered_and_persisted(self):
+        paths = [self.root / f"rodzina-{i}.gtree" for i in range(6)]
+        self.assertEqual(self.documents.recent_paths(), [])
+        for path in paths:
+            self.documents.remember_path(path)
+        self.assertEqual(self.documents.recent_paths(), paths[:0:-1])
+
+        restarted = Documents(self.documents.root)
+        restarted.remember_path(paths[2])
+        self.assertEqual(
+            Documents(self.documents.root).recent_paths(),
+            [paths[i] for i in (2, 5, 4, 3, 1)],
+        )
+
     def test_save_reopen_and_save_as_with_media(self):
         doc = self.documents.open()
         self.assertIsNone(doc.path)

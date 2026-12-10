@@ -1,4 +1,5 @@
 import math
+import os
 from pathlib import Path
 
 from .. import backup
@@ -9,7 +10,7 @@ from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
 from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails
 from .forms import PersonForm
-from .gtk import Adw, GdkPixbuf, Gio, Gtk, Pango, Poppler
+from .gtk import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
 from .widgets import ERRORS, box, button, choose_file, clear, label, scroll
@@ -118,6 +119,11 @@ class Window(Adw.ApplicationWindow):
             a.connect("activate", lambda _a, _v, f=fn: f())
             self.add_action(a)
             self.document_menu.append(title, "win." + action)
+        if document is not None:
+            recent = Gio.SimpleAction.new("open-recent", GLib.VariantType.new("ay"))
+            recent.connect("activate", self.open_recent)
+            self.add_action(recent)
+            self.document_menu.append_submenu("Ostatnio otwierane", app.recent_menu)
         self.build_document_view(store, demo=demo)
 
     def build_document_view(self, store, *, demo=False):
@@ -480,25 +486,43 @@ class Window(Adw.ApplicationWindow):
         self.document_title.set_tooltip_text(tooltip)
         self.set_title(f"{title} · GnomeTree")
 
-    def open_document(self):
+    def open_recent(self, _action, value):
+        self.open_document(Path(os.fsdecode(bytes(value.unpack()))))
+
+    def open_document(self, filename=None):
         if self.document_dialog_pending or self.get_visible_dialog() is not None:
             return
 
-        def choose():
+        app = self.get_application()
+        if filename is not None and filename == self.document.path:
+            try:
+                with filename.open("rb"):
+                    pass
+            except OSError as exc:
+                app.show_error(exc, window=self)
+            else:
+                app.remember_document(filename)
+            return
+
+        def proceed():
+            if filename is not None:
+                app.open_document(filename, window=self)
+                return
+
             def finished():
                 self.choosing_open_path = False
 
             self.choosing_open_path = True
             choose_file(
                 self, "Otwórz dokument",
-                lambda path: self.get_application().open_document(path, window=self),
+                lambda path: app.open_document(path, window=self),
                 patterns=("*.gtree",), finished=finished,
             )
 
         if self.document.dirty:
-            self.prompt_save_changes(after_discard=choose, after_save=choose)
+            self.prompt_save_changes(after_discard=proceed, after_save=proceed)
         else:
-            choose()
+            proceed()
 
     def replace_document(self, document):
         previous = self.document
@@ -526,6 +550,8 @@ class Window(Adw.ApplicationWindow):
         def write(path=None):
             self.document.save(path)
             self.update_document_title()
+            if path is not None:
+                self.get_application().remember_document(self.document.path)
             if after_save is not None:
                 after_save()
             else:

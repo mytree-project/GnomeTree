@@ -1,11 +1,16 @@
+import logging
+import os
+import sqlite3
 import tempfile
+from collections import Counter
+from functools import partial
 from pathlib import Path
 from zipfile import BadZipFile
 
 from ..demo import populate
 from ..documents import Documents, RecoveryRequired
 from ..family import Family
-from .gtk import Adw, Gdk, Gio, Gtk
+from .gtk import Adw, Gdk, Gio, GLib, Gtk
 from .widgets import ERRORS
 from .window import Window
 
@@ -18,6 +23,7 @@ class Application(Adw.Application):
         )
         self.demo = demo
         self.documents = None
+        self.recent_menu = Gio.Menu()
         self.demo_store = None
         self.demo_dir = None
 
@@ -76,12 +82,17 @@ class Application(Adw.Application):
         Adw.Application.do_shutdown(self)
 
     def open_document(self, filename=None, *, window=None):
-        present = self.present_document if window is None else window.replace_document
+        present = partial(self.present_document, window=window)
         try:
             if self.documents is None:
                 self.documents = Documents()
+                self.refresh_recent_menu()
             try:
                 document = self.documents.open(filename)
+            except FileNotFoundError as exc:
+                if filename is None:
+                    raise
+                raise ValueError(f"Nie znaleziono pliku „{filename}”.") from exc
             except (BadZipFile, KeyError) as exc:
                 if filename is None:
                     raise
@@ -103,13 +114,47 @@ class Application(Adw.Application):
             self.show_error(exc, create_window=filename is not None, window=window)
             return None
 
-    def present_document(self, document):
+    def remember_document(self, path):
+        if path is None:
+            return
         try:
-            window = Window(self, document.store, document=document)
-            window.present()
-        except BaseException:
-            document.release()
-            raise
+            self.documents.remember_path(path)
+        except (OSError, sqlite3.Error):
+            logging.getLogger(__name__).exception("Nie można zapisać historii dokumentów")
+            return
+        self.refresh_recent_menu()
+
+    def refresh_recent_menu(self):
+        try:
+            paths = self.documents.recent_paths()
+        except (OSError, sqlite3.Error):
+            logging.getLogger(__name__).exception("Nie można odczytać historii dokumentów")
+            paths = []
+
+        self.recent_menu.remove_all()
+        if not paths:
+            self.recent_menu.append("Brak ostatnich dokumentów", None)
+        names = Counter(path.name for path in paths)
+        for path in paths:
+            label = path.name
+            if names[path.name] > 1:
+                label += f" · {path.parent}"
+            label = os.fsencode(label).decode("utf-8", errors="replace").replace("_", "__")
+            item = Gio.MenuItem.new(label, None)
+            item.set_action_and_target_value("win.open-recent", GLib.Variant("ay", os.fsencode(path)))
+            self.recent_menu.append_item(item)
+
+    def present_document(self, document, *, window=None):
+        if window is None:
+            try:
+                window = Window(self, document.store, document=document)
+                window.present()
+            except BaseException:
+                document.release()
+                raise
+        else:
+            window.replace_document(document)
+        self.remember_document(document.path)
         return window
 
     def show_error(self, error, *, create_window=True, window=None):

@@ -62,6 +62,30 @@ class Documents:
         sync_directory(self.state)
         sync_directory(self.state.parent)
 
+    def recent_paths(self):
+        history = self.state / "recent.sqlite"
+        if not history.exists():
+            return []
+        with closing(sqlite3.connect(history)) as db:
+            rows = db.execute("SELECT path FROM recent ORDER BY position DESC LIMIT 5")
+            return [Path(os.fsdecode(path)) for path, in rows]
+
+    def remember_path(self, path):
+        with closing(sqlite3.connect(self.state / "recent.sqlite")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS recent (
+                    position INTEGER PRIMARY KEY,
+                    path BLOB NOT NULL UNIQUE
+                )
+            """)
+            db.execute("INSERT OR REPLACE INTO recent (path) VALUES (?)", (os.fsencode(path),))
+            db.execute("""
+                DELETE FROM recent WHERE position NOT IN (
+                    SELECT position FROM recent ORDER BY position DESC LIMIT 5
+                )
+            """)
+
     def path(self, filename):
         path = Path(filename).absolute()
         if path.suffix.lower() != ".gtree":
