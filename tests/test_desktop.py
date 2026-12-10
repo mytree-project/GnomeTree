@@ -665,7 +665,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(plain.call_args.args[1:], ("† Ewa", canvas.date_lines(center)))
         orientations = {args[1]: (args[5], kwargs["outward"]) for args, kwargs in arc.call_args_list}
         self.assertEqual(orientations[canvas.marked_name(father, "Tomasz")], (math.pi / 2, True))
-        self.assertEqual(orientations["Przodek 0"], (3 * math.pi / 2, False))
+        self.assertEqual(orientations[canvas.marked_name(ancestors[0], "Przodek 0")], (3 * math.pi / 2, False))
         self.assertNotIn("† Ewa", orientations)
         self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
         self.assertFalse(self.w.generation_controls[DESCENDANTS][0].get_visible())
