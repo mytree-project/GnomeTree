@@ -410,6 +410,81 @@ class Desktop(unittest.TestCase):
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
 
+    def test_tree_palette_refreshes_when_gnome_accent_changes(self):
+        style = Adw.StyleManager.get_default()
+        if not hasattr(style, "get_accent_color_rgba"):
+            self.skipTest("Akcent systemowy wymaga libadwaita 1.6")
+        male = self.s.save_person("Jan", sex="male")
+        female = self.s.save_person("Ewa", sex="female")
+        unknown = self.s.save_person("Alex")
+        self.w.changed()
+        canvas = self.w.canvas
+        palettes = []
+
+        try:
+            for accent in ("#3a944a", "#9141ac"):
+                color = Gdk.RGBA()
+                self.assertTrue(color.parse(accent))
+                with patch.object(Adw.StyleManager, "get_accent_color_rgba", return_value=color):
+                    style.notify("accent-color-rgba")
+                palettes.append([
+                    tuple(canvas.person_fill(pid, dark) for pid in (male, female, unknown))
+                    for dark in (False, True)
+                ])
+        finally:
+            style.notify("accent-color-rgba")
+
+        for green, purple in zip(*palettes):
+            self.assertEqual(len(set(green)), 3)
+            self.assertEqual(len(set(purple)), 3)
+            self.assertNotEqual(green[0], purple[0])
+            self.assertNotEqual(green[1], purple[1])
+            self.assertEqual(green[2], purple[2])
+
+    def test_tree_person_colors_follow_sex_and_death_edits_in_every_view(self):
+        father = self.s.save_person("Jan", sex="male")
+        mother = self.s.save_person("Maria", sex="female")
+        center = self.s.save_person("Alex")
+        self.s.relate(center, "father", father)
+        self.s.relate(center, "mother", mother)
+        self.w.focus_person(center)
+        self.w.changed()
+        canvas = self.w.canvas
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                base = {canvas.person_fill(pid, dark) for pid in (father, mother, center)}
+                self.assertEqual(len(base), 3)
+
+        form = self.w.person_form(center)
+        form.sex.set_selected(1)
+        form.deceased.set_active(True)
+        click(form.dialog, "Zapisz")
+        self.assertIsNone(self.s.vital(center, "death")["year"])
+        for dark in (False, True):
+            self.assertNotEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
+
+        for mode in TreeView:
+            with self.subTest(mode=mode):
+                canvas.set_tree_view(mode)
+                surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)
+                with (
+                    patch.object(canvas, "person_fill", wraps=canvas.person_fill) as person_fill,
+                    patch("gnometree.ui.canvas.card_label", wraps=card_label) as card_text,
+                    patch("gnometree.ui.canvas.rosette_center_caption", wraps=rosette_center_caption) as center_text,
+                ):
+                    canvas.draw(canvas, cairo.Context(surface), 800, 600)
+                person_fill.assert_any_call(center, Adw.StyleManager.get_default().get_dark())
+                if mode in (TreeView.VERTICAL, TreeView.HOURGLASS):
+                    self.assertIn("Alex", [call.args[1] for call in card_text.call_args_list])
+                else:
+                    self.assertEqual(center_text.call_args.args[1], "Alex")
+
+        form = self.w.person_form(center)
+        form.deceased.set_active(False)
+        click(form.dialog, "Zapisz")
+        for dark in (False, True):
+            self.assertEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
+
     def test_person_deceased_without_date(self):
         form = self.w.person_form()
         form.given.set_text("Anna")
