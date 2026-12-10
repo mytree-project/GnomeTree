@@ -1377,6 +1377,36 @@ class Desktop(unittest.TestCase):
         self.assertTrue(tile.placeholder.get_mapped())
         self.assertEqual(tile.placeholder.get_icon_name(), "image-missing-symbolic")
 
+    def test_event_details_icon_actions(self):
+        pid = self.s.save_person("Jan")
+        eid = self.s.save_event(
+            "custom", {pid: "participant"}, title="Przeprowadzka", description="Przeprowadzka do Łodzi."
+        )
+        detail = self.w.event_detail(eid)
+        pump()
+        add = click(detail.body, "Powiąż medium")
+        self.assertEqual(add.get_icon_name(), "list-add-symbolic")
+        self.assertEqual(add.get_prev_sibling().get_label(), "Fotografie i dokumenty")
+        click(self.w.get_visible_dialog(), "Anuluj")
+
+        edit = click(detail.header, "Edytuj wydarzenie")
+        self.assertEqual(edit.get_icon_name(), "document-edit-symbolic")
+        form = self.w.get_visible_dialog()
+        self.assertEqual(form.get_title(), "Edytuj wydarzenie")
+        click(form, "Anuluj")
+
+        detail = self.w.event_detail(eid)
+        delete = click(detail.header, "Usuń wydarzenie")
+        self.assertEqual(delete.get_icon_name(), "edit-delete-symbolic")
+        alert = self.w.get_visible_dialog()
+        self.assertEqual(alert.get_heading(), "Usunąć wydarzenie?")
+        self.assertEqual(alert.get_response_appearance("ok"), Adw.ResponseAppearance.DESTRUCTIVE)
+        click(alert, "Anuluj")
+        self.assertIsNotNone(self.s.event(eid))
+        click(detail.header, "Usuń wydarzenie")
+        click(self.w.get_visible_dialog(), "Usuń")
+        self.assertIsNone(self.s.event(eid))
+
     def test_event_media_tiles_open_previews_and_reflect_link_changes(self):
         source = Path(self.temp.name)
         photo = source / "Rodzina.png"
