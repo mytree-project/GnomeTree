@@ -232,6 +232,24 @@ class Archive(unittest.TestCase):
         self.assertEqual(len(self.s.people("15.06.1887")), 1)
         self.assertEqual(len(self.s.people("1887-06-15")), 1)
 
+    def test_anniversaries_include_only_full_exact_dates_once_per_event(self):
+        a, b = self.person(), self.person("Jan")
+        participants = {a: "participant", b: "participant"}
+        self.assertEqual(self.s.anniversary_events(), [])
+        expected = []
+        for point in (Point(1850, 12, 10), Point(1920, 12, 10), Point(2020, 2, 29)):
+            expected.append(self.s.save_event(
+                "custom", participants, GeneDate("exact", point), description="Wyjazd",
+            ))
+        for value in (
+            GeneDate(), GeneDate("exact", Point(1900)), GeneDate("exact", Point(1900, 12)),
+            GeneDate("about", Point(1900, 12, 10)), GeneDate("before", Point(1900, 12, 10)),
+            GeneDate("after", Point(1900, 12, 10)),
+            GeneDate("between", Point(1900, 12, 10), Point(1900, 12, 20)),
+        ):
+            self.s.save_event("custom", participants, value, description="Wyjazd")
+        self.assertEqual([event["id"] for event in self.s.anniversary_events()], expected)
+
     def test_shared_events_and_child_birth(self):
         a, b, c, d, e = [self.person() for _ in range(5)]
         self.s.relate(a, "son", c)
