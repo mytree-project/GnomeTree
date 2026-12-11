@@ -257,6 +257,13 @@ class Family(Database):
     def event(self, eid):
         return self.one("SELECT * FROM event_details WHERE id=?", (eid,))
 
+    def anniversary_events(self):
+        return self.rows(
+            "SELECT id,type,title,place,year,month,day FROM event_details "
+            "WHERE kind='exact' AND year IS NOT NULL AND month IS NOT NULL AND day IS NOT NULL "
+            "ORDER BY year,id"
+        )
+
     def mapped_events(self):
         return self.rows("SELECT * FROM event_details WHERE latitude IS NOT NULL ORDER BY id")
 

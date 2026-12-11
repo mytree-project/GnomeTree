@@ -7,6 +7,7 @@ from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
+from .calendar import CalendarPage
 from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails, PersonDetails
 from .forms import PersonForm
@@ -167,6 +168,8 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_titled_with_icon(self.map_page, "map", "Mapa", "mark-location-symbolic")
         self.media_page = MediaPage(self)
         self.stack.add_titled_with_icon(self.media_page, "media", "Media", "folder-pictures-symbolic")
+        self.calendar_page = CalendarPage(self)
+        self.stack.add_titled_with_icon(self.calendar_page, "calendar", "Kalendarz", "x-office-calendar-symbolic")
         self.stack.connect("notify::visible-child-name", self.switched)
         self.set_content(self.toasts)
         self.changed()
@@ -361,6 +364,9 @@ class Window(Adw.ApplicationWindow):
         elif self.view == "media":
             self.media_page.refresh()
             self.inspect(None)
+        elif self.view == "calendar":
+            self.calendar_page.refresh()
+            self.inspect(None)
         if self.nav.detail:
             self.details.render(self.nav.detail)
 
@@ -469,6 +475,8 @@ class Window(Adw.ApplicationWindow):
             self.people_refresh()
         elif self.view == "map":
             self.map_page.refresh()
+        elif self.view == "calendar":
+            self.calendar_page.refresh()
         self.inspect(detail if detail is not None else self.nav.detail)
         if self.person_details is not None:
             self.person_details.refresh()

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import date
 from pathlib import Path
 from threading import get_ident
 from unittest.mock import Mock, patch
@@ -111,6 +112,70 @@ class Desktop(unittest.TestCase):
         return Shumate.RasterRenderer.new_full(
             "test", "Test", "Test", "", 0, 19, 256, Shumate.MapProjection.MERCATOR, LocalTiles()
         )
+
+    def test_calendar_anniversary_navigation_and_event_details(self):
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+        self.assertEqual(page.mode, "month")
+        self.assertEqual(page.selected, date.today())
+        self.assertEqual(sum(w.has_css_class("calendar-today") for w in descendants(page.body)), 1)
+        page.mode_buttons["day"].set_active(True)
+        self.assertEqual(page.body.get_first_child().get_title(), "Brak wydarzeń tego dnia")
+
+        pid = self.s.save_person("Jan")
+        for year in (1850, 1920):
+            self.s.save_event(
+                "custom", {pid: "participant"}, GeneDate("exact", Point(year, 12, 10)),
+                title="Podróż", description="Wyjazd",
+            )
+        self.s.save_event(
+            "custom", {pid: "participant"}, GeneDate("exact", Point(2020, 2, 29)),
+            title="Rocznica", description="Wyjazd",
+        )
+        self.w.changed()
+
+        page.date_entry.set_text("31.02.2024")
+        page.jump()
+        self.assertTrue(page.date_error.get_visible())
+        page.date_entry.set_text("10.12.2024")
+        page.jump()
+        self.assertEqual(page.selected, date(2024, 12, 10))
+        rows = list(page.body.get_first_child().observe_children())
+        self.assertEqual([row.get_subtitle() for row in rows], ["10.12.1850", "10.12.1920"])
+        rows[1].emit("activated")
+        pump()
+        self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
+        click(self.w.get_visible_dialog(), "Zamknij")
+
+        page.mode_buttons["week"].set_active(True)
+        page.step(1)
+        self.assertEqual(page.selected, date(2024, 12, 17))
+        page.mode_buttons["month"].set_active(True)
+        page.step(1)
+        self.assertEqual(page.selected, date(2025, 1, 1))
+        page.step(-1)
+        self.assertEqual(page.selected, date(2024, 12, 1))
+        click(page.body, "1920 · Podróż")
+        self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
+        click(self.w.get_visible_dialog(), "Zamknij")
+
+        page.select(date(2024, 2, 1))
+        self.assertTrue(any(
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            for w in descendants(page.body)
+        ))
+        page.mode_buttons["year"].set_active(True)
+        self.assertEqual(page.body.get_first_child().observe_children().get_n_items(), 12)
+        page.step(1)
+        self.assertEqual(page.selected.year, 2025)
+        page.mode_buttons["month"].set_active(True)
+        page.select(date(2025, 2, 1))
+        self.assertFalse(any(
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            for w in descendants(page.body)
+        ))
+        click(page, "Dziś")
+        self.assertEqual(page.selected, date.today())
 
     def test_add_point_from_map_and_reuse_in_event(self):
         with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=self.local_map_source()):
