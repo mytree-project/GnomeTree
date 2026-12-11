@@ -177,6 +177,74 @@ class Desktop(unittest.TestCase):
         click(page, "Dziś")
         self.assertEqual(page.selected, date.today())
 
+    def test_historical_calendar_matches_the_year_in_every_view(self):
+        pid = self.s.save_person("Jan")
+        for title, when in (
+            ("Podróż", GeneDate("exact", Point(1850, 12, 31))),
+            ("Powrót", GeneDate("exact", Point(1851, 1, 1))),
+            ("Spotkanie", GeneDate("exact", Point(1920, 12, 31))),
+            ("Dzień przestępny", GeneDate("exact", Point(1848, 2, 29))),
+            ("Około", GeneDate("about", Point(1850, 12, 31))),
+            ("Bez dnia", GeneDate("exact", Point(1850, 12))),
+        ):
+            self.s.save_event("custom", {pid: "participant"}, when, title=title, description=title)
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+
+        def jump(text):
+            page.date_entry.set_text(text)
+            page.jump()
+            self.assertFalse(page.date_error.get_visible())
+
+        def titles():
+            return {w.get_label() for w in descendants(page.body) if isinstance(w, Gtk.Button)}
+
+        jump("31.12.1850")
+        self.assertTrue({"1850 · Podróż", "1920 · Spotkanie"} <= titles())
+        click(page, "Historia")
+        self.assertEqual(page.selected, date(1850, 12, 31))
+        self.assertEqual(page.mode, "month")
+        self.assertIn("1850 · Podróż", titles())
+        self.assertNotIn("1920 · Spotkanie", titles())
+
+        page.mode_buttons["week"].set_active(True)
+        self.assertTrue({"1850 · Podróż", "1851 · Powrót"} <= titles())
+        page.mode_buttons["day"].set_active(True)
+        rows = list(page.body.get_first_child().observe_children())
+        self.assertEqual([row.get_title() for row in rows], ["Podróż"])
+        page.step(1)
+        self.assertEqual(page.selected, date(1851, 1, 1))
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Powrót")
+
+        jump("29.02.1848")
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Dzień przestępny")
+        page.mode_buttons["year"].set_active(True)
+
+        def marked_days():
+            return [
+                w.get_tooltip_text().split(" · ")[0] for w in descendants(page.body)
+                if w.has_css_class("calendar-anniversary")
+            ]
+
+        self.assertEqual(marked_days(), ["29.02.1848"])
+        page.step(1)
+        self.assertEqual(marked_days(), [])
+        page.step(1)
+        self.assertEqual(marked_days(), ["31.12.1850"])
+        click(page, "Rocznice")
+        self.assertTrue({"01.01.1850", "31.12.1850"} <= set(marked_days()))
+
+        click(page, "Historia")
+        for value, expected, direction in (
+            ("01.01.0001", date.min, -1), ("31.12.9999", date.max, 1),
+        ):
+            jump(value)
+            self.assertEqual(page.selected, expected)
+            page.mode_buttons["day"].set_active(True)
+            page.step(direction)
+            self.assertEqual(page.selected, expected)
+            self.assertEqual(page.body.get_first_child().get_title(), "Brak wydarzeń tego dnia")
+
     def test_add_point_from_map_and_reuse_in_event(self):
         with patch.object(Shumate.MapSourceRegistry, "get_by_id", return_value=self.local_map_source()):
             self.w.stack.set_visible_child_name("map")

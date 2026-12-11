@@ -44,9 +44,21 @@ class CalendarPage(Gtk.Box):
         self.events = defaultdict(list)
 
         header = box(spacing=10, margin=16)
-        heading = label("Zdarzyło się tego dnia", "title-2")
-        heading.set_ellipsize(Pango.EllipsizeMode.END)
-        header.append(heading)
+        titlebar = box(False, 8)
+        self.heading = label("Zdarzyło się tego dnia", "title-2")
+        self.heading.set_ellipsize(Pango.EllipsizeMode.END)
+        self.heading.set_hexpand(True)
+        titlebar.append(self.heading)
+        kinds = box(False, 0)
+        kinds.add_css_class("linked")
+        anniversary = Gtk.ToggleButton(label="Rocznice", active=True)
+        self.historical = Gtk.ToggleButton(label="Historia")
+        self.historical.set_group(anniversary)
+        self.historical.connect("toggled", lambda *_: self.render())
+        kinds.append(anniversary)
+        kinds.append(self.historical)
+        titlebar.append(kinds)
+        header.append(titlebar)
         toolbar = box(False, 6)
         navigation = box(False, 0)
         navigation.add_css_class("linked")
@@ -102,9 +114,15 @@ class CalendarPage(Gtk.Box):
 
     def refresh(self):
         self.events.clear()
-        for event in self.win.store.anniversary_events():
+        for event in self.win.store.calendar_events():
             self.events[event["month"], event["day"]].append(event)
         self.render()
+
+    def events_for(self, day):
+        events = self.events.get((day.month, day.day), ())
+        if self.historical.get_active():
+            return [event for event in events if event["year"] == day.year]
+        return events
 
     def toggle_mode(self, toggle, mode):
         if toggle.get_active():
@@ -140,6 +158,7 @@ class CalendarPage(Gtk.Box):
 
     def render(self):
         clear(self.body)
+        self.heading.set_label("Kalendarz historyczny" if self.historical.get_active() else "Zdarzyło się tego dnia")
         self.today = date.today()
         current = self.selected
         self.picker.select_day(GLib.DateTime.new_utc(current.year, current.month, current.day, 12, 0, 0))
@@ -182,7 +201,7 @@ class CalendarPage(Gtk.Box):
         return grid
 
     def day_cell(self, day, compact, weekly):
-        events = self.events.get((day.month, day.day), ())
+        events = self.events_for(day)
         day_label = f"{day:%d.%m.%Y}"
         if events:
             day_label += f" · Liczba wydarzeń: {len(events)}"
@@ -225,7 +244,7 @@ class CalendarPage(Gtk.Box):
         return cell
 
     def day_list(self, day):
-        events = self.events.get((day.month, day.day), ())
+        events = self.events_for(day)
         if not events:
             return Adw.StatusPage(icon_name="x-office-calendar-symbolic", title="Brak wydarzeń tego dnia")
         result = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
