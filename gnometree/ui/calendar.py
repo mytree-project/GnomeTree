@@ -3,8 +3,9 @@ from collections import defaultdict
 from datetime import date
 
 from ..dates import format_numeric_date, parse_numeric_date
-from ..family import TYPES
+from ..family import TYPES, name
 from ..i18n import gettext as tr, ngettext
+from .calendar_scale import CalendarScale
 from .gtk import Adw, Gtk, Pango
 from .widgets import box, button, clear, label, scroll
 
@@ -112,11 +113,25 @@ class CalendarPage(Gtk.Box):
         self.body = box(spacing=10, margin=16)
         self.body.set_margin_top(0)
         self.append(scroll(self.body))
+        self.time_scale = CalendarScale(self.select, self.step)
+        self.append(self.time_scale)
 
     def refresh(self):
         self.events.clear()
+        ordinals = []
+        people = {
+            person["id"]: name(person)
+            for person in self.win.store.rows("SELECT id, given, surname FROM person")
+        }
+        self.event_names = {}
         for event in self.win.store.calendar_events():
             self.events[event["month"], event["day"]].append(event)
+            self.event_names[event["id"]] = ", ".join(
+                people[int(pid)] for pid in (event["participant_ids"] or "").split(",")
+                if pid and int(pid) in people
+            )
+            ordinals.append(date(event["year"], event["month"], event["day"]).toordinal())
+        self.time_scale.set_events(tuple(sorted(ordinals)))
         self.render()
 
     def events_for(self, day):
@@ -185,6 +200,7 @@ class CalendarPage(Gtk.Box):
         self.heading.set_label(tr("Kalendarz historyczny") if self.historical.get_active() else tr("Zdarzyło się tego dnia"))
         self.today = date.today()
         current = self.selected
+        self.time_scale.sync(current, self.mode, self.historical.get_active())
         self.update_picker(current)
         if self.mode == "day":
             self.period.set_label(format_numeric_date(current))
@@ -228,13 +244,19 @@ class CalendarPage(Gtk.Box):
                 grid.attach(self.day_cell(day, compact, weekly), index % 7, index // 7 + 1, 1, 1)
         return grid
 
+    def event_title(self, event):
+        title = event["title"] or tr(TYPES[event["type"]])
+        people = self.event_names[event["id"]]
+        return f"{title} {people}" if people else title
+
     def day_cell(self, day, compact, weekly):
         events = self.events_for(day)
         day_label = format_numeric_date(day)
         if events:
             day_label += ngettext(" · Liczba wydarzeń: {count}", len(events)).format(count=len(events))
         date_button = button(str(day.day), lambda: self.select(day, day_view=True), "flat")
-        date_button.set_tooltip_text(day_label)
+        tooltip = "\n".join([day_label, *(self.event_title(event) for event in events)]) if compact else day_label
+        date_button.set_tooltip_text(tooltip)
         date_button.update_property([Gtk.AccessibleProperty.LABEL], [day_label])
         date_button.add_css_class("calendar-date")
         if day == self.today:
@@ -253,7 +275,7 @@ class CalendarPage(Gtk.Box):
         cell.append(date_button)
         previews = events if weekly else events[:PREVIEW_LIMIT]
         for event in previews:
-            title = event["title"] or tr(TYPES[event["type"]])
+            title = self.event_title(event)
             caption = f'{event["year"]} · {title}'
             preview = button(caption, lambda eid=event["id"]: self.win.event_detail(eid), "flat")
             preview.add_css_class("calendar-event")
@@ -282,7 +304,7 @@ class CalendarPage(Gtk.Box):
             subtitle = format_numeric_date(when)
             if event["place"]:
                 subtitle += f' · {event["place"]}'
-            row = Adw.ActionRow(title=event["title"] or tr(TYPES[event["type"]]), subtitle=subtitle,
+            row = Adw.ActionRow(title=self.event_title(event), subtitle=subtitle,
                                 use_markup=False, activatable=True)
             row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
             row.connect("activated", lambda _row, eid=event["id"]: self.win.event_detail(eid))

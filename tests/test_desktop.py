@@ -32,6 +32,7 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
+    from gnometree.ui.calendar_scale import DETAIL_HEIGHT, HISTOGRAM_HEIGHT, PADDING
     from gnometree.ui.canvas import (
         DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label, rosette_caption,
         rosette_center_caption, rosette_radial_caption,
@@ -126,7 +127,7 @@ class Desktop(unittest.TestCase):
         page.mode_buttons["day"].set_active(True)
         self.assertEqual(page.body.get_first_child().get_title(), "Brak wydarzeń tego dnia")
 
-        pid = self.s.save_person("Jan")
+        pid = self.s.save_person("Jan", "Kowalski")
         for year in (1850, 1920):
             self.s.save_event(
                 "custom", {pid: "participant"}, GeneDate("exact", Point(year, 12, 10)),
@@ -146,6 +147,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(page.selected, date(2024, 12, 10))
         rows = list(page.body.get_first_child().observe_children())
         self.assertEqual([row.get_subtitle() for row in rows], ["10.12.1850", "10.12.1920"])
+        self.assertEqual([row.get_title() for row in rows], ["Podróż Jan Kowalski"] * 2)
         rows[1].emit("activated")
         pump()
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
@@ -159,13 +161,13 @@ class Desktop(unittest.TestCase):
         self.assertEqual(page.selected, date(2025, 1, 1))
         page.step(-1)
         self.assertEqual(page.selected, date(2024, 12, 1))
-        click(page.body, "1920 · Podróż")
+        click(page.body, "1920 · Podróż Jan Kowalski")
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
         click(self.w.get_visible_dialog(), "Zamknij")
 
         page.select(date(2024, 2, 1))
         self.assertTrue(any(
-            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica Jan Kowalski"
             for w in descendants(page.body)
         ))
         page.mode_buttons["year"].set_active(True)
@@ -175,11 +177,94 @@ class Desktop(unittest.TestCase):
         page.mode_buttons["month"].set_active(True)
         page.select(date(2025, 2, 1))
         self.assertFalse(any(
-            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica Jan Kowalski"
             for w in descendants(page.body)
         ))
         click(page, "Dziś")
         self.assertEqual(page.selected, date.today())
+
+    def test_historical_scale_previews_and_commits_shared_events_only_once(self):
+        first = self.s.save_person("Jan")
+        second = self.s.save_person("Maria")
+        shared = {first: "participant", second: "participant"}
+        for label, when in (
+            ("Early", GeneDate("exact", Point(1789, 7, 14))),
+            ("Late", GeneDate("exact", Point(1918, 11, 11))),
+            ("Partial", GeneDate("exact", Point(1900, 5))),
+            ("Approximate", GeneDate("about", Point(1850, 2, 10))),
+            ("Unknown", GeneDate()),
+        ):
+            self.s.save_event("custom", shared, when, title=label, description=label)
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+        scale = page.time_scale
+        self.assertFalse(scale.get_visible())
+        click(page, "Historia")
+        page.date_entry.set_text("31.12.1950")
+        page.jump()
+        self.assertTrue(scale.get_visible())
+        self.assertEqual(scale.last.get_label(), "1950")
+        self.assertEqual(scale.events, (date(1789, 7, 14).toordinal(), date(1918, 11, 11).toordinal()))
+        self.assertEqual(scale.current.get_label(), "01.12.1950 – 31.12.1950")
+
+        page.select(date(1789, 7, 14))
+        self.assertTrue(any(isinstance(w, Gtk.Button) and w.get_label() == "1789 · Early Jan, Maria"
+                            for w in descendants(page.body)))
+        page.select(date(1950, 12, 31))
+
+        scale.drag_begin(None, 0, 0)
+        pump()
+        self.assertEqual(page.selected, date(1950, 12, 31))
+        self.assertEqual(scale.preview, date(1789, 1, 1))
+        self.assertEqual(sum(scale.histogram), 2)
+        scale.drag_end(None, 0, 0)
+        self.assertEqual(page.selected, date(1789, 1, 1))
+        self.assertIsNone(scale.preview)
+        page.mode_buttons["year"].set_active(True)
+        self.assertEqual(scale.current.get_label(), "01.01.1789 – 31.12.1789")
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_Right, 0, 0))
+        self.assertEqual(page.selected, date(1790, 1, 1))
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_End, 0, 0))
+        self.assertEqual(page.selected, date(1918, 12, 31))
+        scale.drag_begin(None, 0, 0)
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_Escape, 0, 0))
+        self.assertEqual(page.selected, date(1918, 12, 31))
+        self.assertIsNone(scale.preview)
+        click(page, "Rocznice")
+        self.assertFalse(scale.get_visible())
+
+    def test_historical_scale_can_follow_a_precise_day_inside_an_expanded_bin(self):
+        person = self.s.save_person("Jan")
+        dates = [date(1800, 1, 1), date(1922, 6, 12), date(1922, 6, 18), date(2050, 1, 1)]
+        for selected in dates:
+            self.s.save_event("custom", {person: "participant"},
+                              GeneDate("exact", Point(selected.year, selected.month, selected.day)),
+                              title="Wpis", description="Wpis")
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+        click(page, "Historia")
+        page.mode_buttons["day"].set_active(True)
+        scale = page.time_scale
+        begin, end = scale.bounds
+        span = scale.track.get_width() - 2 * PADDING
+        target = dates[2]
+        coarse_x = PADDING + (target.toordinal() + 0.5 - begin) * span / (end - begin)
+        scale.drag_begin(None, coarse_x, 0)
+        self.assertIsNotNone(scale.detail_bin)
+        left, width, (start, stop) = scale.detail_geometry(span, len(scale.histogram))
+        self.assertLess(stop - start, end - begin)
+        detail_x = left + (target.toordinal() + 0.5 - start) * width / (stop - start)
+        dy = 32 - HISTOGRAM_HEIGHT - DETAIL_HEIGHT
+        scale.drag_update(None, detail_x - coarse_x, dy)
+        self.assertEqual(scale.preview, target)
+        self.assertNotEqual(page.selected, target)
+        scale.drag_end(None, detail_x - coarse_x, dy)
+        self.assertEqual(page.selected, target)
+        self.assertIsNone(scale.detail_bin)
+
+        page.mode_buttons["year"].set_active(True)
+        days = [widget for widget in descendants(page.body) if widget.has_css_class("calendar-date")]
+        self.assertEqual(sum(widget.has_css_class("calendar-anniversary") for widget in days), 2)
 
     def test_historical_calendar_matches_the_year_in_every_view(self):
         pid = self.s.save_person("Jan")
@@ -204,24 +289,24 @@ class Desktop(unittest.TestCase):
             return {w.get_label() for w in descendants(page.body) if isinstance(w, Gtk.Button)}
 
         jump("31.12.1850")
-        self.assertTrue({"1850 · Podróż", "1920 · Spotkanie"} <= titles())
+        self.assertTrue({"1850 · Podróż Jan", "1920 · Spotkanie Jan"} <= titles())
         click(page, "Historia")
         self.assertEqual(page.selected, date(1850, 12, 31))
         self.assertEqual(page.mode, "month")
-        self.assertIn("1850 · Podróż", titles())
-        self.assertNotIn("1920 · Spotkanie", titles())
+        self.assertIn("1850 · Podróż Jan", titles())
+        self.assertNotIn("1920 · Spotkanie Jan", titles())
 
         page.mode_buttons["week"].set_active(True)
-        self.assertTrue({"1850 · Podróż", "1851 · Powrót"} <= titles())
+        self.assertTrue({"1850 · Podróż Jan", "1851 · Powrót Jan"} <= titles())
         page.mode_buttons["day"].set_active(True)
         rows = list(page.body.get_first_child().observe_children())
-        self.assertEqual([row.get_title() for row in rows], ["Podróż"])
+        self.assertEqual([row.get_title() for row in rows], ["Podróż Jan"])
         page.step(1)
         self.assertEqual(page.selected, date(1851, 1, 1))
-        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Powrót")
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Powrót Jan")
 
         jump("29.02.1848")
-        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Dzień przestępny")
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Dzień przestępny Jan")
         page.mode_buttons["year"].set_active(True)
 
         def marked_days():
@@ -585,7 +670,7 @@ class Desktop(unittest.TestCase):
         page.jump()
         self.assertEqual(page.selected, date(1850, 5, 12))
         self.assertEqual(page.period.get_label(), "May 1850")
-        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "1850 · Birth"
+        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "1850 · Birth Drzewo Nazwisko"
                             for widget in descendants(page.body)))
         window.lookup_action("preferences").activate(None)
         self.assertEqual(window.preferences_dialog.get_title(), "Preferences")
