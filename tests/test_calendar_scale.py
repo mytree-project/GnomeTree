@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from gnometree.calendar_scale import date_at, density, period_bounds, scale_bounds
+from gnometree.calendar_scale import bin_bounds, date_at, density, period_bounds, scale_bounds
 
 
 class CalendarScaleTests(unittest.TestCase):
@@ -32,3 +32,13 @@ class CalendarScaleTests(unittest.TestCase):
         self.assertEqual(sum(bins), 72)
         self.assertEqual(max(bins), 70)
         self.assertEqual((bins[0], bins[-1]), (1, 1))
+
+    def test_histogram_bins_zoom_to_exactly_the_ordinals_they_count(self):
+        bounds = 1, 15
+        events = tuple(range(*bounds))
+        histogram = density(events, bounds, 5)
+        for index, count in enumerate(histogram):
+            start, stop = bin_bounds(bounds, index, 5)
+            self.assertEqual(count, stop - start)
+            self.assertEqual(date_at(0, (start, stop)).toordinal(), start)
+            self.assertEqual(date_at(1, (start, stop)).toordinal(), stop - 1)

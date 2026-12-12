@@ -32,6 +32,7 @@ try:
 except (ValueError, ImportError):
     DISPLAY = False
 else:
+    from gnometree.ui.calendar_scale import DETAIL_HEIGHT, HISTOGRAM_HEIGHT, PADDING
     from gnometree.ui.canvas import (
         DEFAULT_SCALE, MORE_MARKER_X, MORE_MARKER_Y, TOOLS_HEIGHT, TreeView, card_label, rosette_caption,
         rosette_center_caption, rosette_radial_caption,
@@ -225,6 +226,39 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(scale.preview)
         click(page, "Rocznice")
         self.assertFalse(scale.get_visible())
+
+    def test_historical_scale_can_follow_a_precise_day_inside_an_expanded_bin(self):
+        person = self.s.save_person("Jan")
+        dates = [date(1800, 1, 1), date(1922, 6, 12), date(1922, 6, 18), date(2050, 1, 1)]
+        for selected in dates:
+            self.s.save_event("custom", {person: "participant"},
+                              GeneDate("exact", Point(selected.year, selected.month, selected.day)),
+                              title="Wpis", description="Wpis")
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+        click(page, "Historia")
+        page.mode_buttons["day"].set_active(True)
+        scale = page.time_scale
+        begin, end = scale.bounds
+        span = scale.track.get_width() - 2 * PADDING
+        target = dates[2]
+        coarse_x = PADDING + (target.toordinal() + 0.5 - begin) * span / (end - begin)
+        scale.drag_begin(None, coarse_x, 0)
+        self.assertIsNotNone(scale.detail_bin)
+        left, width, (start, stop) = scale.detail_geometry(span, len(scale.histogram))
+        self.assertLess(stop - start, end - begin)
+        detail_x = left + (target.toordinal() + 0.5 - start) * width / (stop - start)
+        dy = 32 - HISTOGRAM_HEIGHT - DETAIL_HEIGHT
+        scale.drag_update(None, detail_x - coarse_x, dy)
+        self.assertEqual(scale.preview, target)
+        self.assertNotEqual(page.selected, target)
+        scale.drag_end(None, detail_x - coarse_x, dy)
+        self.assertEqual(page.selected, target)
+        self.assertIsNone(scale.detail_bin)
+
+        page.mode_buttons["year"].set_active(True)
+        days = [widget for widget in descendants(page.body) if widget.has_css_class("calendar-date")]
+        self.assertEqual(sum(widget.has_css_class("calendar-anniversary") for widget in days), 2)
 
     def test_historical_calendar_matches_the_year_in_every_view(self):
         pid = self.s.save_person("Jan")

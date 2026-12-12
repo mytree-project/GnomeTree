@@ -28,6 +28,13 @@ def date_at(fraction, bounds):
     return date.fromordinal(min(stop - 1, max(start, start + int(fraction * (stop - start)))))
 
 
+def bin_bounds(bounds, index, count):
+    """The half-open range of ordinals assigned to one histogram bin."""
+    start, stop = bounds
+    span = stop - start
+    return tuple(start + (i * span + count - 1) // count for i in (index, index + 1))
+
+
 def density(event_ordinals, bounds, count):
     start, stop = bounds
     bins = [0] * count
