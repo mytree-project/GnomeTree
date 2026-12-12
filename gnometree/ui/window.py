@@ -6,6 +6,7 @@ from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..media import Library, file_type
+from ..preferences import Preferences
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
 from .calendar import CalendarPage
 from .canvas import TreeCanvas, TreeView, ink, rounded
@@ -14,6 +15,7 @@ from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
+from .preferences import PreferencesDialog
 from .widgets import ERRORS, box, button, choose_file, clear, label, scroll
 
 
@@ -99,6 +101,8 @@ class Window(Adw.ApplicationWindow):
             default_height=760,
         )
         self.document = document
+        self.preferences = app.preferences if hasattr(app, "preferences") else Preferences()
+        self.preferences_dialog = None
         self.person_details = None
         self.closing_document = False
         self.save_prompt = None
@@ -116,6 +120,7 @@ class Window(Adw.ApplicationWindow):
             self.connect("close-request", self.close_document)
         elif demo:
             actions = [("save-as", "Zapisz jako…", self.save_demo)]
+        actions.append(("preferences", "Ustawienia…", self.show_preferences))
         for action, title, fn in actions:
             a = Gio.SimpleAction.new(action, None)
             a.connect("activate", lambda _a, _v, f=fn: f())
@@ -128,10 +133,30 @@ class Window(Adw.ApplicationWindow):
             self.document_menu.append_submenu("Ostatnio otwierane", app.recent_menu)
         self.build_document_view(store, demo=demo)
 
+    def show_preferences(self):
+        if self.preferences_dialog is None:
+            self.preferences_dialog = PreferencesDialog(self)
+            self.preferences_dialog.connect("closed", self.preferences_closed)
+        self.preferences_dialog.present(self)
+
+    def preferences_closed(self, _dialog):
+        self.preferences_dialog = None
+
+    def initialize_tree_depths(self):
+        values = self.preferences.values
+        self.nav.vertical_depth = values["vertical_depth"]
+        self.nav.hourglass_depths = {
+            ANCESTORS: values["hourglass_ancestors"],
+            DESCENDANTS: values["hourglass_descendants"],
+        }
+        self.nav.rosette_depth = values["ancestor_rings"]
+        self.nav.descendant_rosette_depth = values["descendant_rings"]
+
     def build_document_view(self, store, *, demo=False):
         self.store = store
         self.lib = Library(store)
         self.nav = Navigation(store.home)
+        self.initialize_tree_depths()
         self.toasts = Adw.ToastOverlay()
         frame = Adw.ToolbarView()
         self.toasts.set_child(frame)
@@ -146,7 +171,7 @@ class Window(Adw.ApplicationWindow):
         if self.document_menu.get_n_items():
             header.pack_end(
                 Gtk.MenuButton(
-                    icon_name="open-menu-symbolic", menu_model=self.document_menu, tooltip_text="Menu archiwum"
+                    icon_name="open-menu-symbolic", menu_model=self.document_menu, tooltip_text="Menu GnomeTree"
                 )
             )
         frame.add_top_bar(header)
@@ -429,6 +454,7 @@ class Window(Adw.ApplicationWindow):
         self.stack.set_visible_child_name("tree")
         self.canvas.recenter()
         if changed:
+            self.initialize_tree_depths()
             self.canvas.refresh_layout()
         self.tree_heading()
         if self.nav.detail:
@@ -466,6 +492,7 @@ class Window(Adw.ApplicationWindow):
         self.update_document_title()
         if not self.store.person(self.nav.center):
             self.nav.focus(self.store.home)
+            self.initialize_tree_depths()
             self.canvas.recenter()
         self.tree_heading()
         self.canvas.reload()

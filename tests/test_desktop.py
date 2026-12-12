@@ -16,6 +16,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES, name
 from gnometree.places import Place
+from gnometree.preferences import Preferences
 from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
 
 try:
@@ -542,6 +543,56 @@ class Desktop(unittest.TestCase):
         form.dates["birth"].fields[0][2].set_text("")
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
+
+    def test_tree_preferences_apply_to_colors_and_next_focus_without_editing_archive(self):
+        people = [self.s.save_person(f"Osoba {index}", sex="male") for index in range(7)]
+        for parent, child in zip(people, people[1:]):
+            self.s.relate(child, "father", parent)
+        self.s.set_vital(people[3], "death", GeneDate(), "", deceased=True)
+        self.w.preferences = Preferences(Path(self.temp.name) / "preferences.json")
+        self.w.changed()
+        self.w.focus_person(people[2])
+        canvas = self.w.canvas
+        canvas.set_tree_view(TreeView.HOURGLASS)
+        canvas.change_generation_depth(DESCENDANTS, -1)
+        manual_depths = self.w.nav.hourglass_depths.copy()
+        archive = list(self.s.db.iterdump())
+
+        self.w.lookup_action("preferences").activate(None)
+        pump()
+        dialog = self.w.preferences_dialog
+        rows = {key: row for key, (row, _) in dialog.rows.items()}
+        living_color = canvas.person_fill(people[2], False)
+        deceased_color = canvas.person_fill(people[3], False)
+        self.assertNotEqual(living_color, deceased_color)
+        rows["shade_deceased"].set_active(False)
+        self.assertEqual(canvas.person_fill(people[3], False), living_color)
+        rows["color_by_sex"].set_active(False)
+        self.assertNotEqual(canvas.person_fill(people[2], False), living_color)
+        self.assertEqual(canvas.person_fill(people[3], False), canvas.person_fill(people[2], False))
+        rows["shade_deceased"].set_active(True)
+        self.assertNotEqual(canvas.person_fill(people[3], False), canvas.person_fill(people[2], False))
+        for key, value in {
+            "vertical_depth": 0, "hourglass_ancestors": 1, "hourglass_descendants": 2,
+            "ancestor_rings": 2, "descendant_rings": 1,
+        }.items():
+            rows[key].set_value(value)
+        self.assertEqual(self.w.nav.hourglass_depths, manual_depths)
+        self.assertEqual(self.w.nav.vertical_depth, 3)
+
+        self.w.focus_person(people[3])
+        self.assertEqual({side: depth for side, (depth, _) in canvas.scene.generations.items()},
+                         {ANCESTORS: 1, DESCENDANTS: 2})
+        for mode, rings in ((TreeView.ROSETTE, 2), (TreeView.DESCENDANT_ROSETTE, 1)):
+            canvas.set_tree_view(mode)
+            self.assertEqual(len(canvas.rosette.rings), rings)
+        canvas.set_tree_view(TreeView.VERTICAL)
+        canvas.draw(canvas, cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 800, 600)), 800, 600)
+        self.assertEqual(set(canvas.scene.nodes), {people[3]})
+        click(dialog, "Przywróć ustawienia domyślne")
+        self.assertEqual(rows["vertical_depth"].get_value(), 3)
+        self.assertTrue(rows["color_by_sex"].get_active())
+        self.assertEqual(list(self.s.db.iterdump()), archive)
 
     def test_tree_palette_refreshes_when_gnome_accent_changes(self):
         style = Adw.StyleManager.get_default()

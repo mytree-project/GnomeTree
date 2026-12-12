@@ -457,7 +457,10 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def person_fill(self, pid, dark):
         _, fills = tree_palette(self.accent_hue, dark)
-        return fills[self.sexes[pid]][pid in self.deceased]
+        preferences = self.win.preferences.values
+        sex = self.sexes[pid] if preferences["color_by_sex"] else "unknown"
+        shaded = preferences["shade_deceased"] and pid in self.deceased
+        return fills[sex][shaded]
 
     def date_lines(self, pid):
         if pid not in self.vital_labels:
@@ -529,12 +532,12 @@ class TreeCanvas(Gtk.DrawingArea):
                 self.transform(cr, w, h, (0, 0))
                 self.draw_rosette(cr, nav.detail, dark, accent, fg)
             return
-        key = (nav.center, nav.page, nav.earlier, nav.collapsed, nav.revealed)
+        key = (nav.center, nav.page, nav.earlier, nav.collapsed, nav.revealed, nav.vertical_depth)
         if self.mode is TreeView.VERTICAL and key != self.viewport:
             self.scene = layout(
                 self.graph, nav.center, w, h - 48, nav.page, nav.earlier, self.spouses,
                 sexes=self.sexes, names=self.names, births=self.births, collapsed=nav.collapsed,
-                revealed=nav.revealed,
+                revealed=nav.revealed, depth=nav.vertical_depth,
             )
             self.viewport = key
         scene = self.scene
