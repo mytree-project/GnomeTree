@@ -901,6 +901,40 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.w.tree_view_menu.get_mapped())
         self.assertEqual(self.w.tree_view_button.get_tooltip_text(), f"Układ drzewa · {title}")
 
+    def test_chronological_rosette_labels_use_both_sides_of_the_first_divider(self):
+        center, father, grandfather, great, older = [
+            self.s.save_person(person) for person in ("Anna", "Piotr", "Jan", "Michał", "Marcin")
+        ]
+        for person, year in zip((center, father, grandfather, great, older), (1990, 1960, 1935, 1910, 1885)):
+            self.s.set_vital(person, "birth", GeneDate("exact", Point(year)), "")
+        for child, parent in ((center, father), (father, grandfather), (grandfather, great), (great, older)):
+            self.s.relate(child, "father", parent)
+        self.w.changed()
+        archive = tuple(self.s.db.iterdump())
+
+        canvas = self.w.canvas
+        self.choose_tree_view("Chronologiczna rozeta przodków")
+        self.assertIs(canvas.mode, TreeView.CHRONOLOGICAL_ROSETTE)
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1100, 850))
+        with patch("gnometree.ui.canvas.centered_text") as label:
+            canvas.fit()
+            canvas.draw(canvas, context, 1100, 850)
+        years = [(text, x, y) for _, text, x, y, *_ in [c.args for c in label.call_args_list]]
+        first_decade = [(x, y) for text, x, y in years if text == "1980"]
+        self.assertEqual(len(first_decade), 2)
+        self.assertEqual(first_decade[0], (-first_decade[1][0], 0))
+        for _, x, y in years:
+            self.assertEqual(canvas.target(canvas.ox + x * canvas.scale, canvas.oy + y), (None, None))
+        self.assertEqual(canvas.target(canvas.ox, canvas.oy), (center, "card"))
+        click(self.w, "Pokaż kolejne pokolenie przodków")
+        self.assertEqual(len(canvas.rosette.rings), 4)
+        self.choose_tree_view("Rozeta przodków")
+        self.assertEqual(len(canvas.rosette.rings), 3)
+        self.choose_tree_view("Chronologiczna rozeta przodków")
+        self.assertEqual(len(canvas.rosette.rings), 4)
+        self.assertEqual(tuple(self.s.db.iterdump()), archive)
+
     def test_rosette_menu_and_ring_controls_open_ancestors_and_preserve_the_center(self):
         center = self.s.save_person("Ewa")
         father = self.s.save_person("Tomasz")

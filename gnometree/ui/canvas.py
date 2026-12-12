@@ -6,6 +6,7 @@ from functools import lru_cache
 
 import cairo
 
+from ..chronological import MISSING_TAIL, YEAR_WIDTH, layout_chronological_rosette
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, name, person_initials
 from ..i18n import gettext as tr
@@ -28,6 +29,7 @@ RELATION_RADIUS = 15
 DEFAULT_SCALE = 1.0
 MIN_SCALE = 0.1
 TOOLS_HEIGHT = 42
+TIMELINE_GUTTER = 11
 RELATION_ICONS = {
     "father": "♂", "mother": "♀", "son": "♂", "daughter": "♀",
     "spouse": "♡", "brother": "♂", "sister": "♀",
@@ -63,6 +65,7 @@ class TreeView(Enum):
     HOURGLASS = auto()
     ROSETTE = auto()
     DESCENDANT_ROSETTE = auto()
+    CHRONOLOGICAL_ROSETTE = auto()
 
 
 def rounded(cr, x, y, w, h, r):
@@ -352,10 +355,11 @@ class TreeCanvas(Gtk.DrawingArea):
         self.hovered = None
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
         self.person_labels = {p["id"]: (name(p), person_initials(p)) for p in people}
-        self.births = {
-            row["person_id"]: GeneDate.from_row(row).start.bound().toordinal()
+        self.birth_dates = {
+            row["person_id"]: GeneDate.from_row(row)
             for row in self.win.store.rows("SELECT * FROM vitals WHERE type='birth' AND year IS NOT NULL")
         }
+        self.births = {pid: when.start.bound().toordinal() for pid, when in self.birth_dates.items()}
         nav = self.win.nav
         nav.collapsed = nav.collapsed.intersection(self.names)
         nav.revealed = tuple(pair for pair in nav.revealed if all(pid in self.names for pid in pair))
@@ -390,6 +394,11 @@ class TreeCanvas(Gtk.DrawingArea):
         elif self.mode is TreeView.ROSETTE:
             self.rosette = layout_ancestor_rosette(self.win.store.parent_roles, nav.center, nav.rosette_depth)
             self.win.update_generation_controls({ANCESTORS: (len(self.rosette.rings), self.rosette.can_expand)})
+        elif self.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+            self.rosette = layout_chronological_rosette(
+                self.win.store.parent_roles, nav.center, self.birth_dates, nav.chronological_rosette_depth,
+            )
+            self.win.update_generation_controls({ANCESTORS: (len(self.rosette.rings), self.rosette.can_expand)})
         elif self.mode is TreeView.DESCENDANT_ROSETTE:
             self.rosette = layout_descendant_rosette(
                 self.graph, nav.center, nav.descendant_rosette_depth, names=self.names, births=self.births,
@@ -404,6 +413,8 @@ class TreeCanvas(Gtk.DrawingArea):
         if (step > 0 and can_expand) or (step < 0 and depth > 0):
             if self.mode is TreeView.ROSETTE:
                 self.win.nav.rosette_depth = depth + step
+            elif self.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+                self.win.nav.chronological_rosette_depth = depth + step
             elif self.mode is TreeView.DESCENDANT_ROSETTE:
                 self.win.nav.descendant_rosette_depth = depth + step
             else:
@@ -531,7 +542,10 @@ class TreeCanvas(Gtk.DrawingArea):
                     self.view_center = None
                     self.fit_requested = False
                 self.transform(cr, w, h, (0, 0))
-                self.draw_rosette(cr, nav.detail, dark, accent, fg)
+                if self.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+                    self.draw_chronological_rosette(cr, nav.detail, dark, accent, fg)
+                else:
+                    self.draw_rosette(cr, nav.detail, dark, accent, fg)
             return
         key = (nav.center, nav.page, nav.earlier, nav.collapsed, nav.revealed, nav.vertical_depth)
         if self.mode is TreeView.VERTICAL and key != self.viewport:
@@ -717,6 +731,9 @@ class TreeCanvas(Gtk.DrawingArea):
             ink(cr, border)
             cr.set_line_width(1.4)
             cr.stroke()
+        self.draw_rosette_center(cr, detail, dark, accent, fg)
+
+    def draw_rosette_center(self, cr, detail, dark, accent, fg, *, uncertain=False):
         cr.new_sub_path()
         cr.arc(0, 0, ROSETTE_CENTER_RADIUS, 0, math.tau)
         center = self.rosette.center
@@ -724,11 +741,117 @@ class TreeCanvas(Gtk.DrawingArea):
         cr.fill_preserve()
         ink(cr, accent)
         cr.set_line_width(3.2 if center in (detail, self.hovered) else 2.4)
+        if uncertain:
+            cr.set_dash([3, 5])
         cr.stroke()
+        cr.set_dash([])
         title, _initials = self.person_labels[center]
         dates = self.date_lines(center)
         ink(cr, fg)
         rosette_center_caption(cr, title, dates)
+
+    def draw_chronological_rosette(self, cr, detail, dark, accent, fg):
+        rosette = self.rosette
+        left, top, right, bottom = cr.clip_extents()
+        gutter = TIMELINE_GUTTER / self.scale if rosette.origin is not None else 0
+        cr.save()
+        # Leave the two halves of the first parent divider clear for the year labels.
+        cr.rectangle(left, top, right - left, max(0, -gutter - top))
+        cr.rectangle(left, max(top, gutter), right - left, max(0, bottom - max(top, gutter)))
+        cr.clip()
+
+        border = "77867d" if dark else "7e8d82"
+        center_color = self.person_fill(rosette.center, dark)
+        for side, missing in enumerate(rosette.missing_center_parents):
+            if missing:
+                start = ROSETTE_START_ANGLE + side * math.pi
+                self.rosette_tail(cr, ROSETTE_CENTER_RADIUS, MISSING_TAIL, start, start + math.pi, center_color)
+
+        for ring in rosette.rings:
+            for sector in ring:
+                start = ROSETTE_START_ANGLE + math.tau * sector.slot.start
+                end = ROSETTE_START_ANGLE + math.tau * sector.slot.end
+                color = self.person_fill(sector.slot.person, dark)
+                annular_sector(cr, sector.inner, sector.outer, start, end)
+                if sector.inner_fade:
+                    gradient = cairo.RadialGradient(0, 0, sector.inner, 0, 0, sector.inner + sector.inner_fade)
+                    rgb = tuple(int(color[i:i + 2], 16) / 255 for i in (0, 2, 4))
+                    gradient.add_color_stop_rgba(0, *rgb, 0)
+                    gradient.add_color_stop_rgba(1, *rgb, 1)
+                    cr.set_source(gradient)
+                else:
+                    ink(cr, color)
+                cr.fill()
+                middle = (start + end) / 2
+                for missing, first, last in zip(sector.missing_parents, (start, middle), (middle, end)):
+                    tail = max(sector.outer_fade, MISSING_TAIL if missing else 0)
+                    if tail:
+                        self.rosette_tail(cr, sector.outer, tail, first, last, color)
+
+        # Thin guides sit under captions. Draw every decade where zoom leaves room for its label.
+        step = next((step for step in (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
+                     if step * YEAR_WIDTH * self.scale >= 32), 10000)
+        decades = tuple(rosette.decades(step))
+        ink(cr, border)
+        cr.set_line_width(0.7 / self.scale)
+        cr.set_dash([2 / self.scale, 4 / self.scale])
+        for _, radius in decades:
+            cr.new_sub_path()
+            cr.arc(0, 0, radius, 0, math.tau)
+        cr.stroke()
+        cr.set_dash([])
+
+        for ring in rosette.rings:
+            for sector in ring:
+                start = ROSETTE_START_ANGLE + math.tau * sector.slot.start
+                end = ROSETTE_START_ANGLE + math.tau * sector.slot.end
+                self.draw_chronological_person(cr, sector, start, end, detail, border, accent, fg)
+        cr.restore()
+
+        ink(cr, fg)
+        for year, radius in decades:
+            if (radius - ROSETTE_CENTER_RADIUS) * self.scale >= 17:
+                for side in (-1, 1):
+                    centered_text(cr, str(year), side * radius, 0, "Cantarell Bold", 11 / self.scale)
+        self.draw_rosette_center(cr, detail, dark, accent, fg, uncertain=rosette.center_uncertain)
+
+    @staticmethod
+    def rosette_tail(cr, radius, length, start, end, color):
+        gradient = cairo.RadialGradient(0, 0, radius, 0, 0, radius + length)
+        rgb = tuple(int(color[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        gradient.add_color_stop_rgba(0, *rgb, 1)
+        gradient.add_color_stop_rgba(1, *rgb, 0)
+        annular_sector(cr, radius, radius + length, start, end)
+        cr.set_source(gradient)
+        cr.fill()
+
+    def draw_chronological_person(self, cr, sector, start, end, detail, border, accent, fg):
+        pid = sector.slot.person
+        inner, outer = sector.inner, sector.outer
+        ink(cr, accent if pid == detail else fg if pid == self.hovered else border)
+        cr.set_line_width((2 if pid in (detail, self.hovered) else 0.9) / self.scale)
+        if not sector.outer_fade:
+            cr.new_sub_path()
+            cr.arc(0, 0, outer, start, end)
+        # Keep the dividers from giving a sharp edge to an uncertain radial boundary.
+        for angle in (start, end):
+            dx, dy = math.cos(angle), math.sin(angle)
+            cr.move_to((inner + sector.inner_fade) * dx, (inner + sector.inner_fade) * dy)
+            cr.line_to((outer - sector.outer_fade) * dx, (outer - sector.outer_fade) * dy)
+        cr.stroke()
+
+        angle = (start + end) / 2
+        outward = math.sin(angle) > 0
+        sweep = end - start
+        middle = (inner + outer) / 2
+        if middle * sweep * self.scale < 24 or (outer - inner) * self.scale < 11:
+            return
+        title, initials = self.person_labels[pid]
+        ink(cr, fg)
+        dates = self.date_lines(pid)
+        if not rosette_caption(cr, title, dates, inner, outer, angle, sweep, outward=outward):
+            if not rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
+                rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 
     def more_action(self, pid):
         scene = self.scene
@@ -741,7 +864,11 @@ class TreeCanvas(Gtk.DrawingArea):
     def target(self, sx, sy):
         if self.rosette and self.rosette.center is not None:
             x, y = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
-            pid = self.rosette.person_at(x, y)
+            if self.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+                gutter = TIMELINE_GUTTER / self.scale if self.rosette.origin is not None else 0
+                pid = self.rosette.person_at(x, y, gutter=gutter)
+            else:
+                pid = self.rosette.person_at(x, y)
             return (pid, "card") if pid is not None else (None, None)
         if not self.scene or not self.scene.nodes:
             return None, None
