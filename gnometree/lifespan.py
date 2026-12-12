@@ -1,6 +1,7 @@
 """Selection and geometry for the lifespan view, independent of GTK."""
 
 from dataclasses import dataclass, replace
+from datetime import date
 
 from .dates import GeneDate, year_coordinate
 from .tree import ANCESTORS, CARDS_PER_ROW, DESCENDANTS, INITIAL_VERTICAL_DEPTH, select_local_family
@@ -71,12 +72,11 @@ class Lifespan:
     birth: GeneDate | None
     death: GeneDate | None
     death_recorded: bool
+    evidence: tuple[float, ...] = ()
 
     @property
     def death_mark(self):
-        if self.death is not None and self.death.start is not None:
-            return ""
-        return "†" if self.death_recorded else "?"
+        return "" if self.death_recorded else "?"
 
     @property
     def bands(self):
@@ -125,41 +125,64 @@ class LifespanBar:
 @dataclass(frozen=True)
 class LifespanLayout:
     bars: tuple[LifespanBar, ...]
-    undated: tuple[Lifespan, ...]
     row_count: int
     years: tuple[float, float] | None
 
     @property
     def height(self):
-        return (self.row_count + len(self.undated) + bool(self.undated) + 1) * ROW_HEIGHT
+        return (self.row_count + 1) * ROW_HEIGHT
 
 
-def layout_lifespans(people, year_width=YEAR_PIXELS, *, names=None, hidden=frozenset()):
+def layout_lifespans(people, year_width=YEAR_PIXELS, *, names=None, hidden=frozenset(), today=None):
     """Pack drawn extents, including caps, labels and expansion buttons, in chronological order."""
     names = names or {}
     candidates = []
-    undated = []
     anchors = []
+    current_year = year_coordinate(today or date.today())
+    today_x = current_year * year_width
     for person in people:
         birth, death = person.bands
-        if (birth is None and death is None) or (birth and death and birth.first > death.last):
-            undated.append(person)
+        evidence = [
+            year for year in person.evidence if year <= current_year
+            and (not birth or birth.first != birth.last or birth.before or birth.after or year >= birth.first)
+            and (not death or death.first != death.last or death.before or death.after or year <= death.last)
+        ]
+        if not (birth or death or evidence):
             continue
-        for band in (birth, death):
-            if band:
-                anchors.extend((band.first, band.last))
-        if birth is None:
-            start, end = death.pixels(year_width)
-            left, right = start - OPEN_END_WIDTH, end
-            birth_fade, death_fade = OPEN_END_WIDTH, end - start
-        elif death is None:
-            start, end = birth.pixels(year_width)
-            left, right = start, end + OPEN_END_WIDTH
-            birth_fade, death_fade = end - start, OPEN_END_WIDTH
+        if birth and death and birth.first > death.last:
+            if birth == DateBand(birth.first, birth.first) and death == DateBand(death.last, death.last):
+                continue
+
+        proof_start = min(evidence, default=float("inf")) * year_width
+        proof_end = max(evidence, default=float("-inf")) * year_width
+        if birth:
+            left, solid_start = birth.pixels(year_width)
+            if solid_start > left:
+                left = min(left, proof_start - UNCERTAIN_WIDTH)
+                solid_start = min(solid_start, proof_start)
         else:
-            left, birth_end = birth.pixels(year_width)
-            death_start, right = death.pixels(year_width)
-            birth_fade, death_fade = birth_end - left, right - death_start
+            solid_start = min(proof_start, death.pixels(year_width)[0] if death else float("inf"))
+            left = solid_start - OPEN_END_WIDTH
+
+        if death:
+            solid_end, right = death.pixels(year_width)
+            if right > solid_end:
+                right = max(right, proof_end + UNCERTAIN_WIDTH)
+                solid_end = max(solid_end, proof_end)
+        elif person.death_recorded:
+            solid_end = max(proof_end, solid_start)
+            right = solid_end + OPEN_END_WIDTH
+        else:
+            right = today_x
+            solid_end = max(today_x - OPEN_END_WIDTH, proof_end)
+        if right < left:
+            continue
+        birth_fade = max(0, min(right, solid_start) - left)
+        death_fade = max(0, right - max(left, solid_end))
+        anchors.extend(year for band in (birth, death) if band for year in (band.first, band.last))
+        anchors.extend(evidence)
+        if not person.death_recorded:
+            anchors.append(current_year)
         label_left = (left + right - LABEL_WIDTH) / 2
         more = person.person in hidden
         candidates.append(LifespanBar(person, left, right, birth_fade, death_fade, label_left, more, 0))
@@ -176,5 +199,5 @@ def layout_lifespans(people, year_width=YEAR_PIXELS, *, names=None, hidden=froze
         else:
             ends[row] = bar.hit_right
         bars.append(replace(bar, row=row))
-    return LifespanLayout(tuple(bars), tuple(sorted(undated, key=person_key)), len(ends),
+    return LifespanLayout(tuple(bars), len(ends),
                           (min(anchors), max(anchors)) if anchors else None)

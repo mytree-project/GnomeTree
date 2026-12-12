@@ -10,8 +10,6 @@ from .gtk import Pango, PangoCairo
 
 
 AXIS_HEIGHT = 36
-UNDATED_LEFT = 18
-UNDATED_WIDTH = 228
 
 
 def tick_years(left, right, year_width):
@@ -91,26 +89,10 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
         more_x = offset + bar.more_start + MORE_WIDTH / 2 if bar.more else None
         label(bar.person, offset + bar.label_left, y, LABEL_WIDTH, more_x)
 
-    if chart.undated:
-        heading_y = row_y(chart.row_count)
-        if visible(heading_y):
-            title = card_label(cr, tr("Osoby poza osią czasu"), 14, bold=True, width=256)
-            ink(cr, fg)
-            cr.move_to(UNDATED_LEFT, heading_y - title.get_pixel_size()[1] / 2)
-            PangoCairo.show_layout(cr, title)
-        for index, person in enumerate(chart.undated, chart.row_count + 1):
-            y = row_y(index)
-            if not visible(y):
-                continue
-            rounded(cr, UNDATED_LEFT, y - BAR_HEIGHT / 2, UNDATED_WIDTH, BAR_HEIGHT, 4)
-            ink(cr, canvas.person_fill(person.person, dark))
-            cr.fill_preserve()
-            ink(cr, accent if person.person in (canvas.win.nav.center, canvas.win.nav.detail, canvas.hovered) else line)
-            cr.set_line_width(1.3)
-            cr.stroke()
-            more = person.person in canvas.lifespan_family.hidden
-            label(person, UNDATED_LEFT, y, UNDATED_WIDTH,
-                  UNDATED_LEFT + UNDATED_WIDTH + MORE_WIDTH / 2 if more else None)
+    if not chart.bars:
+        ink(cr, fg)
+        centered_text(cr, tr("Brak dat pozwalających wyświetlić osoby na osi"), width / 2,
+                      AXIS_HEIGHT + ROW_HEIGHT, "Cantarell", 14)
     cr.restore()
 
     ink(cr, line)
@@ -126,7 +108,7 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
             centered_text(cr, str(year), x, AXIS_HEIGHT / 2, "Cantarell Bold", 12)
 
 
-def timeline_target(chart, hidden, offset, scroll, x, y):
+def timeline_target(chart, offset, scroll, x, y):
     if y < AXIS_HEIGHT:
         return None, None
     row, row_y = divmod(y - AXIS_HEIGHT + scroll, ROW_HEIGHT)
@@ -139,10 +121,4 @@ def timeline_target(chart, hidden, offset, scroll, x, y):
             if bar.row == row and bar.hit_left <= x <= bar.hit_right:
                 kind = "lifespan-more" if bar.more and x >= bar.more_start else "card"
                 return bar.person.person, kind
-    elif chart.row_count < row <= chart.row_count + len(chart.undated):
-        person = chart.undated[row - chart.row_count - 1].person
-        if UNDATED_LEFT <= x <= UNDATED_LEFT + UNDATED_WIDTH:
-            return person, "card"
-        if person in hidden and UNDATED_LEFT + UNDATED_WIDTH < x <= UNDATED_LEFT + UNDATED_WIDTH + MORE_WIDTH:
-            return person, "lifespan-more"
     return None, None

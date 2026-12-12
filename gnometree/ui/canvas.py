@@ -1,13 +1,14 @@
 import math
 from colorsys import hls_to_rgb, rgb_to_hls
 from collections import defaultdict
+from datetime import date
 from enum import Enum, auto
 from functools import lru_cache
 
 import cairo
 
 from ..chronological import MISSING_TAIL, YEAR_WIDTH, layout_chronological_rosette
-from ..dates import GeneDate
+from ..dates import GeneDate, year_coordinate
 from ..family import ACTIONS, SEX, name, person_initials
 from ..i18n import gettext as tr
 from ..lifespan import OPEN_END_WIDTH, ROW_HEIGHT, YEAR_PIXELS, Lifespan, layout_lifespans, select_lifespan_family
@@ -366,6 +367,7 @@ class TreeCanvas(Gtk.DrawingArea):
             row["person_id"]: GeneDate.from_row(row)
             for row in self.win.store.rows("SELECT * FROM vitals WHERE type='birth' AND year IS NOT NULL")
         }
+        self.lifespan_evidence = None
         self.births = {pid: when.start.bound().toordinal() for pid, when in self.birth_dates.items()}
         nav = self.win.nav
         nav.collapsed = nav.collapsed.intersection(self.names)
@@ -402,8 +404,13 @@ class TreeCanvas(Gtk.DrawingArea):
                 self.graph, nav.center, self.spouses, names=self.names, sexes=self.sexes,
                 revealed=nav.lifespan_revealed, depth=nav.vertical_depth,
             )
+            if self.lifespan_evidence is None:
+                self.lifespan_evidence = defaultdict(list)
+                for pid, year, month, day in self.win.store.lifespan_evidence():
+                    self.lifespan_evidence[pid].append(year_coordinate(date(year, month, day)))
             self.lifespan_people = {
-                pid: Lifespan(pid, self.birth_dates.get(pid), self.death_dates.get(pid), pid in self.deceased)
+                pid: Lifespan(pid, self.birth_dates.get(pid), self.death_dates.get(pid), pid in self.deceased,
+                              tuple(self.lifespan_evidence[pid]))
                 for pid in self.lifespan_family.people
             }
             self.lifespan_layout = None
@@ -952,7 +959,7 @@ class TreeCanvas(Gtk.DrawingArea):
             if self.lifespan_offset is None or sy >= self.lifespan_hit_bottom:
                 return None, None
             return timeline_target(
-                self.lifespan_layout, self.lifespan_family.hidden, *self.lifespan_offset, sx, sy,
+                self.lifespan_layout, *self.lifespan_offset, sx, sy,
             )
         if self.rosette and self.rosette.center is not None:
             x, y = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
@@ -1010,9 +1017,6 @@ class TreeCanvas(Gtk.DrawingArea):
                         lines.append(tr("Nieznana data urodzenia"))
                     if not person.death_recorded:
                         lines.append(tr("Brak informacji o zgonie"))
-                    birth, death = person.bands
-                    if birth and death and birth.first > death.last:
-                        lines.append(tr("Zapisane daty nie wyznaczają przedziału życia."))
                 t.set_text("\n".join(lines))
             elif kind == "lifespan-more":
                 t.set_text(tr("Pokaż dalszych krewnych"))
@@ -1071,14 +1075,12 @@ class TreeCanvas(Gtk.DrawingArea):
         if node is None:
             return
         pid = self.scene.person_id(node) if self.scene else node
-        if self.mode is TreeView.LIFESPAN:
-            if mouse_button == Gdk.BUTTON_SECONDARY:
-                self.lifespan_menu(pid, x, y)
-            elif mouse_button == Gdk.BUTTON_PRIMARY:
-                if kind == "lifespan-more":
-                    self.expand_lifespan_family(pid)
-                else:
-                    self.win.person_detail(pid)
+        if self.mode is TreeView.LIFESPAN and mouse_button == Gdk.BUTTON_SECONDARY:
+            self.lifespan_menu(pid, x, y)
+            return
+        if kind == "lifespan-more":
+            if mouse_button == Gdk.BUTTON_PRIMARY:
+                self.expand_lifespan_family(pid)
             return
         if kind == "expand":
             self.toggle_branch(pid)

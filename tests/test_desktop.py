@@ -698,6 +698,9 @@ class Desktop(unittest.TestCase):
         for dark in (False, True):
             self.assertNotEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
 
+        self.s.set_vital(center, "birth", GeneDate("exact", Point(1900, 1, 1)), "")
+        self.w.changed()
+
         for mode in TreeView:
             with self.subTest(mode=mode):
                 canvas.set_tree_view(mode)
@@ -710,7 +713,7 @@ class Desktop(unittest.TestCase):
                     canvas.draw(canvas, cairo.Context(surface), 800, 600)
                 person_fill.assert_any_call(center, Adw.StyleManager.get_default().get_dark())
                 if mode in (TreeView.VERTICAL, TreeView.HOURGLASS, TreeView.LIFESPAN):
-                    expected = "†  Alex" if mode is TreeView.LIFESPAN else "Alex"
+                    expected = "Alex"
                     self.assertIn(expected, [call.args[1] for call in card_text.call_args_list])
                 else:
                     self.assertEqual(center_text.call_args.args[1], "Alex")
@@ -911,7 +914,7 @@ class Desktop(unittest.TestCase):
         kids = [self.s.save_person(f"Dziecko {index:02}") for index in range(10)]
         for index, person in enumerate(kids):
             self.s.relate(center, "daughter", person)
-            self.s.set_vital(person, "birth", GeneDate("about", Point(1905 + index)), "")
+            self.s.set_vital(person, "birth", GeneDate("exact", Point(1905 + index, 5, 1)), "")
         stranger = self.s.save_person("Niespokrewniona osoba")
         self.w.changed()
         pump()
@@ -924,7 +927,7 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(canvas.scene)
         self.assertEqual(set(canvas.lifespan_family.people), initial)
         self.assertNotIn(stranger, canvas.lifespan_family.people)
-        self.assertEqual(canvas.lifespan_people[center].death_mark, "†")
+        self.assertEqual(canvas.lifespan_people[center].death_mark, "")
 
         def draw(width, height):
             surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
@@ -938,6 +941,9 @@ class Desktop(unittest.TestCase):
 
         draw(900, 600)
         chart = canvas.lifespan_layout
+        center_bar = next(bar for bar in chart.bars if bar.person.person == center)
+        self.assertAlmostEqual(center_bar.right - center_bar.death_fade,
+                               max(canvas.lifespan_people[center].evidence) * canvas.lifespan_year_width)
         draw(1100, 720)
         self.assertEqual(canvas.lifespan_layout, chart)
         primary = Mock()
@@ -956,7 +962,10 @@ class Desktop(unittest.TestCase):
         self.assertEqual(canvas.target(*coordinates(kids[0])), (kids[0], "card"))
         with patch.object(self.w, "person_detail") as profile:
             canvas.hit(primary, 1, *coordinates(kids[0]))
-            profile.assert_called_once_with(kids[0])
+            pump(duration=0.55)
+            profile.assert_not_called()
+        self.assertEqual(self.w.nav.detail, kids[0])
+        self.assertTrue(self.w.details.get_visible())
         canvas.hit(secondary, 1, *coordinates(kids[0]))
         click(canvas.pop, "Pokaż na drzewie")
         self.assertEqual(self.w.nav.center, kids[0])

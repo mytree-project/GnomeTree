@@ -172,7 +172,7 @@
   "Osoba zmarła": "Deceased",
   "Osoba {id}": "Person {id}",
   "Osoby": "People",
-  "Osoby poza osią czasu": "People outside the timeline",
+  "Brak dat pozwalających wyświetlić osoby na osi": "No dates available to plot people on the timeline",
   "Osoby: {people}. Wydarzenia: {events}. Oznaczenia: {tags}. Usunięte zostaną te powiązania i kopia pliku w bibliotece.": "People: {people}. Events: {events}. Tags: {tags}. These links and the library copy of the file will be deleted.",
   "Ostatnio otwierane": "Recent documents",
   "Otwórz dokument": "Open document",
@@ -332,7 +332,6 @@
   "Zamknij": "Close",
   "Zamknij akcje": "Close actions",
   "Zamknij profil": "Close profile",
-  "Zapisane daty nie wyznaczają przedziału życia.": "The recorded dates do not define a lifespan.",
   "Zapisano dokument": "Document saved",
   "Zapisać zmiany?": "Save changes?",
   "Zapisywanie obrazu…": "Saving image…",
@@ -380,5 +379,5 @@
   "{person} · liczba powiązanych wydarzeń: {count}. Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. Wspólne wydarzenia i pliki pozostaną w archiwum.": "{person} · linked events: {count}. This person's relationships, tags and events in which they were the only participant will be deleted. Shared events and files will remain in the archive.",
   "Śmierć": "Death",
   "Śr": "Wed",
-  "† Zgon bez daty · ? Brak informacji o zgonie": "† Death recorded without a date · ? No death information"
+  "? Brak informacji o zgonie · Rozmycie oznacza niepewną granicę": "? No death information · Fading marks an uncertain boundary"
 }

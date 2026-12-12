@@ -504,7 +504,7 @@ class Window(Adw.ApplicationWindow):
         if self.nav.center and mode is TreeView.CHRONOLOGICAL_ROSETTE:
             subtitle += " · " + tr("Rozmycie oznacza niepewną datę lub brak przodka")
         elif self.nav.center and mode is TreeView.LIFESPAN:
-            subtitle += " · " + tr("† Zgon bez daty · ? Brak informacji o zgonie")
+            subtitle += " · " + tr("? Brak informacji o zgonie · Rozmycie oznacza niepewną granicę")
         self.tree_sub.set_label(subtitle)
         self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))

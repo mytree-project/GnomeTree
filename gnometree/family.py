@@ -380,6 +380,19 @@ class Family(Database):
                 )
 
 
+    def lifespan_evidence(self):
+        """Fully dated events that establish when a person was alive."""
+        return self.rows(
+            "SELECT p.person_id, d.year, d.month, d.day "
+            "FROM event_participant p JOIN event e ON e.id=p.event_id "
+            "JOIN genealogical_date d ON d.event_id=e.id "
+            "WHERE e.type NOT IN ('birth', 'death') AND d.kind='exact' AND d.day IS NOT NULL "
+            "UNION "
+            "SELECT r.a, v.year, v.month, v.day FROM relationship r "
+            "JOIN vitals v ON v.person_id=r.b "
+            "WHERE r.kind='parent' AND v.type='birth' AND v.kind='exact' AND v.day IS NOT NULL"
+        )
+
     def timeline(self, pid, *, hidden=False):
         """Return the visible or hidden events for a person, including their children's births."""
         direct = dict(self.rows("SELECT event_id,role FROM event_participant WHERE person_id=?", (pid,)))

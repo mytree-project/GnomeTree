@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from itertools import pairwise
 
 from gnometree.dates import GeneDate, Point, year_coordinate
@@ -38,15 +39,32 @@ class LifespanTests(unittest.TestCase):
             Lifespan(5, exact(1970), exact(1900), True),
         ]
         for zoom in (2, 14):
-            chart = layout_lifespans(people, zoom)
+            chart = layout_lifespans(people, zoom, today=date(2026, 12, 12))
             bars = {bar.person.person: bar for bar in chart.bars}
             self.assertEqual(bars[1].right - bars[1].left, OPEN_END_WIDTH)
             self.assertEqual(bars[2].death_fade, OPEN_END_WIDTH)
             self.assertEqual(bars[3].birth_fade, OPEN_END_WIDTH)
             self.assertEqual(bars[3].right, 1920 * zoom)
-            self.assertEqual(chart.years, (1900, 1920))
-            self.assertEqual([person.person for person in chart.undated], [4, 5])
-        self.assertEqual([person.death_mark for person in people], ["†", "?", "", "?", ""])
+            today = year_coordinate(date(2026, 12, 12))
+            self.assertEqual(bars[2].right, today * zoom)
+            self.assertEqual(chart.years, (1900, today))
+            self.assertEqual(set(bars), {1, 2, 3})
+        self.assertEqual([person.death_mark for person in people], ["", "?", "", "?", ""])
+
+    def test_dated_events_define_a_solid_interval_even_with_uncertain_vitals(self):
+        birth = GeneDate("about", Point(1880))
+        death = GeneDate("between", Point(1930), Point(1940))
+        people = [
+            Lifespan(1, None, GeneDate(), True, (1900, 1935)),
+            Lifespan(2, birth, death, True, (1880, 1935)),
+        ]
+        bars = {bar.person.person: bar for bar in layout_lifespans(people).bars}
+        for pid, first in ((1, 1900), (2, 1880)):
+            bar = bars[pid]
+            self.assertEqual(bar.left + bar.birth_fade, first * YEAR_PIXELS)
+            self.assertEqual(bar.right - bar.death_fade, 1935 * YEAR_PIXELS)
+            self.assertGreater(bar.birth_fade, 0)
+            self.assertGreater(bar.death_fade, 0)
 
     def test_partial_approximate_and_bounded_dates_produce_soft_edges(self):
         partial = date_band(GeneDate("exact", Point(1900, 5)))
