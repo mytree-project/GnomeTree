@@ -10,6 +10,7 @@ from zipfile import BadZipFile
 from ..demo import populate
 from ..documents import Documents, RecoveryRequired
 from ..family import Family
+from ..preferences import Preferences
 from .gtk import Adw, Gdk, Gio, GLib, Gtk
 from .widgets import ERRORS
 from .window import Window
@@ -22,6 +23,7 @@ class Application(Adw.Application):
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
         )
         self.demo = demo
+        self.preferences = Preferences()
         self.documents = None
         self.recent_menu = Gio.Menu()
         self.demo_store = None

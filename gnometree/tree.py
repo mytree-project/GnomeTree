@@ -10,7 +10,7 @@ from math import atan2, hypot, tau
 
 COLUMN_SPACING = 218
 ROW_SPACING = 156
-VISIBLE_GENERATIONS = 7
+INITIAL_VERTICAL_DEPTH = 3
 CARDS_PER_ROW = 7
 ANCESTORS, DESCENDANTS = -1, 1
 HOURGLASS_COLUMN_SPACING = 270
@@ -36,6 +36,7 @@ class Navigation:
     hourglass_depths: dict = field(default_factory=dict)
     rosette_depth: int = INITIAL_ROSETTE_DEPTH
     descendant_rosette_depth: int = INITIAL_ROSETTE_DEPTH
+    vertical_depth: int = INITIAL_VERTICAL_DEPTH
 
     def inspect(self, pid):
         self.detail = pid
@@ -46,6 +47,7 @@ class Navigation:
             self.hourglass_depths.clear()
             self.rosette_depth = INITIAL_ROSETTE_DEPTH
             self.descendant_rosette_depth = INITIAL_ROSETTE_DEPTH
+            self.vertical_depth = INITIAL_VERTICAL_DEPTH
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
@@ -359,7 +361,7 @@ def summarized_ancestor_siblings(graph, central, spouses, concealed):
 
 def layout(
     graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
-    sexes=None, names=None, births=None, collapsed=frozenset(), revealed=(),
+    sexes=None, names=None, births=None, collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
 ):
     out = Layout()
     if center is None:
@@ -442,14 +444,13 @@ def layout(
                         discover(other, pid, level)
         return levels, generation, discovered_by, branch
 
-    radius = VISIBLE_GENERATIONS // 2
-    levels, generation, discovered_by, branch = collect(-radius, radius)
+    levels, generation, discovered_by, branch = collect(-depth, depth)
     first, last = min(generation.values()), max(generation.values())
     # Lend unused rows to the other side when a branch reaches the edge of the view.
-    if first == -radius and last < radius:
-        levels, generation, discovered_by, branch = collect(last - VISIBLE_GENERATIONS + 1, last)
-    elif last == radius and first > -radius:
-        levels, generation, discovered_by, branch = collect(first, first + VISIBLE_GENERATIONS - 1)
+    if first == -depth and last < depth:
+        levels, generation, discovered_by, branch = collect(last - 2 * depth, last)
+    elif last == depth and first > -depth:
+        levels, generation, discovered_by, branch = collect(first, first + 2 * depth)
 
     # Explicitly revealed relatives supplement the compact layout. Keep the
     # previously selected cards so a family can be expanded from either end.
