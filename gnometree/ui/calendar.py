@@ -2,8 +2,10 @@ from calendar import Calendar
 from collections import defaultdict
 from datetime import date
 
+from ..dates import format_numeric_date, parse_numeric_date
 from ..family import TYPES
-from .gtk import Adw, GLib, Gtk, Pango
+from ..i18n import gettext as tr, ngettext
+from .gtk import Adw, Gtk, Pango
 from .widgets import box, button, clear, label, scroll
 
 MONTHS = (
@@ -45,14 +47,14 @@ class CalendarPage(Gtk.Box):
 
         header = box(spacing=10, margin=16)
         titlebar = box(False, 8)
-        self.heading = label("Zdarzyło się tego dnia", "title-2")
+        self.heading = label(tr("Zdarzyło się tego dnia"), "title-2")
         self.heading.set_ellipsize(Pango.EllipsizeMode.END)
         self.heading.set_hexpand(True)
         titlebar.append(self.heading)
         kinds = box(False, 0)
         kinds.add_css_class("linked")
-        anniversary = Gtk.ToggleButton(label="Rocznice", active=True)
-        self.historical = Gtk.ToggleButton(label="Historia")
+        anniversary = Gtk.ToggleButton(label=tr("Rocznice"), active=True)
+        self.historical = Gtk.ToggleButton(label=tr("Historia"))
         self.historical.set_group(anniversary)
         self.historical.connect("toggled", lambda *_: self.render())
         kinds.append(anniversary)
@@ -63,8 +65,8 @@ class CalendarPage(Gtk.Box):
         navigation = box(False, 0)
         navigation.add_css_class("linked")
         for title, direction, icon in (
-            ("Poprzedni okres", -1, "go-previous-symbolic"),
-            ("Następny okres", 1, "go-next-symbolic"),
+            (tr("Poprzedni okres"), -1, "go-previous-symbolic"),
+            (tr("Następny okres"), 1, "go-next-symbolic"),
         ):
             arrow = button(title, lambda step=direction: self.step(step), "flat", icon)
             arrow.update_property([Gtk.AccessibleProperty.LABEL], [title])
@@ -75,21 +77,20 @@ class CalendarPage(Gtk.Box):
         self.period.set_ellipsize(Pango.EllipsizeMode.END)
         self.period.set_width_chars(1)
         toolbar.append(self.period)
-        toolbar.append(button("Dziś", lambda: self.select(date.today())))
-        self.picker_button = Gtk.MenuButton(icon_name="x-office-calendar-symbolic", tooltip_text="Wybierz datę")
-        self.picker_button.update_property([Gtk.AccessibleProperty.LABEL], ["Wybierz datę"])
-        self.picker = Gtk.Calendar()
+        toolbar.append(button(tr("Dziś"), lambda: self.select(date.today())))
+        self.picker_button = Gtk.MenuButton(icon_name="x-office-calendar-symbolic", tooltip_text=tr("Wybierz datę"))
+        self.picker_button.update_property([Gtk.AccessibleProperty.LABEL], [tr("Wybierz datę")])
+        self.picker = box(spacing=4)
         picker_body = box(spacing=6, margin=8)
         picker_body.append(self.picker)
-        self.date_entry = Gtk.Entry(placeholder_text="DD.MM.RRRR", max_length=10)
-        self.date_entry.update_property([Gtk.AccessibleProperty.LABEL], ["Data (DD.MM.RRRR)"])
+        self.date_entry = Gtk.Entry(placeholder_text=tr("DD.MM.RRRR"), max_length=10)
+        self.date_entry.update_property([Gtk.AccessibleProperty.LABEL], [tr("Data (DD.MM.RRRR)")])
         self.date_entry.connect("activate", lambda *_: self.jump())
-        self.picker.connect("day-selected", self.sync_date_entry)
         picker_body.append(self.date_entry)
-        self.date_error = label("Wpisz poprawną datę w formacie DD.MM.RRRR.", "error", True)
+        self.date_error = label(tr("Wpisz poprawną datę w formacie DD.MM.RRRR."), "error", True)
         self.date_error.set_visible(False)
         picker_body.append(self.date_error)
-        picker_body.append(button("Przejdź do daty", self.jump, "suggested-action"))
+        picker_body.append(button(tr("Przejdź do daty"), self.jump, "suggested-action"))
         self.picker_button.set_popover(Gtk.Popover(child=picker_body))
         toolbar.append(self.picker_button)
         header.append(toolbar)
@@ -99,7 +100,7 @@ class CalendarPage(Gtk.Box):
         modes.add_css_class("linked")
         self.mode_buttons = {}
         for mode, title in VIEWS.items():
-            toggle = Gtk.ToggleButton(label=title, active=mode == self.mode)
+            toggle = Gtk.ToggleButton(label=tr(title), active=mode == self.mode)
             if self.mode_buttons:
                 toggle.set_group(next(iter(self.mode_buttons.values())))
             self.mode_buttons[mode] = toggle
@@ -139,17 +140,40 @@ class CalendarPage(Gtk.Box):
     def step(self, direction):
         self.select(shift_period(self.selected, self.mode, direction))
 
-    def sync_date_entry(self, *_):
-        selected = self.picker.get_date()
-        self.date_entry.set_text(
-            f"{selected.get_day_of_month():02}.{selected.get_month():02}.{selected.get_year():04}"
-        )
+    def update_picker(self, selected):
+        self.date_entry.set_text(format_numeric_date(selected))
         self.date_error.set_visible(False)
+        clear(self.picker)
+        navigation = box(False, 4)
+        month = label(tr("{month} {year}").format(month=tr(MONTHS[selected.month - 1]), year=selected.year))
+        month.set_hexpand(True)
+        month.set_xalign(0.5)
+        for direction, title, icon in (
+            (-1, tr("Poprzedni miesiąc"), "go-previous-symbolic"),
+            (1, tr("Następny miesiąc"), "go-next-symbolic"),
+        ):
+            target = shift_period(selected, "month", direction)
+            arrow = button(title, lambda target=target: self.update_picker(target), "flat", icon)
+            arrow.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            arrow.set_sensitive((target.year, target.month) != (selected.year, selected.month))
+            navigation.append(arrow)
+            if direction == -1:
+                navigation.append(month)
+        self.picker.append(navigation)
+        grid = Gtk.Grid(column_homogeneous=True)
+        self.add_weekdays(grid)
+        for index, day in enumerate(month_days(selected.year, selected.month)):
+            if day is not None:
+                cell = button(str(day.day), lambda day=day: self.update_picker(day), "flat")
+                cell.update_property([Gtk.AccessibleProperty.LABEL], [format_numeric_date(day)])
+                if day == selected:
+                    cell.add_css_class("suggested-action")
+                grid.attach(cell, index % 7, index // 7 + 1, 1, 1)
+        self.picker.append(grid)
 
     def jump(self):
         try:
-            day, month, year = map(int, self.date_entry.get_text().strip().split("."))
-            selected = date(year, month, day)
+            selected = parse_numeric_date(self.date_entry.get_text().strip())
         except ValueError:
             self.date_error.set_visible(True)
             return
@@ -158,21 +182,22 @@ class CalendarPage(Gtk.Box):
 
     def render(self):
         clear(self.body)
-        self.heading.set_label("Kalendarz historyczny" if self.historical.get_active() else "Zdarzyło się tego dnia")
+        self.heading.set_label(tr("Kalendarz historyczny") if self.historical.get_active() else tr("Zdarzyło się tego dnia"))
         self.today = date.today()
         current = self.selected
-        self.picker.select_day(GLib.DateTime.new_utc(current.year, current.month, current.day, 12, 0, 0))
-        self.sync_date_entry()
+        self.update_picker(current)
         if self.mode == "day":
-            self.period.set_label(f"{current:%d.%m.%Y}")
+            self.period.set_label(format_numeric_date(current))
             self.body.append(self.day_list(current))
         elif self.mode == "week":
             days = week_days(current)
             first, last = next(day for day in days if day), next(day for day in reversed(days) if day)
-            self.period.set_label(f"{first:%d.%m.%Y} – {last:%d.%m.%Y}")
+            self.period.set_label(f"{format_numeric_date(first)} – {format_numeric_date(last)}")
             self.body.append(self.grid(days, weekly=True))
         elif self.mode == "month":
-            self.period.set_label(f"{MONTHS[current.month - 1]} {current.year}")
+            self.period.set_label(tr("{month} {year}").format(
+                month=tr(MONTHS[current.month - 1]), year=current.year,
+            ))
             self.body.append(self.grid(month_days(current.year, current.month)))
         else:
             self.period.set_label(str(current.year))
@@ -183,18 +208,21 @@ class CalendarPage(Gtk.Box):
             for month, title in enumerate(MONTHS, 1):
                 card = box(spacing=6)
                 card.add_css_class("calendar-month")
-                card.append(label(title, "heading"))
+                card.append(label(tr(title), "heading"))
                 card.append(self.grid(month_days(current.year, month), compact=True))
                 months.append(card)
             self.body.append(months)
 
+    def add_weekdays(self, grid):
+        for column, title in enumerate(WEEKDAYS):
+            weekday = label(tr(title), "dim-label")
+            weekday.set_xalign(0.5)
+            grid.attach(weekday, column, 0, 1, 1)
+
     def grid(self, days, *, compact=False, weekly=False):
         grid = Gtk.Grid(column_homogeneous=True, hexpand=True, column_spacing=2 if compact else 6,
                         row_spacing=2 if compact else 6)
-        for column, title in enumerate(WEEKDAYS):
-            weekday = label(title, "dim-label")
-            weekday.set_xalign(0.5)
-            grid.attach(weekday, column, 0, 1, 1)
+        self.add_weekdays(grid)
         for index, day in enumerate(days):
             if day is not None:
                 grid.attach(self.day_cell(day, compact, weekly), index % 7, index // 7 + 1, 1, 1)
@@ -202,9 +230,9 @@ class CalendarPage(Gtk.Box):
 
     def day_cell(self, day, compact, weekly):
         events = self.events_for(day)
-        day_label = f"{day:%d.%m.%Y}"
+        day_label = format_numeric_date(day)
         if events:
-            day_label += f" · Liczba wydarzeń: {len(events)}"
+            day_label += ngettext(" · Liczba wydarzeń: {count}", len(events)).format(count=len(events))
         date_button = button(str(day.day), lambda: self.select(day, day_view=True), "flat")
         date_button.set_tooltip_text(day_label)
         date_button.update_property([Gtk.AccessibleProperty.LABEL], [day_label])
@@ -225,7 +253,7 @@ class CalendarPage(Gtk.Box):
         cell.append(date_button)
         previews = events if weekly else events[:PREVIEW_LIMIT]
         for event in previews:
-            title = event["title"] or TYPES[event["type"]]
+            title = event["title"] or tr(TYPES[event["type"]])
             caption = f'{event["year"]} · {title}'
             preview = button(caption, lambda eid=event["id"]: self.win.event_detail(eid), "flat")
             preview.add_css_class("calendar-event")
@@ -238,23 +266,23 @@ class CalendarPage(Gtk.Box):
         if len(events) > len(previews):
             extra = button(f"+{len(events) - len(previews)}", lambda: self.select(day, day_view=True), "flat")
             extra.add_css_class("calendar-event")
-            extra.set_tooltip_text("Pokaż wszystkie wydarzenia")
-            extra.update_property([Gtk.AccessibleProperty.LABEL], ["Pokaż wszystkie wydarzenia"])
+            extra.set_tooltip_text(tr("Pokaż wszystkie wydarzenia"))
+            extra.update_property([Gtk.AccessibleProperty.LABEL], [tr("Pokaż wszystkie wydarzenia")])
             cell.append(extra)
         return cell
 
     def day_list(self, day):
         events = self.events_for(day)
         if not events:
-            return Adw.StatusPage(icon_name="x-office-calendar-symbolic", title="Brak wydarzeń tego dnia")
+            return Adw.StatusPage(icon_name="x-office-calendar-symbolic", title=tr("Brak wydarzeń tego dnia"))
         result = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         result.add_css_class("boxed-list")
         for event in events:
             when = date(event["year"], event["month"], event["day"])
-            subtitle = f"{when:%d.%m.%Y}"
+            subtitle = format_numeric_date(when)
             if event["place"]:
                 subtitle += f' · {event["place"]}'
-            row = Adw.ActionRow(title=event["title"] or TYPES[event["type"]], subtitle=subtitle,
+            row = Adw.ActionRow(title=event["title"] or tr(TYPES[event["type"]]), subtitle=subtitle,
                                 use_markup=False, activatable=True)
             row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
             row.connect("activated", lambda _row, eid=event["id"]: self.win.event_detail(eid))

@@ -356,7 +356,7 @@ class DocumentWindowTests(unittest.TestCase):
 
     def test_recent_menu_distinguishes_duplicate_names_and_uses_window_open_flow(self):
         self.create_archive()
-        other = self.path.parent / "kopie" / self.path.name
+        other = self.path.parent / "kopie_rodziny" / self.path.name
         other.parent.mkdir()
         document = Documents().open()
         document.store.save_person("Jan")
@@ -373,7 +373,7 @@ class DocumentWindowTests(unittest.TestCase):
         entries = self.recent_entries(window)
         self.assertEqual(
             [label for label, _target in entries],
-            [f"{self.path.name} · {path.parent}" for path in (self.path, other)],
+            [f"{self.path.name} · {path.parent}".replace("_", "__") for path in (self.path, other)],
         )
         _label, target = entries[1]
         window.activate_action("win.open-recent", target)

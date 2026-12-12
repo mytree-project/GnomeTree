@@ -1,11 +1,10 @@
-import gettext
 import sqlite3
 from zipfile import BadZipFile
 
 from ..dates import KINDS, GeneDate, Point, possible_parent_age
+from ..i18n import gettext as tr
 from .gtk import Adw, Gio, GLib, Gtk, Pango
 
-_ = gettext.gettext
 ERRORS = (ValueError, OSError, sqlite3.Error, BadZipFile, KeyError, GLib.Error, RuntimeError, EOFError)
 
 
@@ -20,7 +19,7 @@ def box(vertical=True, spacing=8, margin=0):
 
 
 def label(value, style=None, wrap=False):
-    w = Gtk.Label(label=_(value), xalign=0, wrap=wrap)
+    w = Gtk.Label(label=value, xalign=0, wrap=wrap)
     if style:
         w.add_css_class(style)
     return w
@@ -28,9 +27,9 @@ def label(value, style=None, wrap=False):
 
 def button(title, fn, style=None, icon=None):
     w = (
-        Gtk.Button(label=_(title))
+        Gtk.Button(label=title)
         if icon is None
-        else Gtk.Button(icon_name=icon, tooltip_text=_(title))
+        else Gtk.Button(icon_name=icon, tooltip_text=title)
     )
     if style:
         w.add_css_class(style)
@@ -51,7 +50,7 @@ def clear(w):
 
 
 def combo(values, index=0):
-    w = Gtk.DropDown.new_from_strings([_(s) for s in values])
+    w = Gtk.DropDown.new_from_strings(list(values))
     w.set_selected(index)
     return w
 
@@ -94,13 +93,13 @@ def section(parent, title, *, action=None, end_action=None):
 
 
 class Dialog:
-    def __init__(self, win, title, width=720, height=780, dismiss="Anuluj"):
+    def __init__(self, win, title, width=720, height=780, dismiss=None):
         self.win = win
-        self.dialog = Adw.Dialog(title=_(title), content_width=width, content_height=height)
+        self.dialog = Adw.Dialog(title=title, content_width=width, content_height=height)
         frame = Adw.ToolbarView()
         self.dialog.set_child(frame)
         self.header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
-        self.header.pack_start(button(dismiss, self.close, "flat"))
+        self.header.pack_start(button(dismiss or tr("Anuluj"), self.close, "flat"))
         frame.add_top_bar(self.header)
         self.body = box(margin=18, spacing=8)
         frame.set_content(scroll(self.body))
@@ -111,7 +110,7 @@ class Dialog:
     def close(self):
         self.dialog.close()
 
-    def save(self, fn, caption="Zapisz"):
+    def save(self, fn, caption=None):
         def submit():
             try:
                 fn()
@@ -121,7 +120,7 @@ class Dialog:
                 return
             self.close()
 
-        save_button = button(caption, submit, "suggested-action")
+        save_button = button(caption or tr("Zapisz"), submit, "suggested-action")
         self.header.pack_end(save_button)
         return save_button
 
@@ -132,7 +131,7 @@ class Dialog:
 
 def choose(win, title, lookup, picked):
     d = Dialog(win, title, 560, 680)
-    search = Gtk.SearchEntry(placeholder_text=_("Szukaj…"))
+    search = Gtk.SearchEntry(placeholder_text=tr("Szukaj…"))
     d.body.append(search)
     results = box(spacing=3)
     d.body.append(results)
@@ -150,9 +149,9 @@ def choose(win, title, lookup, picked):
             w.get_child().set_ellipsize(Pango.EllipsizeMode.END)
             results.append(w)
         if not items:
-            results.append(label("Brak wyników", "dim-label"))
+            results.append(label(tr("Brak wyników"), "dim-label"))
         elif len(items) > limit:
-            results.append(button("Pokaż więcej", lambda: refresh(limit=limit + 80)))
+            results.append(button(tr("Pokaż więcej"), lambda: refresh(limit=limit + 80)))
 
     search.connect("search-changed", refresh)
     refresh()
@@ -177,13 +176,13 @@ def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None, includ
             and possible_parent_age(births.get(p["id"]), child_birth)
         ]
 
-    choose(win, "Wybierz osobę", lookup, picked)
+    choose(win, tr("Wybierz osobę"), lookup, picked)
 
 
 def confirm(win, title, message, action, fn):
-    d = Adw.AlertDialog(heading=_(title), body=message)
-    d.add_response("cancel", _("Anuluj"))
-    d.add_response("ok", _(action))
+    d = Adw.AlertDialog(heading=title, body=message)
+    d.add_response("cancel", tr("Anuluj"))
+    d.add_response("ok", action)
     d.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
     d.set_default_response("cancel")
     d.set_close_response("cancel")
@@ -192,10 +191,10 @@ def confirm(win, title, message, action, fn):
 
 
 def choose_file(win, title, fn, save=False, patterns=(), *, finished=None):
-    dialog = Gtk.FileDialog(title=_(title), modal=True)
+    dialog = Gtk.FileDialog(title=title, modal=True)
     if patterns:
         file_filter = Gtk.FileFilter()
-        file_filter.set_name(_(title))
+        file_filter.set_name(title)
         for pattern in patterns:
             file_filter.add_pattern(pattern)
         filters = Gio.ListStore.new(Gtk.FileFilter)
@@ -233,23 +232,23 @@ def choose_file(win, title, fn, save=False, patterns=(), *, finished=None):
 class DateInput:
     def __init__(self, parent, caption, value=GeneDate()):
         parent.append(label(caption, "caption-heading"))
-        self.mode = combo(KINDS.values(), list(KINDS).index(value.kind))
+        self.mode = combo(map(tr, KINDS.values()), list(KINDS).index(value.kind))
         parent.append(self.mode)
         self.rows = []
         self.fields = []
         for point in (value.start, value.end):
             row = box(False, 5)
             fields = []
-            for key, title, width in (("year", "Rok", 6), ("month", "Miesiąc", 6), ("day", "Dzień", 5)):
+            for key, title, width in (("year", tr("Rok"), 6), ("month", tr("Miesiąc"), 6), ("day", tr("Dzień"), 5)):
                 n = getattr(point, key, None)
                 field = Gtk.Entry(
-                    placeholder_text=_(title),
+                    placeholder_text=title,
                     width_chars=width,
                     max_width_chars=width,
                     text=str(n) if n is not None else "",
                     input_purpose=Gtk.InputPurpose.DIGITS,
                 )
-                field.set_tooltip_text(_(title))
+                field.set_tooltip_text(title)
                 row.append(field)
                 fields.append(field)
             parent.append(row)
@@ -269,9 +268,9 @@ class DateInput:
             try:
                 nums = [int(f.get_text()) if f.get_text().strip() else None for f in fields]
             except ValueError:
-                raise ValueError(_("Wprowadź rok, miesiąc i dzień cyframi.")) from None
+                raise ValueError(tr("Wprowadź rok, miesiąc i dzień cyframi.")) from None
             if nums[0] is None:
-                raise ValueError(_("Podaj rok albo wybierz datę nieznaną."))
+                raise ValueError(tr("Podaj rok albo wybierz datę nieznaną."))
             return Point(*nums)
 
         return GeneDate(

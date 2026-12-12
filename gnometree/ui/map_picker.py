@@ -3,6 +3,7 @@ import gi
 gi.require_version("Shumate", "1.0")
 from gi.repository import Shumate
 
+from ..i18n import gettext as tr
 from .gtk import Gtk
 from .widgets import Dialog, label
 
@@ -28,9 +29,9 @@ class MapPicker(Dialog):
         self.marker.set_child(Gtk.Image(icon_name="mark-location-symbolic", pixel_size=32))
         self.marker.add_css_class("accent")
         layer.add_marker(self.marker)
-        self.body.append(label("Kliknij miejsce na mapie, a potem zatwierdź wybór.", wrap=True))
+        self.body.append(label(tr("Kliknij miejsce na mapie, a potem zatwierdź wybór."), wrap=True))
         if shared:
-            self.body.append(label("Zmiana dotyczy wszystkich wydarzeń w tym miejscu.", "dim-label", True))
+            self.body.append(label(tr("Zmiana dotyczy wszystkich wydarzeń w tym miejscu."), "dim-label", True))
         self.caption = label("")
         self.body.append(self.caption)
         self.body.append(self.map)
@@ -42,7 +43,7 @@ class MapPicker(Dialog):
         click.connect("pressed", self.start_pick)
         click.connect("released", self.pick, surface)
         surface.add_controller(click)
-        self.save_button = self.save(lambda: picked(self.coordinates), "Użyj tego położenia")
+        self.save_button = self.save(lambda: picked(self.coordinates), tr("Użyj tego położenia"))
         if initial is None:
             self.viewport.set_location(52.0, 19.0)
             self.viewport.set_zoom_level(5)

@@ -10,13 +10,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from .database import MIGRATIONS, migrate, sync_directory
 from .dates import GeneDate
+from .i18n import gettext as tr
 from .media import MEDIA_DIGESTS, managed_path
 
 
 def outside(store, location):
     path = Path(location).resolve()
     if path == store.root.parent / (store.root.name + ".lock") or path.is_relative_to(store.root):
-        raise ValueError("Wybierz plik poza katalogiem danych aplikacji.")
+        raise ValueError(tr("Wybierz plik poza katalogiem danych aplikacji."))
     return path
 
 
@@ -63,7 +64,7 @@ def restore(store, source):
                 check.execute("PRAGMA synchronous=EXTRA")
                 version = check.execute("PRAGMA user_version").fetchone()[0]
                 if not 1 <= version <= len(MIGRATIONS):
-                    raise ValueError("Nieobsługiwana wersja kopii zapasowej.")
+                    raise ValueError(tr("Nieobsługiwana wersja kopii zapasowej."))
 
                 def schema(conn):
                     return {
@@ -77,14 +78,14 @@ def restore(store, source):
                 try:
                     migrate(expected, version)
                     if schema(check) != schema(expected):
-                        raise ValueError("Schemat kopii nie odpowiada archiwum GnomeTree.")
+                        raise ValueError(tr("Schemat kopii nie odpowiada archiwum GnomeTree."))
                 finally:
                     expected.close()
                 if (
                     check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
                     or check.execute("PRAGMA foreign_key_check").fetchone()
                 ):
-                    raise ValueError("Kopia zawiera niespójne dane.")
+                    raise ValueError(tr("Kopia zawiera niespójne dane."))
                 check.row_factory = sqlite3.Row
                 for row in check.execute("SELECT * FROM genealogical_date"):
                     GeneDate.from_row(row)
@@ -94,7 +95,7 @@ def restore(store, source):
                     unpack("media/" + digest, path)
                     with path.open("rb") as f:
                         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
-                            raise ValueError("Suma kontrolna pliku nie zgadza się z kopią.")
+                            raise ValueError(tr("Suma kontrolna pliku nie zgadza się z kopią."))
             finally:
                 check.close()
         sync_directory(stage / "media")

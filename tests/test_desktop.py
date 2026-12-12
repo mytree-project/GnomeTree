@@ -15,6 +15,7 @@ from gnometree import backup
 from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES, name
+from gnometree.i18n import get_language, set_language
 from gnometree.places import Place
 from gnometree.preferences import Preferences
 from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
@@ -543,6 +544,54 @@ class Desktop(unittest.TestCase):
         form.dates["birth"].fields[0][2].set_text("")
         click(form.dialog, "Zapisz")
         self.assertEqual(self.w.canvas.card(self.s.home)[:2], ("Ewa Próbna", ["ur. luty 1890"]))
+
+    def test_language_preference_is_applied_after_restart_without_editing_archive(self):
+        self.addCleanup(set_language, get_language())
+        self.w.preferences = Preferences(Path(self.temp.name) / "preferences.json")
+        pid = self.s.save_person("Drzewo", "Nazwisko", "Notatki")
+        self.s.set_vital(pid, "birth", GeneDate("exact", Point(1850, 5, 12)), "Miejsce")
+        archive = list(self.s.db.iterdump())
+
+        self.w.lookup_action("preferences").activate(None)
+        pump()
+        dialog = self.w.preferences_dialog
+        self.assertEqual(dialog.get_title(), "Ustawienia")
+        dialog.language.set_selected(1)
+        self.assertEqual(Preferences(self.w.preferences.path).values["language"], "en")
+        self.assertEqual(dialog.get_title(), "Ustawienia")
+        dialog.close()
+        pump()
+
+        # Initialize another application view with the language read on startup.
+        set_language(Preferences(self.w.preferences.path).values["language"])
+        window = Window(self.app, self.s)
+        self.addCleanup(window.destroy)
+        window.preferences = Preferences(self.w.preferences.path)
+        window.present()
+        pump()
+        self.assertEqual(window.stack.get_page(window.stack.get_child_by_name("tree")).get_title(), "Tree")
+        self.assertEqual(window.canvas.card(pid)[:2], ("Drzewo Nazwisko", ["b. May 12, 1850"]))
+        window.person_form(pid)
+        form = window.get_visible_dialog()
+        self.assertEqual(form.get_title(), "Edit person")
+        self.assertTrue(any(isinstance(widget, Gtk.Entry) and widget.get_text() == "Drzewo"
+                            for widget in descendants(form)))
+        form.close()
+        window.stack.set_visible_child_name("calendar")
+        page = window.calendar_page
+        page.date_entry.set_text("05/12/1850")
+        page.jump()
+        self.assertEqual(page.selected, date(1850, 5, 12))
+        self.assertEqual(page.period.get_label(), "May 1850")
+        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "1850 · Birth"
+                            for widget in descendants(page.body)))
+        window.lookup_action("preferences").activate(None)
+        self.assertEqual(window.preferences_dialog.get_title(), "Preferences")
+        self.assertEqual(window.preferences_dialog.language.get_selected(), 1)
+        window.preferences_dialog.language.set_selected(0)
+        self.assertEqual(Preferences(self.w.preferences.path).values["language"], "pl")
+        self.assertEqual(window.preferences_dialog.get_title(), "Preferences")
+        self.assertEqual(list(self.s.db.iterdump()), archive)
 
     def test_tree_preferences_apply_to_colors_and_next_focus_without_editing_archive(self):
         people = [self.s.save_person(f"Osoba {index}", sex="male") for index in range(7)]

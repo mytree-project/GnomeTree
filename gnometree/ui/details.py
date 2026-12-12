@@ -4,6 +4,7 @@ import cairo
 
 from ..dates import GeneDate
 from ..family import SEX, TYPES, name, person_initials
+from ..i18n import gettext as tr
 from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk, Pango
 from .library import media_tile
@@ -33,14 +34,14 @@ def place_link(win, event, on_click=None):
     link.add_css_class("person-link")
     link.get_child().set_xalign(0)
     link.get_child().set_wrap(True)
-    link.set_tooltip_text("Pokaż miejsce na mapie")
+    link.set_tooltip_text(tr("Pokaż miejsce na mapie"))
     return link
 
 
 def date_and_place(win, event):
     row = box(False, 4)
     row.add_css_class("profile-date-place")
-    date = label(str(GeneDate.from_row(event)) or "Data nieznana", "caption-heading", True)
+    date = label(str(GeneDate.from_row(event)) or tr("Data nieznana"), "caption-heading", True)
     row.append(date)
     if event["place"]:
         place = place_link(win, event)
@@ -79,7 +80,7 @@ def timeline_marker(date_row, first, last, birth_known, death_known, dot):
 
 def timeline_event(win, pid, event, child, open_person=None):
     kind = event["type"]
-    title = "Narodziny dziecka" if child else TYPES[kind]
+    title = tr("Narodziny dziecka") if child else tr(TYPES[kind])
     if kind == "custom" and event["title"]:
         title = event["title"]
     row = box(spacing=2)
@@ -150,7 +151,7 @@ class PersonProfile:
             body.append(avatar)
         else:
             portrait = Gtk.Overlay(child=self.portrait_menu(pid, p, avatar))
-            close = button("Zamknij profil", lambda: win.inspect(None), "flat", "window-close-symbolic")
+            close = button(tr("Zamknij profil"), lambda: win.inspect(None), "flat", "window-close-symbolic")
             close.set_halign(Gtk.Align.END)
             close.set_valign(Gtk.Align.START)
             portrait.add_overlay(close)
@@ -163,29 +164,29 @@ class PersonProfile:
         actions.set_halign(Gtk.Align.CENTER)
         actions.set_homogeneous(True)
         if not self.expanded:
-            more = button("Pokaż więcej", lambda: win.person_detail(pid), "flat", "system-search-symbolic")
-            edit = button("Edytuj osobę", lambda: win.person_form(pid), "flat", "document-edit-symbolic")
+            more = button(tr("Pokaż więcej"), lambda: win.person_detail(pid), "flat", "system-search-symbolic")
+            edit = button(tr("Edytuj osobę"), lambda: win.person_form(pid), "flat", "document-edit-symbolic")
             for action in (more, edit):
                 action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
                 actions.append(action)
-        focus = button("Pokaż na drzewie", lambda: win.focus_person(pid), "flat")
+        focus = button(tr("Pokaż na drzewie"), lambda: win.focus_person(pid), "flat")
         focus.set_tooltip_text(focus.get_label())
         focus.add_css_class("image-button")
         target = Gtk.DrawingArea(content_width=16, content_height=16)
         target.set_draw_func(draw_focus_icon)
         focus.set_child(target)
-        home = button("Ustaw jako osobę wyróżnioną", lambda: win.set_home(pid), "flat", "user-home-symbolic")
+        home = button(tr("Ustaw jako osobę wyróżnioną"), lambda: win.set_home(pid), "flat", "user-home-symbolic")
         home.set_sensitive(s.home != pid)
         for action in (focus, home):
             action.update_property([Gtk.AccessibleProperty.LABEL], [action.get_tooltip_text()])
             actions.append(action)
         body.append(actions)
         if self.expanded:
-            body.append(label("Płeć · " + SEX[p["sex"]], wrap=True))
+            body.append(label(tr("Płeć · ") + tr(SEX[p["sex"]]), wrap=True))
         if p["married_surname"]:
-            body.append(label("Nazwisko po ślubie · " + p["married_surname"], wrap=True))
+            body.append(label(tr("Nazwisko po ślubie · ") + p["married_surname"], wrap=True))
         birth, death = (s.vital(pid, kind) for kind in ("birth", "death"))
-        for v, title in ((birth, "Narodziny"), (death, "Śmierć")):
+        for v, title in ((birth, tr("Narodziny")), (death, tr("Śmierć"))):
             if v:
                 section(body, title)
                 body.append(date_and_place(win, v))
@@ -193,30 +194,30 @@ class PersonProfile:
         if not self.expanded:
             groups.pop("Rodzeństwo", None)
         if any(groups.values()):
-            section(body, "Relacje rodzinne")
+            section(body, tr("Relacje rodzinne"))
         for group, ids in groups.items():
             if ids:
-                body.append(label(group, "caption-heading"))
+                body.append(label(tr(group), "caption-heading"))
                 for other in ids:
                     body.append(person_link(win, other, self.open_person))
         if p["notes"]:
-            section(body, "Notatki")
+            section(body, tr("Notatki"))
             body.append(label(p["notes"], wrap=True))
         if self.expanded:
-            section(body, "Fotografie i dokumenty")
+            section(body, tr("Fotografie i dokumenty"))
             linked_media = s.rows(
                 "SELECT m.id,m.name,m.type FROM person_media l JOIN media m ON m.id=l.media_id "
                 "WHERE l.person_id=? ORDER BY m.name,m.id",
                 (pid,),
             )
             body.append(media_gallery(win, linked_media, win.medium))
-        add_event = button("Dodaj wydarzenie", lambda: EventForm(win, pid).open(), "flat", "list-add-symbolic")
+        add_event = button(tr("Dodaj wydarzenie"), lambda: EventForm(win, pid).open(), "flat", "list-add-symbolic")
         add_event.update_property([Gtk.AccessibleProperty.LABEL], [add_event.get_tooltip_text()])
-        section(body, "Linia życia", end_action=add_event)
+        section(body, tr("Linia życia"), end_action=add_event)
         body.append(self.timeline(pid, birth, death))
         hidden = s.timeline(pid, hidden=True)
         if hidden:
-            section(body, "Wydarzenia poza linią życia")
+            section(body, tr("Wydarzenia poza linią życia"))
             for event, child in hidden:
                 entry = box(spacing=2)
                 entry.append(date_and_place(win, event))
@@ -237,10 +238,10 @@ class PersonProfile:
     def portrait_menu(self, pid, person, avatar):
         win = self.win
         menu = Gtk.MenuButton(
-            child=avatar, has_frame=False, halign=Gtk.Align.CENTER, tooltip_text="Zdjęcie profilowe"
+            child=avatar, has_frame=False, halign=Gtk.Align.CENTER, tooltip_text=tr("Zdjęcie profilowe")
         )
         menu.add_css_class("circular")
-        menu.update_property([Gtk.AccessibleProperty.LABEL], ["Zdjęcie profilowe"])
+        menu.update_property([Gtk.AccessibleProperty.LABEL], [tr("Zdjęcie profilowe")])
         actions = box(spacing=2, margin=6)
         popover = Gtk.Popover(child=actions, position=Gtk.PositionType.BOTTOM)
         menu.set_popover(popover)
@@ -254,17 +255,17 @@ class PersonProfile:
 
         def from_file():
             popover.popdown()
-            choose_file(win, "Wybierz zdjęcie", picked)
+            choose_file(win, tr("Wybierz zdjęcie"), picked)
 
         def detach():
             popover.popdown()
             win.lib.portrait(pid, None)
             win.changed(pid)
 
-        actions.append(button("Z biblioteki", from_library, "flat"))
-        actions.append(button("Z pliku", from_file, "flat"))
+        actions.append(button(tr("Z biblioteki"), from_library, "flat"))
+        actions.append(button(tr("Z pliku"), from_file, "flat"))
         if person["portrait"]:
-            actions.append(button("Odłącz", lambda: win.guarded(detach), "flat"))
+            actions.append(button(tr("Odłącz"), lambda: win.guarded(detach), "flat"))
         return menu
 
     def crop_portrait(self, pid, person, value):
@@ -274,8 +275,8 @@ class PersonProfile:
         crop = PortraitCrop()
         crop.load(path, existing if value == person["portrait"] else (0.5, 0.5, 1))
         if crop.pix is None:
-            raise ValueError("Nie udało się otworzyć zdjęcia.")
-        editor = Dialog(win, "Zdjęcie profilowe", 560, 350)
+            raise ValueError(tr("Nie udało się otworzyć zdjęcia."))
+        editor = Dialog(win, tr("Zdjęcie profilowe"), 560, 350)
         editor.body.append(crop)
 
         def save():
@@ -318,7 +319,7 @@ class PersonProfile:
 
 def media_gallery(win, linked_media, open_medium):
     if not linked_media:
-        return label("Brak powiązanych mediów", "dim-label")
+        return label(tr("Brak powiązanych mediów"), "dim-label")
     cards = Gtk.FlowBox(
         selection_mode=Gtk.SelectionMode.NONE,
         homogeneous=True,
@@ -337,10 +338,10 @@ def media_gallery(win, linked_media, open_medium):
 
 class PersonDetails(Dialog):
     def __init__(self, win, pid):
-        super().__init__(win, "", dismiss="Zamknij")
+        super().__init__(win, "", dismiss=tr("Zamknij"))
         self.pid = pid
         self.profile = PersonProfile(win, expanded=True)
-        edit = button("Edytuj osobę", lambda: win.person_form(self.pid), "flat", "document-edit-symbolic")
+        edit = button(tr("Edytuj osobę"), lambda: win.person_form(self.pid), "flat", "document-edit-symbolic")
         edit.update_property([Gtk.AccessibleProperty.LABEL], [edit.get_tooltip_text()])
         self.header.pack_end(edit)
         self.refresh()
@@ -365,13 +366,13 @@ class EventDetails(Dialog):
     def __init__(self, win, eid):
         s = win.store
         e = s.event(eid)
-        super().__init__(win, e["title"] or TYPES[e["type"]], dismiss="Zamknij")
-        self.body.append(label(str(GeneDate.from_row(e)) or "Data nieznana", "title-3", True))
+        super().__init__(win, e["title"] or tr(TYPES[e["type"]]), dismiss=tr("Zamknij"))
+        self.body.append(label(str(GeneDate.from_row(e)) or tr("Data nieznana"), "title-3", True))
         if e["place"]:
             self.body.append(place_link(win, e, self.close))
         if e["description"]:
             self.body.append(label(e["description"], wrap=True))
-        section(self.body, "Uczestnicy")
+        section(self.body, tr("Uczestnicy"))
         people = s.participants(eid)
 
         def member(pid):
@@ -381,7 +382,7 @@ class EventDetails(Dialog):
         for pid, role in people.items():
             self.body.append(person_link(win, pid, member))
             if role in ("subject", "spouse"):
-                self.body.append(label("Małżonek" if role == "spouse" else "Osoba główna", "dim-label"))
+                self.body.append(label(tr("Małżonek") if role == "spouse" else tr("Osoba główna"), "dim-label"))
 
         def add(mid):
             win.lib.assign(mid, "event", eid)
@@ -392,13 +393,13 @@ class EventDetails(Dialog):
         def choose_medium():
             choose(
                 win,
-                "Wybierz medium",
+                tr("Wybierz medium"),
                 lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
                 lambda mid: win.guarded(lambda: add(mid)),
             )
 
-        add_button = button("Powiąż medium", choose_medium, "flat", "list-add-symbolic")
-        section(self.body, "Fotografie i dokumenty", action=add_button)
+        add_button = button(tr("Powiąż medium"), choose_medium, "flat", "list-add-symbolic")
+        section(self.body, tr("Fotografie i dokumenty"), action=add_button)
 
         def medium(mid):
             self.close()
@@ -423,15 +424,15 @@ class EventDetails(Dialog):
         def confirm_delete():
             confirm(
                 win,
-                "Usunąć wydarzenie?",
-                f"Wpis zniknie z linii życia uczestników ({len(people)}) i utraci powiązania z mediami. "
-                "Usunięcie małżeństwa usuwa również wynikającą z niego relację.",
-                "Usuń",
+                tr("Usunąć wydarzenie?"),
+                tr("Wpis zniknie z linii życia uczestników ({count}) i utraci powiązania z mediami. "
+                  "Usunięcie małżeństwa usuwa również wynikającą z niego relację.").format(count=len(people)),
+                tr("Usuń"),
                 delete,
             )
 
-        delete_button = button("Usuń wydarzenie", confirm_delete, "flat", "edit-delete-symbolic")
-        edit_button = button("Edytuj wydarzenie", edit, "flat", "document-edit-symbolic")
+        delete_button = button(tr("Usuń wydarzenie"), confirm_delete, "flat", "edit-delete-symbolic")
+        edit_button = button(tr("Edytuj wydarzenie"), edit, "flat", "document-edit-symbolic")
         self.header.pack_end(delete_button)
         self.header.pack_end(edit_button)
         for action in (add_button, edit_button, delete_button):

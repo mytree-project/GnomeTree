@@ -19,13 +19,13 @@ class PreferencesTests(unittest.TestCase):
         defaults = {
             "color_by_sex": True, "shade_deceased": True, "vertical_depth": 3,
             "hourglass_ancestors": 3, "hourglass_descendants": 3,
-            "ancestor_rings": 3, "descendant_rings": 3,
+            "ancestor_rings": 3, "descendant_rings": 3, "language": "pl",
         }
         self.assertEqual(preferences.values, defaults)
         custom = {
             "color_by_sex": False, "shade_deceased": False, "vertical_depth": 0,
             "hourglass_ancestors": 4, "hourglass_descendants": 2,
-            "ancestor_rings": 7, "descendant_rings": 8,
+            "ancestor_rings": 7, "descendant_rings": 8, "language": "en",
         }
         preferences.save(custom)
         self.assertEqual(Preferences(self.path).values, custom)
@@ -37,12 +37,15 @@ class PreferencesTests(unittest.TestCase):
         self.path.write_text(json.dumps({
             "color_by_sex": 0, "shade_deceased": False, "vertical_depth": True,
             "hourglass_ancestors": -1, "hourglass_descendants": 21,
-            "ancestor_rings": 8, "descendant_rings": 2.5,
+            "ancestor_rings": 8, "descendant_rings": 2.5, "language": ["en"],
         }), encoding="utf-8")
         values = Preferences(self.path).values
         self.assertIs(values["color_by_sex"], True)
         self.assertIs(values["shade_deceased"], False)
-        self.assertTrue(all(values[key] == 3 for key in values if key not in ("color_by_sex", "shade_deceased")))
+        self.assertEqual(values["language"], "pl")
+        for key in ("vertical_depth", "hourglass_ancestors", "hourglass_descendants", "ancestor_rings",
+                    "descendant_rings"):
+            self.assertEqual(values[key], 3, key)
 
     def test_failed_write_preserves_previous_preferences(self):
         preferences = Preferences(self.path)

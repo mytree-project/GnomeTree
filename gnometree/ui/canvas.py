@@ -8,6 +8,7 @@ import cairo
 
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, name, person_initials
+from ..i18n import gettext as tr
 from ..tree import (
     ANCESTORS, DESCENDANTS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
     branch_relatives, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
@@ -465,10 +466,10 @@ class TreeCanvas(Gtk.DrawingArea):
     def date_lines(self, pid):
         if pid not in self.vital_labels:
             lines = []
-            for key, sign in (("birth", "ur."), ("death", "zm.")):
+            for key, sign in (("birth", tr("ur.")), ("death", tr("zm."))):
                 v = self.win.store.vital(pid, key)
                 if v and (v["year"] is not None or key == "death"):
-                    lines.append(sign + " " + (str(GeneDate.from_row(v)) or "data nieznana"))
+                    lines.append(sign + " " + (str(GeneDate.from_row(v)) or tr("data nieznana")))
             self.vital_labels[pid] = lines
         return self.vital_labels[pid]
 
@@ -776,24 +777,26 @@ class TreeCanvas(Gtk.DrawingArea):
         node, kind = self.target(x, y)
         if node is not None:
             labels = {
-                **ACTIONS, "expand": "Rozwiń gałąź",
-                "add": "Zamknij akcje" if node == self.add_owner else "Dodaj krewnego",
+                **ACTIONS, "expand": tr("Rozwiń gałąź"),
+                "add": tr("Zamknij akcje") if node == self.add_owner else tr("Dodaj krewnego"),
             }
             if kind == "card":
                 pid = self.scene.person_id(node) if self.scene else node
                 title, _initials = self.person_labels[pid]
-                t.set_text("\n".join([title, f"Płeć: {SEX[self.sexes[pid]]}", *self.date_lines(pid)]))
+                sex = tr("Płeć: {sex}").format(sex=tr(SEX[self.sexes[pid]]))
+                t.set_text("\n".join([title, sex, *self.date_lines(pid)]))
             elif kind == "more":
                 families = [
                     f"{label} ({len(people[node])})"
                     for label, people in (
-                        ("rodzeństwo", self.scene.hidden_siblings), ("dzieci", self.scene.hidden_children)
+                        (tr("rodzeństwo"), self.scene.hidden_siblings), (tr("dzieci"), self.scene.hidden_children)
                     )
                     if node in people
                 ]
-                t.set_text("Pokaż " + (" i ".join(families) if families else "dalsze powiązania"))
+                t.set_text(tr("Pokaż {relatives}").format(relatives=tr(" i ").join(families))
+                           if families else tr("Pokaż dalsze powiązania"))
             else:
-                t.set_text(labels[kind])
+                t.set_text(tr(labels[kind]))
         return node is not None
 
     def toggle_branch(self, pid):
@@ -856,7 +859,7 @@ class TreeCanvas(Gtk.DrawingArea):
             nav = self.win.nav
             buttons = []
             if branch_relatives(self.graph, nav.center, pid):
-                title = "Rozwiń gałąź" if pid in self.scene.collapsed else "Zwiń gałąź"
+                title = tr("Rozwiń gałąź") if pid in self.scene.collapsed else tr("Zwiń gałąź")
                 buttons.append(button(title, lambda: self.toggle_branch(pid), "flat"))
             if any(anchor == pid for anchor, _ in nav.revealed):
                 def hide_family():
@@ -864,7 +867,7 @@ class TreeCanvas(Gtk.DrawingArea):
                     nav.hide_family(pid)
                     self.queue_draw()
 
-                buttons.append(button("Ukryj dodane karty", hide_family, "flat"))
+                buttons.append(button(tr("Ukryj dodane karty"), hide_family, "flat"))
             if buttons:
                 self.show_menu(x, y, buttons)
         elif kind == "card":

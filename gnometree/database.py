@@ -4,6 +4,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from .i18n import gettext as tr
+
 
 def data_root():
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "gnometree"
@@ -26,7 +28,7 @@ MIGRATIONS = (
 def migrate(connection, target=len(MIGRATIONS)):
     version = connection.execute("PRAGMA user_version").fetchone()[0]
     if not 0 <= version <= target <= len(MIGRATIONS):
-        raise ValueError("Archiwum wymaga nowszej wersji GnomeTree.")
+        raise ValueError(tr("Archiwum wymaga nowszej wersji GnomeTree."))
     for number, name in enumerate(MIGRATIONS[version:target], version + 1):
         script = Path(__file__).with_name(name).read_text()
         rebuilds_person = name == "003-person-portrait.sql"
@@ -55,7 +57,7 @@ class Database:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             self.lock.close()
-            raise ValueError("To archiwum jest otwarte w innej instancji aplikacji.") from None
+            raise ValueError(tr("To archiwum jest otwarte w innej instancji aplikacji.")) from None
         self.rollback_actions = []
         self.commit_actions = []
         self.previous = self.root.with_name(self.root.name + ".restore-old")

@@ -1,4 +1,4 @@
-from gettext import gettext
+from ..i18n import gettext as tr
 
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
@@ -26,8 +26,8 @@ from .widgets import (
 class WeddingFields(Gtk.Box):
     def __init__(self, win):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.date = DateInput(self, "Data ślubu", GeneDate())
-        self.place = PlaceInput(self, win, "Miejsce ślubu")
+        self.date = DateInput(self, tr("Data ślubu"), GeneDate())
+        self.place = PlaceInput(self, win, tr("Miejsce ślubu"))
 
     def values(self):
         return {"wedding_date": self.date.value(), "wedding_place": self.place.value()}
@@ -37,7 +37,7 @@ class PersonForm(Dialog):
     def __init__(self, win, pid=None, relation=None):
         super().__init__(
             win,
-            "Edytuj osobę" if pid else ACTIONS[relation[1]] if relation else "Dodaj osobę",
+            tr("Edytuj osobę") if pid else tr(ACTIONS[relation[1]]) if relation else tr("Dodaj osobę"),
             height=1400,
         )
         self.pid, self.relation = pid, relation
@@ -49,33 +49,33 @@ class PersonForm(Dialog):
         if relation:
             anchor, action = relation
             if action in ("brother", "sister") and self.s.parent_roles(anchor):
-                self.share_parents = Gtk.CheckButton(label="Przypisz wspólnych rodziców", active=True)
+                self.share_parents = Gtk.CheckButton(label=tr("Przypisz wspólnych rodziców"), active=True)
                 self.body.append(self.share_parents)
             if action == "spouse":
                 self.wedding = WeddingFields(self.win)
                 self.body.append(self.wedding)
             else:
-                self.body.append(button("Wybierz istniejącą osobę", self.existing))
-        self.given = entry(self.body, "Imię lub imiona", p["given"] if pid else "")
-        self.surname = entry(self.body, "Nazwisko", p["surname"] if pid else "")
+                self.body.append(button(tr("Wybierz istniejącą osobę"), self.existing))
+        self.given = entry(self.body, tr("Imię lub imiona"), p["given"] if pid else "")
+        self.surname = entry(self.body, tr("Nazwisko"), p["surname"] if pid else "")
         self.married_surname = entry(
-            self.body, "Nazwisko po ślubie", p["married_surname"] if pid else ""
+            self.body, tr("Nazwisko po ślubie"), p["married_surname"] if pid else ""
         )
         if self.wedding is not None:
-            self.body.append(button("Wybierz istniejącą osobę", self.existing))
+            self.body.append(button(tr("Wybierz istniejącą osobę"), self.existing))
         self.relative_sex = self.s.relative_sex(*relation) if relation else None
         default_sex = self.relative_sex or "unknown"
-        self.body.append(label("Płeć", "caption-heading"))
-        self.sex = combo(SEX.values(), list(SEX).index(p["sex"] if pid else default_sex))
+        self.body.append(label(tr("Płeć"), "caption-heading"))
+        self.sex = combo(map(tr, SEX.values()), list(SEX).index(p["sex"] if pid else default_sex))
         self.sex.set_sensitive(self.relative_sex is None)
         self.body.append(self.sex)
         self.dates, self.places = {}, {}
-        for kind, title in (("birth", "Narodziny"), ("death", "Śmierć")):
+        for kind, title in (("birth", tr("Narodziny")), ("death", tr("Śmierć"))):
             section(self.body, title)
             row = self.s.vital(pid, kind)
             fields = self.body
             if kind == "death":
-                self.deceased = Gtk.CheckButton(label="Osoba zmarła", active=row is not None)
+                self.deceased = Gtk.CheckButton(label=tr("Osoba zmarła"), active=row is not None)
                 self.body.append(self.deceased)
                 self.death_fields = box()
                 self.body.append(self.death_fields)
@@ -85,23 +85,23 @@ class PersonForm(Dialog):
                     "toggled", lambda check: self.death_fields.set_visible(check.get_active())
                 )
             self.dates[kind] = DateInput(
-                fields, "Data", GeneDate.from_row(row) if row else GeneDate()
+                fields, tr("Data"), GeneDate.from_row(row) if row else GeneDate()
             )
-            self.places[kind] = PlaceInput(fields, win, "Miejsce", row)
-        self.notes = multiline(self.body, "Notatki", p["notes"] if pid else "")
-        section(self.body, "Zdjęcie profilowe")
+            self.places[kind] = PlaceInput(fields, win, tr("Miejsce"), row)
+        self.notes = multiline(self.body, tr("Notatki"), p["notes"] if pid else "")
+        section(self.body, tr("Zdjęcie profilowe"))
         self.portrait = p["portrait"] if pid else None
         self.portrait_label = label("", wrap=True)
         self.body.append(self.portrait_label)
         controls = box(False)
-        controls.append(button("Z biblioteki", lambda: choose_image(win, self.set_image)))
-        controls.append(button("Z pliku", lambda: choose_file(win, "Wybierz zdjęcie", self.set_image)))
-        controls.append(button("Odłącz", lambda: self.set_image(None)))
+        controls.append(button(tr("Z biblioteki"), lambda: choose_image(win, self.set_image)))
+        controls.append(button(tr("Z pliku"), lambda: choose_file(win, tr("Wybierz zdjęcie"), self.set_image)))
+        controls.append(button(tr("Odłącz"), lambda: self.set_image(None)))
         self.body.append(controls)
         self.crop = PortraitCrop()
         self.body.append(self.crop)
         self.set_image(self.portrait, (p["crop_x"], p["crop_y"], p["crop_zoom"]) if pid else (0.5, 0.5, 1))
-        section(self.body, "Relacje rodzinne")
+        section(self.body, tr("Relacje rodzinne"))
         self.relations = []
         self.removed = []
         self.parent_roles = self.s.parent_roles(pid) if pid else {}
@@ -114,12 +114,12 @@ class PersonForm(Dialog):
         self.action = combo(())
         self.available_actions = []
         row.append(self.action)
-        row.append(button("Wybierz osobę", self.add_relative))
+        row.append(button(tr("Wybierz osobę"), self.add_relative))
         self.body.append(row)
         self.show_relations()
         self.save(self.submit)
         if pid is not None:
-            delete = button("Usuń osobę", self.confirm_delete, "flat", "edit-delete-symbolic")
+            delete = button(tr("Usuń osobę"), self.confirm_delete, "flat", "edit-delete-symbolic")
             delete.update_property([Gtk.AccessibleProperty.LABEL], [delete.get_tooltip_text()])
             self.header.pack_end(delete)
 
@@ -134,11 +134,11 @@ class PersonForm(Dialog):
 
         confirm(
             self.win,
-            "Usunąć osobę?",
-            f"{name(person)} · liczba powiązanych wydarzeń: {participants}. "
-            "Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. "
-            "Wspólne wydarzenia i pliki pozostaną w archiwum.",
-            "Usuń",
+            tr("Usunąć osobę?"),
+            tr("{person} · liczba powiązanych wydarzeń: {count}. "
+              "Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. "
+              "Wspólne wydarzenia i pliki pozostaną w archiwum.").format(person=name(person), count=participants),
+            tr("Usuń"),
             delete,
         )
 
@@ -146,7 +146,7 @@ class PersonForm(Dialog):
         self.portrait = value
         caption = self.win.lib.item(value)["name"] if isinstance(value, int) else value
         self.crop.load(self.win.lib.path(value) if isinstance(value, int) else value, crop)
-        self.portrait_label.set_label(str(caption or "Brak zdjęcia"))
+        self.portrait_label.set_label(str(caption or tr("Brak zdjęcia")))
 
     def existing(self):
         anchor, action = self.relation
@@ -207,7 +207,7 @@ class PersonForm(Dialog):
         if available != self.available_actions:
             selected = self.action.get_selected()
             previous = self.available_actions[selected] if selected < len(self.available_actions) else None
-            labels = [gettext(ACTIONS[action]) for action in available]
+            labels = [tr(ACTIONS[action]) for action in available]
             model = self.action.get_model()
             model.splice(0, model.get_n_items(), labels)
             self.action.set_selected(available.index(previous) if previous in available else 0)
@@ -224,11 +224,11 @@ class PersonForm(Dialog):
         for item in self.relations:
             group, pid, _new = item
             row = box(False)
-            text = label(f"{ACTIONS.get(group, group)} · {name(self.s.person(pid))}", wrap=True)
+            text = label(f"{tr(ACTIONS.get(group, group))} · {name(self.s.person(pid))}", wrap=True)
             text.set_hexpand(True)
             row.append(text)
             row.append(
-                button("Odłącz relację", lambda i=item: remove(i), "flat", "list-remove-symbolic")
+                button(tr("Odłącz relację"), lambda i=item: remove(i), "flat", "list-remove-symbolic")
             )
             self.related.append(row)
             if group == "spouse":
@@ -276,33 +276,33 @@ class PersonForm(Dialog):
 
 class EventForm(Dialog):
     def __init__(self, win, pid, eid=None):
-        super().__init__(win, "Edytuj wydarzenie" if eid else "Dodaj wydarzenie")
+        super().__init__(win, tr("Edytuj wydarzenie") if eid else tr("Dodaj wydarzenie"))
         self.pid, self.eid = pid, eid
         self.s = win.store
         e = self.s.event(eid) if eid else None
         kind = e["type"] if e else "custom"
-        self.kind = combo(TYPES.values(), list(TYPES).index(kind))
+        self.kind = combo(map(tr, TYPES.values()), list(TYPES).index(kind))
         self.kind.set_sensitive(eid is None)
-        self.body.append(label("Rodzaj wydarzenia", "caption-heading"))
+        self.body.append(label(tr("Rodzaj wydarzenia"), "caption-heading"))
         self.body.append(self.kind)
-        self.title = entry(self.body, "Nazwa wydarzenia", e["title"] if e else "")
-        self.date = DateInput(self.body, "Data", GeneDate.from_row(e) if e else GeneDate())
-        self.place = PlaceInput(self.body, win, "Miejsce", e)
-        self.description = multiline(self.body, "Opis", e["description"] if e else "")
+        self.title = entry(self.body, tr("Nazwa wydarzenia"), e["title"] if e else "")
+        self.date = DateInput(self.body, tr("Data"), GeneDate.from_row(e) if e else GeneDate())
+        self.place = PlaceInput(self.body, win, tr("Miejsce"), e)
+        self.description = multiline(self.body, tr("Opis"), e["description"] if e else "")
         self.show_on_timeline = Gtk.CheckButton(
-            label="Pokaż na linii życia", active=bool(e["show_on_timeline"]) if e else kind != "custom",
+            label=tr("Pokaż na linii życia"), active=bool(e["show_on_timeline"]) if e else kind != "custom",
         )
         self.body.append(self.show_on_timeline)
         self.timeline_hint = label(
-            "Narodziny i śmierć wyznaczają granice linii życia osoby głównej.", "dim-label", True,
+            tr("Narodziny i śmierć wyznaczają granice linii życia osoby głównej."), "dim-label", True,
         )
         self.timeline_hint.set_visible(kind in ("birth", "death"))
         self.body.append(self.timeline_hint)
-        section(self.body, "Uczestnicy")
+        section(self.body, tr("Uczestnicy"))
         self.people = self.s.participants(eid) if e else {pid: "participant"}
         self.members = box()
         self.body.append(self.members)
-        self.body.append(button("Dodaj uczestnika", lambda: choose_person(win, self.add, self.people)))
+        self.body.append(button(tr("Dodaj uczestnika"), lambda: choose_person(win, self.add, self.people)))
         self.kind.connect("notify::selected", self.reset_roles)
         self.render()
         self.save(self.submit)
@@ -326,11 +326,11 @@ class EventForm(Dialog):
 
     def render(self):
         clear(self.members)
-        roles = {"participant": "Uczestnik"}
+        roles = {"participant": tr("Uczestnik")}
         if self.type() == "marriage":
-            roles["spouse"] = "Małżonek"
+            roles["spouse"] = tr("Małżonek")
         elif self.type() != "custom":
-            roles["subject"] = "Osoba główna"
+            roles["subject"] = tr("Osoba główna")
 
         def remove(pid):
             del self.people[pid]
@@ -348,7 +348,7 @@ class EventForm(Dialog):
             )
             row.append(selector)
             row.append(
-                button("Odłącz uczestnika", lambda k=pid: remove(k), "flat", "list-remove-symbolic")
+                button(tr("Odłącz uczestnika"), lambda k=pid: remove(k), "flat", "list-remove-symbolic")
             )
             self.members.append(row)
 
@@ -359,9 +359,9 @@ class EventForm(Dialog):
             and kind in ("birth", "death", "baptism")
             and "subject" not in self.people.values()
         ):
-            raise ValueError("Wskaż osobę główną wydarzenia.")
+            raise ValueError(tr("Wskaż osobę główną wydarzenia."))
         if not self.eid and kind == "marriage" and list(self.people.values()).count("spouse") != 2:
-            raise ValueError("Wybierz dwoje małżonków.")
+            raise ValueError(tr("Wybierz dwoje małżonków."))
         self.s.save_event(
             kind,
             self.people,

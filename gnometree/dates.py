@@ -4,6 +4,8 @@ from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from .i18n import gettext as tr
+
 KINDS = {
     "unknown": "Nieznana",
     "exact": "Dokładna lub częściowa",
@@ -20,6 +22,18 @@ MONTHS = {
 }
 
 
+def format_numeric_date(value):
+    return tr("{day:02}.{month:02}.{year:04}").format(day=value.day, month=value.month, year=value.year)
+
+
+def parse_numeric_date(text):
+    # The translated pattern gives the component order and separator together.
+    pattern = tr("{day:02}.{month:02}.{year:04}")
+    separator = pattern[pattern.index("}") + 1]
+    fields = [part[1:part.index(":")] for part in pattern.split(separator)]
+    return date(**dict(zip(fields, map(int, text.split(separator)), strict=True)))
+
+
 @dataclass(frozen=True)
 class Point:
     year: int
@@ -28,13 +42,13 @@ class Point:
 
     def __post_init__(self):
         if self.day is not None and self.month is None:
-            raise ValueError("Podaj miesiąc, aby zapisać dzień.")
+            raise ValueError(tr("Podaj miesiąc, aby zapisać dzień."))
         try:
             date(
                 self.year, 1 if self.month is None else self.month, 1 if self.day is None else self.day
             )
         except (ValueError, TypeError):
-            raise ValueError("Sprawdź rok, miesiąc i liczbę dni w miesiącu.") from None
+            raise ValueError(tr("Sprawdź rok, miesiąc i liczbę dni w miesiącu.")) from None
 
     def bound(self, upper=False):
         month = self.month or (12 if upper else 1)
@@ -44,8 +58,10 @@ class Point:
     def format(self, case):
         if not self.month:
             return str(self.year)
-        month = MONTHS["about" if self.day else case].split()[self.month - 1]
-        return f"{self.day} {month} {self.year}" if self.day else f"{month} {self.year}"
+        month = tr(MONTHS["about" if self.day else case]).split()[self.month - 1]
+        if self.day:
+            return tr("{day} {month} {year}").format(day=self.day, month=month, year=self.year)
+        return tr("{month} {year}").format(month=month, year=self.year)
 
 
 @dataclass(frozen=True)
@@ -60,17 +76,25 @@ class GeneDate:
             or (self.kind == "unknown") != (self.start is None)
             or (self.kind == "between") != (self.end is not None)
         ):
-            raise ValueError("Uzupełnij pola wybranego rodzaju daty.")
+            raise ValueError(tr("Uzupełnij pola wybranego rodzaju daty."))
         if self.end and self.end.bound(True) < self.start.bound():
-            raise ValueError("Koniec przedziału poprzedza początek.")
+            raise ValueError(tr("Koniec przedziału poprzedza początek."))
 
     def __str__(self):
         if self.kind == "unknown":
             return ""
         if self.end:
-            return f"między {self.start.format('before')} a {self.end.format('before')}"
-        prefix = "" if self.kind == "exact" else KINDS[self.kind].lower() + " "
-        return prefix + self.start.format(self.kind)
+            return tr("między {start} a {end}").format(
+                start=self.start.format("before"), end=self.end.format("before"),
+            )
+        value = self.start.format(self.kind)
+        if self.kind == "before":
+            return tr("przed {date}").format(date=value)
+        if self.kind == "after":
+            return tr("po {date}").format(date=value)
+        if self.kind == "about":
+            return tr("około {date}").format(date=value)
+        return value
 
     def sort_key(self):
         order = ["before", "about", "exact", "between", "after", "unknown"]

@@ -1,6 +1,7 @@
 """Generate 96 fictional people only when the caller provides an empty archive."""
 
 from .dates import GeneDate, Point
+from .i18n import gettext as tr
 from .places import Place
 
 FEMALE = (
@@ -42,7 +43,7 @@ SURNAMES = (
 
 def populate(s):
     if s.home is not None:
-        raise ValueError("Dane demonstracyjne wymagają pustego archiwum.")
+        raise ValueError(tr("Dane demonstracyjne wymagają pustego archiwum."))
     serial = 0
 
     def person(year, female, family):

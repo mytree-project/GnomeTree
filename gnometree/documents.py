@@ -13,6 +13,7 @@ from pathlib import Path
 from . import backup
 from .database import data_root, sync_directory
 from .family import Family
+from .i18n import gettext as tr
 
 
 class DocumentBusy(ValueError):
@@ -21,7 +22,7 @@ class DocumentBusy(ValueError):
 
 class RecoveryRequired(DocumentBusy):
     def __init__(self, folder, path):
-        super().__init__("Istnieje kopia robocza z niezapisanymi zmianami tego dokumentu.")
+        super().__init__(tr("Istnieje kopia robocza z niezapisanymi zmianami tego dokumentu."))
         self.folder, self.path = folder, path
 
 
@@ -32,7 +33,7 @@ def lock(path):
     except OSError as exc:
         stream.close()
         if isinstance(exc, BlockingIOError):
-            raise DocumentBusy("Dokument jest otwarty w innej sesji GnomeTree.") from None
+            raise DocumentBusy(tr("Dokument jest otwarty w innej sesji GnomeTree.")) from None
         raise
     return stream
 
@@ -89,12 +90,12 @@ class Documents:
     def path(self, filename):
         path = Path(filename).absolute()
         if path.suffix.lower() != ".gtree":
-            raise ValueError("Wybierz nazwę pliku z rozszerzeniem .gtree.")
+            raise ValueError(tr("Wybierz nazwę pliku z rozszerzeniem .gtree."))
         path = path.resolve()
         if any(path.is_relative_to(directory) for directory in (self.root, self.state)) or (
             path == self.root.with_name(self.root.name + ".lock")
         ):
-            raise ValueError("Wybierz plik poza katalogiem danych aplikacji.")
+            raise ValueError(tr("Wybierz plik poza katalogiem danych aplikacji."))
         return path
 
     def lock_file(self, path):
@@ -125,7 +126,7 @@ class Documents:
             if path is not None:
                 backup.restore(store, path)
                 if file_version(path) != version:
-                    raise ValueError("Plik zmienił się podczas otwierania. Otwórz go ponownie.")
+                    raise ValueError(tr("Plik zmienił się podczas otwierania. Otwórz go ponownie."))
             doc = Document(self, folder, store, session_lock, path, version, file_lock)
             doc.record(path, version, archive_digest(store.root / "archive.sqlite"))
             sync_directory(self.sessions)
@@ -193,7 +194,7 @@ class Documents:
             root = folder / "archive"
             candidate = root if root.exists() else root.with_name("archive.restore-old")
             if not (candidate / "archive.sqlite").is_file():
-                raise ValueError("W kopii roboczej brakuje bazy danych.")
+                raise ValueError(tr("W kopii roboczej brakuje bazy danych."))
             store = Family(root)
             doc = Document(self, folder, store, session_lock, path, version, file_lock)
             doc.saved = None
@@ -270,7 +271,7 @@ class Document:
     def save(self, filename=None):
         path = self.documents.path(filename) if filename is not None else self.path
         if path is None:
-            raise ValueError("Wybierz plik dla nowego dokumentu.")
+            raise ValueError(tr("Wybierz plik dla nowego dokumentu."))
         switching = path != self.path
         file_lock = self.documents.lock_file(path) if switching else None
         try:
@@ -279,7 +280,7 @@ class Document:
             def check_file():
                 if file_version(path) != expected:
                     raise ValueError(
-                        "Plik zmienił się poza GnomeTree. Użyj Zapisz jako…, aby zachować zmiany w innym pliku."
+                        tr("Plik zmienił się poza GnomeTree. Użyj Zapisz jako…, aby zachować zmiany w innym pliku.")
                     )
 
             check_file()

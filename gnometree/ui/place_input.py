@@ -1,3 +1,4 @@
+from ..i18n import gettext as tr
 from ..places import Place, parse_coordinate, validate_coordinates
 from .gtk import Gtk
 from .map_picker import MapPicker
@@ -15,13 +16,13 @@ class PlaceInput(Gtk.Entry):
         parent.append(self)
         self.suggestions = box(spacing=1)
         parent.append(self.suggestions)
-        parent.append(button("Wybierz na mapie", self.pick_on_map, "flat"))
-        self.expander = Gtk.Expander(label="Współrzędne geograficzne")
+        parent.append(button(tr("Wybierz na mapie"), self.pick_on_map, "flat"))
+        self.expander = Gtk.Expander(label=tr("Współrzędne geograficzne"))
         fields = box()
         self.expander.set_child(fields)
-        self.latitude = entry(fields, "Szerokość geograficzna (−90 do 90°)")
-        self.longitude = entry(fields, "Długość geograficzna (−180 do 180°)")
-        self.shared_hint = label("Zmiana współrzędnych dotyczy wszystkich wydarzeń w tym miejscu.", "dim-label", True)
+        self.latitude = entry(fields, tr("Szerokość geograficzna (−90 do 90°)"))
+        self.longitude = entry(fields, tr("Długość geograficzna (−180 do 180°)"))
+        self.shared_hint = label(tr("Zmiana współrzędnych dotyczy wszystkich wydarzeń w tym miejscu."), "dim-label", True)
         fields.append(self.shared_hint)
         parent.append(self.expander)
         self.fill_coordinates()
@@ -41,7 +42,7 @@ class PlaceInput(Gtk.Entry):
         query = self.get_text().strip()
         if query:
             for row in self.store.suggest_places(query):
-                coords = "bez współrzędnych" if row["latitude"] is None else f'{row["latitude"]}°, {row["longitude"]}°'
+                coords = tr("bez współrzędnych") if row["latitude"] is None else f'{row["latitude"]}°, {row["longitude"]}°'
                 item = button(f'{row["name"]} · {coords}', lambda r=row: self.select(r), "flat")
                 item.get_child().set_xalign(0)
                 self.suggestions.append(item)
@@ -74,7 +75,7 @@ class PlaceInput(Gtk.Entry):
             self.expander.set_expanded(True)
 
         MapPicker(
-            self.win, "Wybierz położenie miejsca", initial, picked, shared=self.place_id is not None
+            self.win, tr("Wybierz położenie miejsca"), initial, picked, shared=self.place_id is not None
         ).open()
 
     def value(self):

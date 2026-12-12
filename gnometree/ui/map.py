@@ -4,6 +4,7 @@ from math import floor, log2
 
 from ..dates import GeneDate
 from ..family import TYPES
+from ..i18n import gettext as tr
 from ..places import Place
 from .details import person_link
 from .gtk import Adw, Gdk, Gtk, Pango
@@ -53,28 +54,28 @@ class EventMap(Gtk.Box):
         self.empty_places = []
         self.positioned = False
         bar = box(False, 8, 12)
-        title = label("Mapa wydarzeń", "title-2")
+        title = label(tr("Mapa wydarzeń"), "title-2")
         title.set_ellipsize(Pango.EllipsizeMode.END)
         bar.append(title)
-        self.search = Gtk.SearchEntry(placeholder_text="Szukaj miejsca…", hexpand=True)
+        self.search = Gtk.SearchEntry(placeholder_text=tr("Szukaj miejsca…"), hexpand=True)
         self.search.connect("search-changed", self.refresh_search)
         self.search.connect("activate", self.activate_search)
         bar.append(self.search)
         filters = box(margin=8)
         self.filters = {}
         for kind, caption in FILTERS.items():
-            check = Gtk.CheckButton(label=caption, active=True)
+            check = Gtk.CheckButton(label=tr(caption), active=True)
             self.filters[kind] = check
             check.connect("toggled", lambda *_: self.render())
             filters.append(check)
-        menu = Gtk.MenuButton(label="Rodzaje wydarzeń", popover=Gtk.Popover(child=filters))
+        menu = Gtk.MenuButton(label=tr("Rodzaje wydarzeń"), popover=Gtk.Popover(child=filters))
         bar.append(menu)
-        bar.append(button("Dopasuj mapę", self.fit, "flat", "zoom-fit-best-symbolic"))
+        bar.append(button(tr("Dopasuj mapę"), self.fit, "flat", "zoom-fit-best-symbolic"))
         self.append(bar)
         self.search_results = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.search_results.add_css_class("boxed-list")
         self.search_results.connect("row-activated", self.select_search_result)
-        self.search_results.set_placeholder(label("Brak pasujących miejsc na mapie", "dim-label"))
+        self.search_results.set_placeholder(label(tr("Brak pasujących miejsc na mapie"), "dim-label"))
         self.search_panel = scroll(self.search_results)
         self.search_panel.set_vexpand(False)
         self.search_panel.set_propagate_natural_height(True)
@@ -139,7 +140,7 @@ class EventMap(Gtk.Box):
         self.append(self.map)
         # Map loading status is available starting with libshumate 1.4.
         if hasattr(self.map, "get_base_map_layer"):
-            status = label("Nie udało się wczytać podkładu OpenStreetMap.", "dim-label")
+            status = label(tr("Nie udało się wczytać podkładu OpenStreetMap."), "dim-label")
             status.set_visible(False)
             status.set_halign(Gtk.Align.CENTER)
             self.append(status)
@@ -162,18 +163,18 @@ class EventMap(Gtk.Box):
             menu.popdown()
             self.add_point(coordinates)
 
-        menu.set_child(button("Dodaj punkt", add, "flat"))
+        menu.set_child(button(tr("Dodaj punkt"), add, "flat"))
         menu.popup()
 
     def add_point(self, coordinates):
-        dialog = Dialog(self.win, "Dodaj punkt na mapie", 380, 180)
-        field = entry(dialog.body, "Nazwa miejsca")
+        dialog = Dialog(self.win, tr("Dodaj punkt na mapie"), 380, 180)
+        field = entry(dialog.body, tr("Nazwa miejsca"))
         latitude, longitude = (round(value, 7) for value in coordinates)
         dialog.body.append(label(f"{latitude:.6f}°, {longitude:.6f}°", "dim-label"))
 
         def save():
             if not field.get_text().strip():
-                raise ValueError("Podaj nazwę miejsca.")
+                raise ValueError(tr("Podaj nazwę miejsca."))
             with self.win.store.atomic():
                 Place(field.get_text(), (latitude, longitude)).resolve(self.win.store)
             self.positioned = True
@@ -240,8 +241,8 @@ class EventMap(Gtk.Box):
         points = self.visible_points()
         if not points:
             self.notice.set_label(
-                "Brak wydarzeń dla wybranych rodzajów." if self.events else
-                "Kliknij mapę prawym przyciskiem, aby dodać punkt."
+                tr("Brak wydarzeń dla wybranych rodzajów.") if self.events else
+                tr("Kliknij mapę prawym przyciskiem, aby dodać punkt.")
             )
         self.notice.set_visible(not points)
         self.cluster_zoom = round(self.viewport.get_zoom_level() * 2) / 2
@@ -253,11 +254,11 @@ class EventMap(Gtk.Box):
             if len(group) == 1 and count == 1:
                 pin.add_css_class(first["type"])
                 pin.set_child(Gtk.Image(icon_name="mark-location-symbolic"))
-                caption = first["title"] or TYPES[first["type"]]
+                caption = first["title"] or tr(TYPES[first["type"]])
             else:
                 pin.add_css_class("group" if count else "empty-place")
                 pin.set_child(Gtk.Label(label=str(count)))
-                caption = f"Wydarzenia: {count}" if len(group) > 1 else first["place"]
+                caption = tr("Wydarzenia: {count}").format(count=count) if len(group) > 1 else first["place"]
             pin.set_tooltip_text(caption)
             pin.update_property([Gtk.AccessibleProperty.LABEL], [caption])
             pin.set_create_popup_func(lambda b, *_, g=group: self.open_popup(b, g))
@@ -274,20 +275,22 @@ class EventMap(Gtk.Box):
 
     def move_place(self, point):
         MapPicker(
-            self.win, f'Zmień położenie · {point["place"]}',
+            self.win, tr("Zmień położenie · {place}").format(place=point["place"]),
             (point["latitude"], point["longitude"]),
             lambda coordinates: self.update_place(point, coordinates),
             shared=point["type"] is not None,
         ).open()
 
     def remove_point(self, point):
-        message = f'Współrzędne miejsca „{point["place"]}” zostaną usunięte'
-        if point["type"] is not None:
-            message += " ze wszystkich powiązanych wydarzeń"
+        if point["type"] is None:
+            message = tr("Współrzędne miejsca „{place}” zostaną usunięte. Nazwa miejsca pozostanie w archiwum.")
+        else:
+            message = tr("Współrzędne miejsca „{place}” zostaną usunięte ze wszystkich powiązanych wydarzeń. "
+                        "Nazwa miejsca pozostanie w archiwum.")
         confirm(
-            self.win, "Usunąć punkt z mapy?",
-            message + ". Nazwa miejsca pozostanie w archiwum.",
-            "Usuń punkt",
+            self.win, tr("Usunąć punkt z mapy?"),
+            message.format(place=point["place"]),
+            tr("Usuń punkt"),
             lambda: self.update_place(point, (None, None)),
         )
 
@@ -314,21 +317,21 @@ class EventMap(Gtk.Box):
 
         def add_place_actions(body, point):
             row = box(False)
-            row.append(button("Zmień położenie", lambda: place_action(self.move_place, point), "flat"))
-            row.append(button("Usuń punkt", lambda: place_action(self.remove_point, point), "flat"))
+            row.append(button(tr("Zmień położenie"), lambda: place_action(self.move_place, point), "flat"))
+            row.append(button(tr("Usuń punkt"), lambda: place_action(self.remove_point, point), "flat"))
             body.append(row)
 
         def show_point(point):
             body = box(margin=8)
             if len(group) > 1:
-                body.append(button("Wróć do listy", show_group, "flat"))
+                body.append(button(tr("Wróć do listy"), show_group, "flat"))
             if point["type"] is None:
                 body.append(label(point["place"], "heading", True))
                 add_place_actions(body, point)
-                body.append(label("Brak powiązanych wydarzeń", "dim-label"))
+                body.append(label(tr("Brak powiązanych wydarzeń"), "dim-label"))
             else:
-                body.append(label(point["title"] or TYPES[point["type"]], "heading", True))
-                body.append(label(str(GeneDate.from_row(point)) or "Data nieznana", wrap=True))
+                body.append(label(point["title"] or tr(TYPES[point["type"]]), "heading", True))
+                body.append(label(str(GeneDate.from_row(point)) or tr("Data nieznana"), wrap=True))
                 body.append(label(point["place"], wrap=True))
                 if len(group) == 1:
                     add_place_actions(body, point)
@@ -354,7 +357,7 @@ class EventMap(Gtk.Box):
                     body.append(label(f'{place["latitude"]}°, {place["longitude"]}°', "dim-label"))
                 add_place_actions(body, place)
                 if place["type"] is None:
-                    body.append(label("Brak powiązanych wydarzeń", "dim-label"))
+                    body.append(label(tr("Brak powiązanych wydarzeń"), "dim-label"))
                     continue
                 for point in points:
                     caption = self.win.event_caption(point["id"])
