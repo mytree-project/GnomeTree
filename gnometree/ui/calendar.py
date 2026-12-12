@@ -5,6 +5,7 @@ from datetime import date
 from ..dates import format_numeric_date, parse_numeric_date
 from ..family import TYPES
 from ..i18n import gettext as tr, ngettext
+from .calendar_scale import CalendarScale
 from .gtk import Adw, Gtk, Pango
 from .widgets import box, button, clear, label, scroll
 
@@ -112,11 +113,16 @@ class CalendarPage(Gtk.Box):
         self.body = box(spacing=10, margin=16)
         self.body.set_margin_top(0)
         self.append(scroll(self.body))
+        self.time_scale = CalendarScale(self.select, self.step)
+        self.append(self.time_scale)
 
     def refresh(self):
         self.events.clear()
+        ordinals = []
         for event in self.win.store.calendar_events():
             self.events[event["month"], event["day"]].append(event)
+            ordinals.append(date(event["year"], event["month"], event["day"]).toordinal())
+        self.time_scale.set_events(tuple(sorted(ordinals)))
         self.render()
 
     def events_for(self, day):
@@ -185,6 +191,7 @@ class CalendarPage(Gtk.Box):
         self.heading.set_label(tr("Kalendarz historyczny") if self.historical.get_active() else tr("Zdarzyło się tego dnia"))
         self.today = date.today()
         current = self.selected
+        self.time_scale.sync(current, self.mode, self.historical.get_active())
         self.update_picker(current)
         if self.mode == "day":
             self.period.set_label(format_numeric_date(current))

@@ -181,6 +181,51 @@ class Desktop(unittest.TestCase):
         click(page, "Dziś")
         self.assertEqual(page.selected, date.today())
 
+    def test_historical_scale_previews_and_commits_shared_events_only_once(self):
+        first = self.s.save_person("Jan")
+        second = self.s.save_person("Maria")
+        shared = {first: "participant", second: "participant"}
+        for label, when in (
+            ("Early", GeneDate("exact", Point(1789, 7, 14))),
+            ("Late", GeneDate("exact", Point(1918, 11, 11))),
+            ("Partial", GeneDate("exact", Point(1900, 5))),
+            ("Approximate", GeneDate("about", Point(1850, 2, 10))),
+            ("Unknown", GeneDate()),
+        ):
+            self.s.save_event("custom", shared, when, title=label, description=label)
+        self.w.stack.set_visible_child_name("calendar")
+        page = self.w.calendar_page
+        scale = page.time_scale
+        self.assertFalse(scale.get_visible())
+        click(page, "Historia")
+        page.date_entry.set_text("31.12.1950")
+        page.jump()
+        self.assertTrue(scale.get_visible())
+        self.assertEqual(scale.last.get_label(), "1950")
+        self.assertEqual(scale.events, (date(1789, 7, 14).toordinal(), date(1918, 11, 11).toordinal()))
+        self.assertEqual(scale.current.get_label(), "01.12.1950 – 31.12.1950")
+
+        scale.drag_begin(None, 0, 0)
+        pump()
+        self.assertEqual(page.selected, date(1950, 12, 31))
+        self.assertEqual(scale.preview, date(1789, 1, 1))
+        self.assertEqual(sum(scale.histogram), 2)
+        scale.drag_end(None, 0, 0)
+        self.assertEqual(page.selected, date(1789, 1, 1))
+        self.assertIsNone(scale.preview)
+        page.mode_buttons["year"].set_active(True)
+        self.assertEqual(scale.current.get_label(), "01.01.1789 – 31.12.1789")
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_Right, 0, 0))
+        self.assertEqual(page.selected, date(1790, 1, 1))
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_End, 0, 0))
+        self.assertEqual(page.selected, date(1918, 12, 31))
+        scale.drag_begin(None, 0, 0)
+        self.assertTrue(scale.key_pressed(None, Gdk.KEY_Escape, 0, 0))
+        self.assertEqual(page.selected, date(1918, 12, 31))
+        self.assertIsNone(scale.preview)
+        click(page, "Rocznice")
+        self.assertFalse(scale.get_visible())
+
     def test_historical_calendar_matches_the_year_in_every_view(self):
         pid = self.s.save_person("Jan")
         for title, when in (

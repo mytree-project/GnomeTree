@@ -60,3 +60,9 @@ textview { border-radius: 8px; }
   background-color: alpha(@accent_color, 0.08);
 }
 .calendar-event:hover { background-color: alpha(@accent_color, 0.18); }
+
+.calendar-scale drawingarea:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+  border-radius: 6px;
+}
