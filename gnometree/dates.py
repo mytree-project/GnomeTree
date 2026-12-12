@@ -1,6 +1,6 @@
 """Genealogical precision is retained through storage, display and ordering."""
 
-from calendar import monthrange
+from calendar import isleap, monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -20,6 +20,12 @@ MONTHS = {
     "before": "styczniem lutym marcem kwietniem majem czerwcem lipcem sierpniem wrześniem październikiem listopadem grudniem",
     "after": "styczniu lutym marcu kwietniu maju czerwcu lipcu sierpniu wrześniu październiku listopadzie grudniu",
 }
+
+
+def year_coordinate(day):
+    """A date's position on an axis whose labelled years are equally spaced."""
+    elapsed = (day - date(day.year, 1, 1)).days
+    return day.year + elapsed / (365 + isleap(day.year))
 
 
 def format_numeric_date(value):

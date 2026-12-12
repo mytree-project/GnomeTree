@@ -26,6 +26,7 @@ TREE_VIEW_LABELS = {
     TreeView.ROSETTE: "Rozeta przodków",
     TreeView.DESCENDANT_ROSETTE: "Rozeta potomków",
     TreeView.CHRONOLOGICAL_ROSETTE: "Chronologiczna rozeta przodków",
+    TreeView.LIFESPAN: "Oś życia osób",
 }
 
 
@@ -62,6 +63,12 @@ def tree_view_icon(area, cr, width, height, mode):
     cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.translate(width / 2, height / 2)
     cr.set_line_width(1.6)
+    if mode is TreeView.LIFESPAN:
+        for x, y, length in ((-9, -6, 12), (-3, 0, 12), (-7, 6, 10)):
+            cr.move_to(x, y)
+            cr.line_to(x + length, y)
+        cr.stroke()
+        return
     if mode is TreeView.CHRONOLOGICAL_ROSETTE:
         for radius in (6, 10):
             cr.new_sub_path()
@@ -471,7 +478,7 @@ class Window(Adw.ApplicationWindow):
         if changed:
             self.initialize_tree_depths()
             self.canvas.refresh_layout()
-            if self.canvas.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+            if self.canvas.mode in (TreeView.CHRONOLOGICAL_ROSETTE, TreeView.LIFESPAN):
                 self.canvas.fit()
         self.tree_heading()
         if self.nav.detail:
@@ -496,6 +503,8 @@ class Window(Adw.ApplicationWindow):
         mode = self.canvas.mode
         if self.nav.center and mode is TreeView.CHRONOLOGICAL_ROSETTE:
             subtitle += " · " + tr("Rozmycie oznacza niepewną datę lub brak przodka")
+        elif self.nav.center and mode is TreeView.LIFESPAN:
+            subtitle += " · " + tr("† Zgon bez daty · ? Brak informacji o zgonie")
         self.tree_sub.set_label(subtitle)
         self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))
@@ -514,6 +523,8 @@ class Window(Adw.ApplicationWindow):
             self.nav.focus(self.store.home)
             self.initialize_tree_depths()
             self.canvas.recenter()
+            if self.nav.center is not None and self.canvas.mode is TreeView.LIFESPAN:
+                self.canvas.fit()
         self.tree_heading()
         self.canvas.reload()
         if self.view == "media":

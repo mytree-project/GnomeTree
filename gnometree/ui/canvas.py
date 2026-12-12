@@ -10,12 +10,14 @@ from ..chronological import MISSING_TAIL, YEAR_WIDTH, layout_chronological_roset
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, name, person_initials
 from ..i18n import gettext as tr
+from ..lifespan import OPEN_END_WIDTH, ROW_HEIGHT, YEAR_PIXELS, Lifespan, layout_lifespans, select_lifespan_family
 from ..tree import (
     ANCESTORS, DESCENDANTS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
     branch_relatives, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
     rosette_ring_radius,
 )
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
+from .lifespan import AXIS_HEIGHT, draw_timeline, timeline_target
 from .portrait import portrait_pixbuf
 from .widgets import box, button
 
@@ -66,6 +68,7 @@ class TreeView(Enum):
     ROSETTE = auto()
     DESCENDANT_ROSETTE = auto()
     CHRONOLOGICAL_ROSETTE = auto()
+    LIFESPAN = auto()
 
 
 def rounded(cr, x, y, w, h, r):
@@ -312,6 +315,8 @@ class TreeCanvas(Gtk.DrawingArea):
         self.vital_labels = {}
         self.scene = None
         self.rosette = None
+        self.lifespan_family = None
+        self.lifespan_offset = None
         self.viewport = None
         self.mode = TreeView.VERTICAL
         self.add_owner = None
@@ -328,7 +333,7 @@ class TreeCanvas(Gtk.DrawingArea):
         self.drag.connect("drag-begin", self.drag_begin)
         self.drag.connect("drag-update", self.drag_move)
         self.add_controller(self.drag)
-        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.BOTH_AXES)
         wheel.connect("scroll", self.scroll)
         self.add_controller(wheel)
         pointer = Gtk.EventControllerMotion()
@@ -349,9 +354,11 @@ class TreeCanvas(Gtk.DrawingArea):
         self.graph = self.win.store.graph(self.spouses)
         people = self.win.store.rows("SELECT id, sex, given, surname FROM person")
         self.sexes = {p["id"]: p["sex"] for p in people}
-        self.deceased = {
-            row["person_id"] for row in self.win.store.rows("SELECT person_id FROM vitals WHERE type='death'")
+        self.death_dates = {
+            row["person_id"]: GeneDate.from_row(row)
+            for row in self.win.store.rows("SELECT * FROM vitals WHERE type='death'")
         }
+        self.deceased = self.death_dates.keys()
         self.hovered = None
         self.names = {p["id"]: (p["surname"].casefold(), p["given"].casefold()) for p in people}
         self.person_labels = {p["id"]: (name(p), person_initials(p)) for p in people}
@@ -363,6 +370,7 @@ class TreeCanvas(Gtk.DrawingArea):
         nav = self.win.nav
         nav.collapsed = nav.collapsed.intersection(self.names)
         nav.revealed = tuple(pair for pair in nav.revealed if all(pid in self.names for pid in pair))
+        nav.lifespan_revealed = tuple(pid for pid in nav.lifespan_revealed if pid in self.names)
         self.home = self.win.store.home
         self.cards.clear()
         self.vital_labels.clear()
@@ -381,6 +389,7 @@ class TreeCanvas(Gtk.DrawingArea):
         self.viewport = None
         self.scene = None
         self.rosette = None
+        self.lifespan_offset = None
         self.recenter(reset_scale=True)
         self.refresh_layout()
         if mode is not TreeView.VERTICAL:
@@ -388,7 +397,18 @@ class TreeCanvas(Gtk.DrawingArea):
 
     def refresh_layout(self):
         nav = self.win.nav
-        if self.mode is TreeView.HOURGLASS:
+        if self.mode is TreeView.LIFESPAN:
+            self.lifespan_family = select_lifespan_family(
+                self.graph, nav.center, self.spouses, names=self.names, sexes=self.sexes,
+                revealed=nav.lifespan_revealed, depth=nav.vertical_depth,
+            )
+            self.lifespan_people = {
+                pid: Lifespan(pid, self.birth_dates.get(pid), self.death_dates.get(pid), pid in self.deceased)
+                for pid in self.lifespan_family.people
+            }
+            self.lifespan_layout = None
+            self.lifespan_offset = None
+        elif self.mode is TreeView.HOURGLASS:
             self.scene = layout_hourglass(self.graph, nav.center, nav.hourglass_depths, names=self.names)
             self.win.update_generation_controls(self.scene.generations)
         elif self.mode is TreeView.ROSETTE:
@@ -439,8 +459,18 @@ class TreeCanvas(Gtk.DrawingArea):
         self.scale = max(min(MIN_SCALE, self.scale), min(3, self.scale * step))
         self.queue_draw()
 
-    def scroll(self, _c, _dx, dy):
-        self.scale_by(1.13 if dy < 0 else 1 / 1.13)
+    def scroll(self, controller, dx, dy):
+        if self.mode is TreeView.LIFESPAN and self.view_center is not None:
+            state = controller.get_current_event_state()
+            if not state & Gdk.ModifierType.CONTROL_MASK:
+                x, y = self.view_center
+                if state & Gdk.ModifierType.SHIFT_MASK:
+                    dx, dy = dx + dy, 0
+                self.view_center = x + dx * ROW_HEIGHT / (YEAR_PIXELS * self.scale), y + dy * ROW_HEIGHT
+                self.queue_draw()
+                return True
+        if dy:
+            self.scale_by(1.13 if dy < 0 else 1 / 1.13)
         return True
 
     def drag_begin(self, *args):
@@ -456,7 +486,10 @@ class TreeCanvas(Gtk.DrawingArea):
         if self.origin is not None and abs(dx) + abs(dy) > 4:
             self.cancel_profile_click()
             self.moved = True
-            self.view_center = (self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale)
+            if self.mode is TreeView.LIFESPAN:
+                self.view_center = self.origin[0] - dx / (YEAR_PIXELS * self.scale), self.origin[1] - dy
+            else:
+                self.view_center = self.origin[0] - dx / self.scale, self.origin[1] - dy / self.scale
             self.queue_draw()
 
     def update_palette(self, *_):
@@ -533,6 +566,9 @@ class TreeCanvas(Gtk.DrawingArea):
                 cr.rectangle(x, y, 1.3, 1.3)
         cr.fill()
         nav = self.win.nav
+        if self.mode is TreeView.LIFESPAN:
+            self.draw_lifespan_view(cr, w, h, fg, line, dark, accent)
+            return
         if self.rosette is not None:
             if self.rosette.center is not None:
                 if self.fit_requested:
@@ -853,6 +889,56 @@ class TreeCanvas(Gtk.DrawingArea):
             if not rosette_caption(cr, title, (), inner, outer, angle, sweep, outward=outward):
                 rosette_caption(cr, initials, (), inner, outer, angle, sweep, outward=outward)
 
+    def draw_lifespan_view(self, cr, width, height, fg, line, dark, accent):
+        if not self.lifespan_people:
+            return
+        if self.lifespan_layout is None or self.lifespan_year_width != YEAR_PIXELS * self.scale:
+            self.pack_lifespans()
+        if self.fit_requested or self.view_center is None:
+            first, last = self.lifespan_layout.years or (0, 0)
+            if self.fit_requested:
+                available = max(width * 0.6, width - 2 * (OPEN_END_WIDTH + 90))
+                self.scale = min(DEFAULT_SCALE, max(1, available) / (max(1, last - first) * YEAR_PIXELS))
+                self.pack_lifespans()
+            self.view_center = ((first + last) / 2, 0)
+            self.fit_requested = False
+        center, scroll = self.view_center
+        max_scroll = max(0, self.lifespan_layout.height + AXIS_HEIGHT + TOOLS_HEIGHT - height)
+        scroll = min(max(0, scroll), max_scroll)
+        self.view_center = center, scroll
+        self.lifespan_offset = width / 2 - center * self.lifespan_year_width, scroll
+        self.lifespan_hit_bottom = height - TOOLS_HEIGHT
+        draw_timeline(self, cr, width, self.lifespan_hit_bottom, fg, line, dark, accent)
+
+    def pack_lifespans(self):
+        self.lifespan_year_width = YEAR_PIXELS * self.scale
+        self.lifespan_layout = layout_lifespans(
+            self.lifespan_people.values(), self.lifespan_year_width, names=self.names,
+            hidden=self.lifespan_family.hidden,
+        )
+
+    def expand_lifespan_family(self, pid):
+        hidden = self.lifespan_family.hidden.get(pid)
+        if hidden:
+            self.win.nav.lifespan_revealed += hidden
+            if self.pop:
+                self.pop.popdown()
+            self.refresh_layout()
+            self.queue_draw()
+
+    def lifespan_menu(self, pid, x, y):
+        def run(action):
+            self.pop.popdown()
+            action(pid)
+
+        controls = [
+            button(tr("Otwórz profil"), lambda: run(self.win.person_detail), "flat"),
+            button(tr("Pokaż na drzewie"), lambda: run(self.win.focus_person), "flat"),
+        ]
+        if pid in self.lifespan_family.hidden:
+            controls.append(button(tr("Pokaż dalszych krewnych"), lambda: self.expand_lifespan_family(pid), "flat"))
+        self.show_menu(x, y, controls)
+
     def more_action(self, pid):
         scene = self.scene
         if pid in scene.collapsed:
@@ -862,6 +948,12 @@ class TreeCanvas(Gtk.DrawingArea):
         return None
 
     def target(self, sx, sy):
+        if self.mode is TreeView.LIFESPAN:
+            if self.lifespan_offset is None or sy >= self.lifespan_hit_bottom:
+                return None, None
+            return timeline_target(
+                self.lifespan_layout, self.lifespan_family.hidden, *self.lifespan_offset, sx, sy,
+            )
         if self.rosette and self.rosette.center is not None:
             x, y = (sx - self.ox) / self.scale, (sy - self.oy) / self.scale
             if self.mode is TreeView.CHRONOLOGICAL_ROSETTE:
@@ -911,7 +1003,19 @@ class TreeCanvas(Gtk.DrawingArea):
                 pid = self.scene.person_id(node) if self.scene else node
                 title, _initials = self.person_labels[pid]
                 sex = tr("Płeć: {sex}").format(sex=tr(SEX[self.sexes[pid]]))
-                t.set_text("\n".join([title, sex, *self.date_lines(pid)]))
+                lines = [title, sex, *self.date_lines(pid)]
+                if self.mode is TreeView.LIFESPAN:
+                    person = self.lifespan_people[pid]
+                    if person.birth is None:
+                        lines.append(tr("Nieznana data urodzenia"))
+                    if not person.death_recorded:
+                        lines.append(tr("Brak informacji o zgonie"))
+                    birth, death = person.bands
+                    if birth and death and birth.first > death.last:
+                        lines.append(tr("Zapisane daty nie wyznaczają przedziału życia."))
+                t.set_text("\n".join(lines))
+            elif kind == "lifespan-more":
+                t.set_text(tr("Pokaż dalszych krewnych"))
             elif kind == "more":
                 families = [
                     f"{label} ({len(people[node])})"
@@ -967,6 +1071,15 @@ class TreeCanvas(Gtk.DrawingArea):
         if node is None:
             return
         pid = self.scene.person_id(node) if self.scene else node
+        if self.mode is TreeView.LIFESPAN:
+            if mouse_button == Gdk.BUTTON_SECONDARY:
+                self.lifespan_menu(pid, x, y)
+            elif mouse_button == Gdk.BUTTON_PRIMARY:
+                if kind == "lifespan-more":
+                    self.expand_lifespan_family(pid)
+                else:
+                    self.win.person_detail(pid)
+            return
         if kind == "expand":
             self.toggle_branch(pid)
         elif kind == "more":
