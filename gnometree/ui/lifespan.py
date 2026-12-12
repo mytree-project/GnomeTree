@@ -6,6 +6,7 @@ import cairo
 
 from ..i18n import gettext as tr
 from ..lifespan import BAR_HEIGHT, LABEL_WIDTH, MORE_WIDTH, ROW_HEIGHT, selection_lines
+from ..tree import ANCESTORS, DESCENDANTS
 from .gtk import Pango, PangoCairo
 
 
@@ -58,11 +59,21 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
         if more_x is not None:
             icon_button(cr, more_x, y, 10, "…", canvas.person_fill(pid, dark), accent)
 
+    selected = canvas.win.nav.detail
+    emphasized = {selected}
+    emphasized.update(
+        person for person, direction in canvas.graph.get(selected, ())
+        if direction in (ANCESTORS, DESCENDANTS)
+    )
+    has_selection = any(bar.person.person == selected for bar in chart.bars)
     for bar in chart.bars:
         y = row_y(bar.row)
         if not visible(y) or bar.hit_right + offset < 0 or bar.hit_left + offset > width:
             continue
         pid = bar.person.person
+        dimmed = has_selection and pid not in emphasized
+        if dimmed:
+            cr.push_group()
         x = offset + bar.left
         end = offset + bar.right
         color = canvas.person_fill(pid, dark)
@@ -85,6 +96,9 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
         cr.stroke()
         more_x = offset + bar.more_start + MORE_WIDTH / 2 if bar.more else None
         label(bar.person, offset + bar.label_left, y, LABEL_WIDTH, more_x)
+        if dimmed:
+            cr.pop_group_to_source()
+            cr.paint_with_alpha(0.4)
 
     guides, connectors = selection_lines(chart, canvas.win.nav.detail, canvas.graph, year_width)
     rgb = tuple(int(accent[i:i + 2], 16) / 255 for i in (0, 2, 4))
