@@ -25,6 +25,7 @@ TREE_VIEW_LABELS = {
     TreeView.HOURGLASS: "Pozioma klepsydra",
     TreeView.ROSETTE: "Rozeta przodków",
     TreeView.DESCENDANT_ROSETTE: "Rozeta potomków",
+    TreeView.CHRONOLOGICAL_ROSETTE: "Chronologiczna rozeta przodków",
 }
 
 
@@ -61,6 +62,15 @@ def tree_view_icon(area, cr, width, height, mode):
     cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
     cr.translate(width / 2, height / 2)
     cr.set_line_width(1.6)
+    if mode is TreeView.CHRONOLOGICAL_ROSETTE:
+        for radius in (6, 10):
+            cr.new_sub_path()
+            cr.arc(0, 0, radius, 0, math.tau)
+        cr.move_to(0, -4)
+        cr.line_to(0, 0)
+        cr.line_to(3, 1.5)
+        cr.stroke()
+        return
     if mode in (TreeView.ROSETTE, TreeView.DESCENDANT_ROSETTE):
         for radius in (5.8, 10):
             cr.new_sub_path()
@@ -151,6 +161,7 @@ class Window(Adw.ApplicationWindow):
             DESCENDANTS: values["hourglass_descendants"],
         }
         self.nav.rosette_depth = values["ancestor_rings"]
+        self.nav.chronological_rosette_depth = values["ancestor_rings"]
         self.nav.descendant_rosette_depth = values["descendant_rings"]
 
     def build_document_view(self, store, *, demo=False):
@@ -332,7 +343,10 @@ class Window(Adw.ApplicationWindow):
             expand.set_sensitive(can_expand)
             collapse.set_sensitive(depth > 0)
             if direction == ANCESTORS:
-                at_limit = self.canvas.mode is TreeView.ROSETTE and depth == MAX_ROSETTE_DEPTH
+                at_limit = (
+                    self.canvas.mode in (TreeView.ROSETTE, TreeView.CHRONOLOGICAL_ROSETTE)
+                    and depth == MAX_ROSETTE_DEPTH
+                )
                 title = (tr("Osiągnięto limit rozety · {count} pokoleń przodków").format(count=MAX_ROSETTE_DEPTH)
                          if at_limit else tr("Pokaż kolejne pokolenie przodków"))
                 expand.set_tooltip_text(title)
@@ -457,6 +471,8 @@ class Window(Adw.ApplicationWindow):
         if changed:
             self.initialize_tree_depths()
             self.canvas.refresh_layout()
+            if self.canvas.mode is TreeView.CHRONOLOGICAL_ROSETTE:
+                self.canvas.fit()
         self.tree_heading()
         if self.nav.detail:
             self.details.render(self.nav.detail)
@@ -472,20 +488,23 @@ class Window(Adw.ApplicationWindow):
         self.changed()
 
     def tree_heading(self):
-        self.tree_sub.set_label(
+        subtitle = (
             tr("Centrum · ") + name(self.store.person(self.nav.center))
             if self.nav.center
             else tr("Archiwum rodzinne")
         )
+        mode = self.canvas.mode
+        if self.nav.center and mode is TreeView.CHRONOLOGICAL_ROSETTE:
+            subtitle += " · " + tr("Rozmycie oznacza niepewną datę lub brak przodka")
+        self.tree_sub.set_label(subtitle)
         self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))
         self.empty.set_visible(not self.nav.center)
         self.tools.set_visible(bool(self.nav.center))
-        mode = self.canvas.mode
         for direction, (controls, *_) in self.generation_controls.items():
             controls.set_visible(bool(self.nav.center and (
                 mode is TreeView.HOURGLASS
-                or (mode is TreeView.ROSETTE and direction == ANCESTORS)
+                or (mode in (TreeView.ROSETTE, TreeView.CHRONOLOGICAL_ROSETTE) and direction == ANCESTORS)
                 or (mode is TreeView.DESCENDANT_ROSETTE and direction == DESCENDANTS)
             )))
 
