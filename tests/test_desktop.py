@@ -127,7 +127,7 @@ class Desktop(unittest.TestCase):
         page.mode_buttons["day"].set_active(True)
         self.assertEqual(page.body.get_first_child().get_title(), "Brak wydarzeń tego dnia")
 
-        pid = self.s.save_person("Jan")
+        pid = self.s.save_person("Jan", "Kowalski")
         for year in (1850, 1920):
             self.s.save_event(
                 "custom", {pid: "participant"}, GeneDate("exact", Point(year, 12, 10)),
@@ -147,6 +147,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(page.selected, date(2024, 12, 10))
         rows = list(page.body.get_first_child().observe_children())
         self.assertEqual([row.get_subtitle() for row in rows], ["10.12.1850", "10.12.1920"])
+        self.assertEqual([row.get_title() for row in rows], ["Podróż Jan Kowalski"] * 2)
         rows[1].emit("activated")
         pump()
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
@@ -160,13 +161,13 @@ class Desktop(unittest.TestCase):
         self.assertEqual(page.selected, date(2025, 1, 1))
         page.step(-1)
         self.assertEqual(page.selected, date(2024, 12, 1))
-        click(page.body, "1920 · Podróż")
+        click(page.body, "1920 · Podróż Jan Kowalski")
         self.assertEqual(self.w.get_visible_dialog().get_title(), "Podróż")
         click(self.w.get_visible_dialog(), "Zamknij")
 
         page.select(date(2024, 2, 1))
         self.assertTrue(any(
-            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica Jan Kowalski"
             for w in descendants(page.body)
         ))
         page.mode_buttons["year"].set_active(True)
@@ -176,7 +177,7 @@ class Desktop(unittest.TestCase):
         page.mode_buttons["month"].set_active(True)
         page.select(date(2025, 2, 1))
         self.assertFalse(any(
-            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica"
+            isinstance(w, Gtk.Button) and w.get_label() == "2020 · Rocznica Jan Kowalski"
             for w in descendants(page.body)
         ))
         click(page, "Dziś")
@@ -205,6 +206,11 @@ class Desktop(unittest.TestCase):
         self.assertEqual(scale.last.get_label(), "1950")
         self.assertEqual(scale.events, (date(1789, 7, 14).toordinal(), date(1918, 11, 11).toordinal()))
         self.assertEqual(scale.current.get_label(), "01.12.1950 – 31.12.1950")
+
+        page.select(date(1789, 7, 14))
+        self.assertTrue(any(isinstance(w, Gtk.Button) and w.get_label() == "1789 · Early Jan, Maria"
+                            for w in descendants(page.body)))
+        page.select(date(1950, 12, 31))
 
         scale.drag_begin(None, 0, 0)
         pump()
@@ -283,24 +289,24 @@ class Desktop(unittest.TestCase):
             return {w.get_label() for w in descendants(page.body) if isinstance(w, Gtk.Button)}
 
         jump("31.12.1850")
-        self.assertTrue({"1850 · Podróż", "1920 · Spotkanie"} <= titles())
+        self.assertTrue({"1850 · Podróż Jan", "1920 · Spotkanie Jan"} <= titles())
         click(page, "Historia")
         self.assertEqual(page.selected, date(1850, 12, 31))
         self.assertEqual(page.mode, "month")
-        self.assertIn("1850 · Podróż", titles())
-        self.assertNotIn("1920 · Spotkanie", titles())
+        self.assertIn("1850 · Podróż Jan", titles())
+        self.assertNotIn("1920 · Spotkanie Jan", titles())
 
         page.mode_buttons["week"].set_active(True)
-        self.assertTrue({"1850 · Podróż", "1851 · Powrót"} <= titles())
+        self.assertTrue({"1850 · Podróż Jan", "1851 · Powrót Jan"} <= titles())
         page.mode_buttons["day"].set_active(True)
         rows = list(page.body.get_first_child().observe_children())
-        self.assertEqual([row.get_title() for row in rows], ["Podróż"])
+        self.assertEqual([row.get_title() for row in rows], ["Podróż Jan"])
         page.step(1)
         self.assertEqual(page.selected, date(1851, 1, 1))
-        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Powrót")
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Powrót Jan")
 
         jump("29.02.1848")
-        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Dzień przestępny")
+        self.assertEqual(page.body.get_first_child().get_first_child().get_title(), "Dzień przestępny Jan")
         page.mode_buttons["year"].set_active(True)
 
         def marked_days():
@@ -664,7 +670,7 @@ class Desktop(unittest.TestCase):
         page.jump()
         self.assertEqual(page.selected, date(1850, 5, 12))
         self.assertEqual(page.period.get_label(), "May 1850")
-        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "1850 · Birth"
+        self.assertTrue(any(isinstance(widget, Gtk.Button) and widget.get_label() == "1850 · Birth Drzewo Nazwisko"
                             for widget in descendants(page.body)))
         window.lookup_action("preferences").activate(None)
         self.assertEqual(window.preferences_dialog.get_title(), "Preferences")

@@ -262,7 +262,10 @@ class Family(Database):
 
     def calendar_events(self):
         return self.rows(
-            "SELECT id,type,title,place,year,month,day FROM event_details "
+            "SELECT id,type,title,place,year,month,day, "
+            "(SELECT group_concat(person_id) FROM ("
+            "SELECT person_id FROM event_participant WHERE event_id=e.id ORDER BY person_id"
+            ")) AS participant_ids FROM event_details e "
             "WHERE kind='exact' AND year IS NOT NULL AND month IS NOT NULL AND day IS NOT NULL "
             "ORDER BY year,id"
         )
