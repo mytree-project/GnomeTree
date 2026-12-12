@@ -3,7 +3,7 @@ from datetime import date
 from itertools import pairwise
 
 from gnometree.dates import GeneDate, Point, year_coordinate
-from gnometree.lifespan import OPEN_END_WIDTH, YEAR_PIXELS, Lifespan, date_band, layout_lifespans, select_lifespan_family, selection_lines
+from gnometree.lifespan import BAR_HEIGHT, OPEN_END_WIDTH, YEAR_PIXELS, Lifespan, date_band, layout_lifespans, select_lifespan_family, selection_lines
 from gnometree.tree import CARDS_PER_ROW, layout
 
 
@@ -79,7 +79,8 @@ class LifespanTests(unittest.TestCase):
         self.assertEqual(selection_lines(chart, None, graph, YEAR_PIXELS), ((), ()))
         self.assertEqual(selection_lines(chart, 2, graph, YEAR_PIXELS), (
             (1930 * YEAR_PIXELS, 2000 * YEAR_PIXELS),
-            ((1930 * YEAR_PIXELS, rows[2], rows[1]), (1960 * YEAR_PIXELS, rows[2], rows[3])),
+            ((1930 * YEAR_PIXELS, rows[2], rows[1], 0),
+             (1960 * YEAR_PIXELS, rows[2], rows[3], BAR_HEIGHT / 2 if rows[3] > rows[2] else -BAR_HEIGHT / 2)),
         ))
 
     def test_partial_approximate_and_bounded_dates_produce_soft_edges(self):

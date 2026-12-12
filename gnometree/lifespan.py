@@ -150,7 +150,10 @@ def selection_lines(chart, selected, graph, year_width):
         other = bars[relative]
         x = birth_x if direction == ANCESTORS else date_x(other.person.birth)
         if x is not None and current.left <= x <= current.right and other.left <= x <= other.right:
-            connectors.append((x, current.row, other.row))
+            start_offset = 0
+            if direction == DESCENDANTS:
+                start_offset = BAR_HEIGHT / 2 if other.row > current.row else -BAR_HEIGHT / 2
+            connectors.append((x, current.row, other.row, start_offset))
     return guides, tuple(connectors)
 
 

@@ -98,8 +98,8 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
     cr.set_dash([])
     cr.set_source_rgba(*rgb, 0.58)
     cr.set_line_width(2)
-    for x, first, last in connectors:
-        cr.move_to(offset + x, row_y(first))
+    for x, first, last, start_offset in connectors:
+        cr.move_to(offset + x, row_y(first) + start_offset)
         cr.line_to(offset + x, row_y(last))
     cr.stroke()
 
