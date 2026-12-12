@@ -44,23 +44,6 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
     def row_y(row):
         return AXIS_HEIGHT + (row + 0.5) * ROW_HEIGHT - scroll
 
-    guides, connectors = selection_lines(chart, canvas.win.nav.detail, canvas.graph, year_width)
-    rgb = tuple(int(accent[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    cr.set_source_rgba(*rgb, 0.32)
-    cr.set_line_width(1.5)
-    cr.set_dash([4, 4])
-    for x in guides:
-        cr.move_to(offset + x, AXIS_HEIGHT)
-        cr.line_to(offset + x, tools_bottom)
-    cr.stroke()
-    cr.set_dash([])
-    cr.set_source_rgba(*rgb, 0.58)
-    cr.set_line_width(2)
-    for x, first, last in connectors:
-        cr.move_to(offset + x, row_y(first))
-        cr.line_to(offset + x, row_y(last))
-    cr.stroke()
-
     def visible(y):
         return AXIS_HEIGHT - ROW_HEIGHT <= y <= tools_bottom + ROW_HEIGHT
 
@@ -102,6 +85,23 @@ def draw_timeline(canvas, cr, width, bottom, fg, line, dark, accent):
         cr.stroke()
         more_x = offset + bar.more_start + MORE_WIDTH / 2 if bar.more else None
         label(bar.person, offset + bar.label_left, y, LABEL_WIDTH, more_x)
+
+    guides, connectors = selection_lines(chart, canvas.win.nav.detail, canvas.graph, year_width)
+    rgb = tuple(int(accent[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    cr.set_source_rgba(*rgb, 0.32)
+    cr.set_line_width(1.5)
+    cr.set_dash([4, 4])
+    for x in guides:
+        cr.move_to(offset + x, AXIS_HEIGHT)
+        cr.line_to(offset + x, tools_bottom)
+    cr.stroke()
+    cr.set_dash([])
+    cr.set_source_rgba(*rgb, 0.58)
+    cr.set_line_width(2)
+    for x, first, last in connectors:
+        cr.move_to(offset + x, row_y(first))
+        cr.line_to(offset + x, row_y(last))
+    cr.stroke()
 
     if not chart.bars:
         ink(cr, fg)
