@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 import cairo
 
 from ..family import name
+from ..i18n import gettext as tr
 from .gtk import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .widgets import (
     Dialog,
@@ -161,7 +162,7 @@ def media_tile(path, kind, title, size, open_medium, *, show_kind=False):
     caption.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
     body.append(caption)
     if show_kind:
-        body.append(label("Dokument PDF" if kind == "pdf" else "Obraz", "dim-label"))
+        body.append(label(tr("Dokument PDF") if kind == "pdf" else tr("Obraz"), "dim-label"))
     tile = Gtk.Button(child=body, tooltip_text=title)
     tile.add_css_class("card")
     tile.connect("clicked", lambda _button: open_medium())
@@ -174,14 +175,14 @@ class MediaPage(Gtk.Box):
         self.win = win
         self.displayed_items = None
         bar = box(False, 8, 14)
-        self.query = Gtk.SearchEntry(placeholder_text="Szukaj w bibliotece…", hexpand=True)
-        self.kind = combo(["Wszystkie typy", "Obrazy", "PDF"])
-        self.unused = Gtk.ToggleButton(label="Nieprzypisane")
+        self.query = Gtk.SearchEntry(placeholder_text=tr("Szukaj w bibliotece…"), hexpand=True)
+        self.kind = combo([tr("Wszystkie typy"), tr("Obrazy"), "PDF"])
+        self.unused = Gtk.ToggleButton(label=tr("Nieprzypisane"))
         for w in (
             self.query,
             self.kind,
             self.unused,
-            button("Importuj", self.import_file, "suggested-action"),
+            button(tr("Importuj"), self.import_file, "suggested-action"),
         ):
             bar.append(w)
         self.append(bar)
@@ -194,7 +195,7 @@ class MediaPage(Gtk.Box):
         )
         self.cards.set_margin_start(14)
         self.cards.set_margin_end(14)
-        self.empty = label("Brak mediów", "title-3")
+        self.empty = label(tr("Brak mediów"), "title-3")
         self.empty.set_halign(Gtk.Align.CENTER)
         self.append(self.empty)
         self.append(scroll(self.cards))
@@ -208,7 +209,7 @@ class MediaPage(Gtk.Box):
             self.win.changed()
             self.win.medium(mid, editing=True)
 
-        choose_file(self.win, "Importuj obraz lub PDF", imported)
+        choose_file(self.win, tr("Importuj obraz lub PDF"), imported)
 
     def refresh(self, *args):
         items = self.win.lib.items(
@@ -216,7 +217,7 @@ class MediaPage(Gtk.Box):
             [None, "image", "pdf"][self.kind.get_selected()],
             self.unused.get_active(),
         )
-        self.unused.set_label(f"Nieprzypisane ({len(self.win.lib.items(unassigned=True))})")
+        self.unused.set_label(tr("Nieprzypisane ({count})").format(count=len(self.win.lib.items(unassigned=True))))
         # A digest change invalidates the corresponding thumbnail.
         if items == self.displayed_items:
             return
@@ -509,14 +510,14 @@ class MediaDialog(Dialog):
     def __init__(self, win, mid, *, editing=False):
         self.mid = mid
         item = win.lib.item(mid)
-        super().__init__(win, item["name"], 1040, 1000, "Zamknij")
+        super().__init__(win, item["name"], 1040, 1000, tr("Zamknij"))
         self.edit_button = Gtk.ToggleButton(
-            icon_name="document-edit-symbolic", tooltip_text="Edytuj medium"
+            icon_name="document-edit-symbolic", tooltip_text=tr("Edytuj medium")
         )
         self.edit_button.add_css_class("flat")
-        self.edit_button.update_property([Gtk.AccessibleProperty.LABEL], ["Edytuj medium"])
+        self.edit_button.update_property([Gtk.AccessibleProperty.LABEL], [tr("Edytuj medium")])
         self.header.pack_end(self.edit_button)
-        self.rename_button = button("Zmień nazwę", self.rename, "flat")
+        self.rename_button = button(tr("Zmień nazwę"), self.rename, "flat")
         self.rename_button.set_visible(False)
         self.header.pack_end(self.rename_button)
         self.s = win.store
@@ -528,9 +529,9 @@ class MediaDialog(Dialog):
         zoom.set_valign(Gtk.Align.END)
         zoom.add_css_class("overlay-tools")
         for caption, icon, action in (
-            ("Przybliż", "zoom-in-symbolic", lambda: self.preview.scale_by(Preview.ZOOM_STEP)),
-            ("Oddal", "zoom-out-symbolic", lambda: self.preview.scale_by(1 / Preview.ZOOM_STEP)),
-            ("Dopasuj", "zoom-fit-best-symbolic", self.preview.fit),
+            (tr("Przybliż"), "zoom-in-symbolic", lambda: self.preview.scale_by(Preview.ZOOM_STEP)),
+            (tr("Oddal"), "zoom-out-symbolic", lambda: self.preview.scale_by(1 / Preview.ZOOM_STEP)),
+            (tr("Dopasuj"), "zoom-fit-best-symbolic", self.preview.fit),
         ):
             control = button(caption, action, "flat", icon)
             control.update_property([Gtk.AccessibleProperty.LABEL], [control.get_tooltip_text()])
@@ -549,36 +550,36 @@ class MediaDialog(Dialog):
         if self.preview.pdf:
             self.page_label = label("")
             bar.append(
-                button("Poprzednia strona", lambda: self.turn(-1), "flat", "go-previous-symbolic")
+                button(tr("Poprzednia strona"), lambda: self.turn(-1), "flat", "go-previous-symbolic")
             )
             bar.append(self.page_label)
-            bar.append(button("Następna strona", lambda: self.turn(1), "flat", "go-next-symbolic"))
+            bar.append(button(tr("Następna strona"), lambda: self.turn(1), "flat", "go-next-symbolic"))
         else:
-            show_annotations = Gtk.CheckButton(label="Pokaż oznaczenia na zdjęciu", active=True)
+            show_annotations = Gtk.CheckButton(label=tr("Pokaż oznaczenia na zdjęciu"), active=True)
             show_annotations.connect("toggled", self.toggle_annotations)
             bar.append(show_annotations)
             self.image_tools = box(False)
             for caption, icon, clockwise in (
-                ("Obróć o 90° w lewo", "object-rotate-left-symbolic", False),
-                ("Obróć o 90° w prawo", "object-rotate-right-symbolic", True),
+                (tr("Obróć o 90° w lewo"), "object-rotate-left-symbolic", False),
+                (tr("Obróć o 90° w prawo"), "object-rotate-right-symbolic", True),
             ):
                 control = button(
                     caption, lambda cw=clockwise: self.edit_image(clockwise=cw), "flat", icon
                 )
                 control.update_property([Gtk.AccessibleProperty.LABEL], [caption])
                 self.image_tools.append(control)
-            self.crop_btn = button("Kadruj", self.toggle_crop)
+            self.crop_btn = button(tr("Kadruj"), self.toggle_crop)
             self.image_tools.append(self.crop_btn)
-            self.apply_crop = button("Zastosuj kadr", self.edit_image, "suggested-action")
+            self.apply_crop = button(tr("Zastosuj kadr"), self.edit_image, "suggested-action")
             self.apply_crop.set_visible(False)
             self.apply_crop.set_halign(Gtk.Align.START)
             details.append(self.image_tools)
             details.append(self.apply_crop)
-            self.crop_hint = label("Przeciągnij po obrazie, aby wybrać kadr.", "dim-label", True)
+            self.crop_hint = label(tr("Przeciągnij po obrazie, aby wybrać kadr."), "dim-label", True)
             self.crop_hint.set_visible(False)
             details.append(self.crop_hint)
             self.tag_btn = button(
-                "Zaznacz osobę na zdjęciu", lambda: self.mode(self.preview.mode is not True)
+                tr("Zaznacz osobę na zdjęciu"), lambda: self.mode(self.preview.mode is not True)
             )
             self.tag_btn.set_halign(Gtk.Align.START)
             self.tag_btn.set_visible(False)
@@ -613,7 +614,7 @@ class MediaDialog(Dialog):
 
     def toggle_editing(self, toggle):
         editing = toggle.get_active()
-        caption = "Zakończ edycję" if editing else "Edytuj medium"
+        caption = tr("Zakończ edycję") if editing else tr("Edytuj medium")
         toggle.set_tooltip_text(caption)
         toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
         self.rename_button.set_visible(editing)
@@ -639,7 +640,7 @@ class MediaDialog(Dialog):
         self.header.set_sensitive(False)
         self.body.set_sensitive(False)
         self.error.remove_css_class("error")
-        self.error.set_label("Zapisywanie obrazu…")
+        self.error.set_label(tr("Zapisywanie obrazu…"))
         self.error.set_visible(True)
         request = image_edit_worker.submit(prepare_image_edit, path, clockwise, crop)
         request.add_done_callback(lambda result: GLib.idle_add(self.finish_image_edit, result))
@@ -671,8 +672,8 @@ class MediaDialog(Dialog):
         self.preview.queue_draw()
 
     def rename(self):
-        editor = Dialog(self.win, "Zmień nazwę medium", 460, 180)
-        field = entry(editor.body, "Nazwa w bibliotece", self.dialog.get_title())
+        editor = Dialog(self.win, tr("Zmień nazwę medium"), 460, 180)
+        field = entry(editor.body, tr("Nazwa w bibliotece"), self.dialog.get_title())
 
         def save():
             new_name = self.win.lib.rename(self.mid, field.get_text())
@@ -703,18 +704,18 @@ class MediaDialog(Dialog):
         self.preview.queue_draw()
         self.preview.set_cursor_from_name("crosshair" if on else "default")
         cropping = on == "crop"
-        self.crop_btn.set_label("Anuluj kadrowanie" if cropping else "Kadruj")
+        self.crop_btn.set_label(tr("Anuluj kadrowanie") if cropping else tr("Kadruj"))
         if cropping:
-            hint = "Przeciągnij po obrazie, aby wybrać kadr."
+            hint = tr("Przeciągnij po obrazie, aby wybrać kadr.")
             if self.annotations:
-                hint += " Oznaczenia całkowicie poza kadrem zostaną usunięte."
+                hint += tr(" Oznaczenia całkowicie poza kadrem zostaną usunięte.")
             self.crop_hint.set_label(hint)
         self.crop_hint.set_visible(cropping)
         self.apply_crop.set_visible(cropping)
         self.apply_crop.set_sensitive(False)
         self.tag_btn.set_label(
-            "Przeciągnij prostokąt na zdjęciu · Anuluj" if on is True
-            else "Zaznacz osobę na zdjęciu"
+            tr("Przeciągnij prostokąt na zdjęciu · Anuluj") if on is True
+            else tr("Zaznacz osobę na zdjęciu")
         )
         if on:
             self.preview.grab_focus()
@@ -736,7 +737,7 @@ class MediaDialog(Dialog):
         self.preview.trigger_tooltip_query()
         self.preview.queue_draw()
         if self.annotations:
-            section(self.links, "Oznaczenia osób")
+            section(self.links, tr("Oznaczenia osób"))
         for a in self.annotations:
             aid = a["id"]
             pid = a["person_id"]
@@ -755,7 +756,7 @@ class MediaDialog(Dialog):
             if editing:
                 row.append(
                     button(
-                        "Zmień oznaczenie",
+                        tr("Zmień oznaczenie"),
                         lambda k=aid: self.mode(True, k),
                         "flat",
                         "document-edit-symbolic",
@@ -763,7 +764,7 @@ class MediaDialog(Dialog):
                 )
                 row.append(
                     button(
-                        "Usuń oznaczenie", lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
+                        tr("Usuń oznaczenie"), lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
                     )
                 )
             self.links.append(row)
@@ -771,10 +772,10 @@ class MediaDialog(Dialog):
         linked_events = self.s.rows("SELECT event_id FROM event_media WHERE media_id=?", (self.mid,))
         if self.tag_btn is not None:
             self.tag_btn.set_sensitive(bool(linked_people))
-            self.tag_btn.set_tooltip_text(None if linked_people else "Najpierw przypisz medium do osoby.")
+            self.tag_btn.set_tooltip_text(None if linked_people else tr("Najpierw przypisz medium do osoby."))
         for entity, title, add_title in (
-            ("person", "Powiązane osoby", "Przypisz do osoby"),
-            ("event", "Powiązane wydarzenia", "Przypisz do wydarzenia"),
+            ("person", tr("Powiązane osoby"), tr("Przypisz do osoby")),
+            ("event", tr("Powiązane wydarzenia"), tr("Przypisz do wydarzenia")),
         ):
             linked = linked_people if entity == "person" else linked_events
             if not editing and not linked:
@@ -801,7 +802,7 @@ class MediaDialog(Dialog):
                 if editing:
                     row.append(
                         button(
-                            "Odłącz powiązanie",
+                            tr("Odłącz powiązanie"),
                             lambda t=entity, k=target: self.detach(t, k),
                             "flat",
                             "list-remove-symbolic",
@@ -812,10 +813,10 @@ class MediaDialog(Dialog):
                 add = button(add_title, lambda e=entity: self.add_link(e))
                 if entity == "event" and not linked_people:
                     add.set_sensitive(False)
-                    self.links.append(label("Najpierw przypisz medium do osoby.", "dim-label", True))
+                    self.links.append(label(tr("Najpierw przypisz medium do osoby."), "dim-label", True))
                 self.links.append(add)
         if editing:
-            self.links.append(button("Usuń medium", self.delete, "destructive-action"))
+            self.links.append(button(tr("Usuń medium"), self.delete, "destructive-action"))
 
     def remove_tag(self, aid):
         self.s.db.execute("DELETE FROM annotation WHERE id=? AND media_id=?", (aid, self.mid))
@@ -832,7 +833,7 @@ class MediaDialog(Dialog):
         else:
             choose(
                 self.win,
-                "Wybierz wydarzenie",
+                tr("Wybierz wydarzenie"),
                 lambda q: self.win.find_events(q, media_id=self.mid),
                 lambda k: self.win.guarded(lambda: picked(k)),
             )
@@ -846,9 +847,9 @@ class MediaDialog(Dialog):
         if entity == "person":
             confirm(
                 self.win,
-                "Odłączyć osobę?",
-                "Odłączenie usuwa również jej oznaczenia i użycie tego zdjęcia jako profilowego.",
-                "Odłącz",
+                tr("Odłączyć osobę?"),
+                tr("Odłączenie usuwa również jej oznaczenia i użycie tego zdjęcia jako profilowego."),
+                tr("Odłącz"),
                 apply,
             )
         else:
@@ -867,9 +868,11 @@ class MediaDialog(Dialog):
 
         confirm(
             self.win,
-            "Usunąć medium z archiwum?",
-            f"Osoby: {counts[0]}. Wydarzenia: {counts[1]}. Oznaczenia: {counts[2]}. "
-            "Usunięte zostaną te powiązania i kopia pliku w bibliotece.",
-            "Usuń",
+            tr("Usunąć medium z archiwum?"),
+            tr("Osoby: {people}. Wydarzenia: {events}. Oznaczenia: {tags}. "
+              "Usunięte zostaną te powiązania i kopia pliku w bibliotece.").format(
+                  people=counts[0], events=counts[1], tags=counts[2],
+              ),
+            tr("Usuń"),
             apply,
         )

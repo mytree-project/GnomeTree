@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .i18n import DEFAULT_LANGUAGE, LANGUAGES, gettext as tr
 from .tree import INITIAL_HOURGLASS_DEPTH, INITIAL_ROSETTE_DEPTH, INITIAL_VERTICAL_DEPTH, MAX_ROSETTE_DEPTH
 
 
@@ -28,6 +29,8 @@ def validated(values):
         if type(value) is not type(default) or (maximum is not None and not 0 <= value <= maximum):
             value = default
         result[key] = value
+    language = values.get("language")
+    result["language"] = language if isinstance(language, str) and language in LANGUAGES else DEFAULT_LANGUAGE
     return result
 
 
@@ -40,7 +43,7 @@ class Preferences:
         except FileNotFoundError:
             values = {}
         except (OSError, ValueError):
-            logging.getLogger(__name__).exception("Nie można odczytać ustawień GnomeTree")
+            logging.getLogger(__name__).exception(tr("Nie można odczytać ustawień GnomeTree"))
             values = {}
         self.values = validated(values if isinstance(values, dict) else {})
 

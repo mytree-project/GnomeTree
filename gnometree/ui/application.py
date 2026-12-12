@@ -10,6 +10,7 @@ from zipfile import BadZipFile
 from ..demo import populate
 from ..documents import Documents, RecoveryRequired
 from ..family import Family
+from ..i18n import gettext as tr, set_language
 from ..preferences import Preferences
 from .gtk import Adw, Gdk, Gio, GLib, Gtk
 from .widgets import ERRORS
@@ -17,13 +18,14 @@ from .window import Window
 
 
 class Application(Adw.Application):
-    def __init__(self, demo=False):
+    def __init__(self, demo=False, *, preferences=None):
         super().__init__(
             application_id="io.github.saulgajda.GnomeTree" + (".Demo" if demo else ""),
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
         )
         self.demo = demo
-        self.preferences = Preferences()
+        self.preferences = preferences if preferences is not None else Preferences()
+        set_language(self.preferences.values["language"])
         self.documents = None
         self.recent_menu = Gio.Menu()
         self.demo_store = None
@@ -72,7 +74,7 @@ class Application(Adw.Application):
             try:
                 path = file.get_path()
                 if path is None:
-                    raise ValueError("Wybierz lokalny plik .gtree.")
+                    raise ValueError(tr("Wybierz lokalny plik .gtree."))
                 self.open_document(path)
             except ERRORS as exc:
                 self.show_error(exc)
@@ -94,11 +96,11 @@ class Application(Adw.Application):
             except FileNotFoundError as exc:
                 if filename is None:
                     raise
-                raise ValueError(f"Nie znaleziono pliku „{filename}”.") from exc
+                raise ValueError(tr("Nie znaleziono pliku „{file}”.").format(file=filename)) from exc
             except (BadZipFile, KeyError) as exc:
                 if filename is None:
                     raise
-                raise ValueError(f"Plik „{Path(filename).name}” nie zawiera poprawnego archiwum GnomeTree.") from exc
+                raise ValueError(tr("Plik „{file}” nie zawiera poprawnego archiwum GnomeTree.").format(file=Path(filename).name)) from exc
             return present(document)
         except RecoveryRequired as recovery:
             parent = window if window is not None else self.get_active_window()
@@ -122,7 +124,7 @@ class Application(Adw.Application):
         try:
             self.documents.remember_path(path)
         except (OSError, sqlite3.Error):
-            logging.getLogger(__name__).exception("Nie można zapisać historii dokumentów")
+            logging.getLogger(__name__).exception(tr("Nie można zapisać historii dokumentów"))
             return
         self.refresh_recent_menu()
 
@@ -130,12 +132,12 @@ class Application(Adw.Application):
         try:
             paths = self.documents.recent_paths()
         except (OSError, sqlite3.Error):
-            logging.getLogger(__name__).exception("Nie można odczytać historii dokumentów")
+            logging.getLogger(__name__).exception(tr("Nie można odczytać historii dokumentów"))
             paths = []
 
         self.recent_menu.remove_all()
         if not paths:
-            self.recent_menu.append("Brak ostatnich dokumentów", None)
+            self.recent_menu.append(tr("Brak ostatnich dokumentów"), None)
         names = Counter(path.name for path in paths)
         for path in paths:
             label = path.name
@@ -167,8 +169,8 @@ class Application(Adw.Application):
                 window = self.present_document(self.documents.open())
             except ERRORS:
                 pass
-        alert = Adw.AlertDialog(heading="Nie można otworzyć dokumentu", body=str(error))
-        alert.add_response("close", "Zamknij")
+        alert = Adw.AlertDialog(heading=tr("Nie można otworzyć dokumentu"), body=str(error))
+        alert.add_response("close", tr("Zamknij"))
         alert.set_close_response("close")
         if window is None:
             window = Adw.ApplicationWindow(application=self, title="GnomeTree")
@@ -184,15 +186,15 @@ class Application(Adw.Application):
                 parent.destroy()
             return
         folder, source = candidate
-        title = str(source) if source else "Nowy dokument bez nazwy"
+        title = str(source) if source else tr("Nowy dokument bez nazwy")
         body = (
-            "Odzyskanie zapisze zmiany do tego pliku. Odrzucenie otworzy ostatnią zapisaną wersję."
-            if source else "Odzyskanie otworzy niezapisany dokument. Odrzucenie usunie jego kopię roboczą."
+            tr("Odzyskanie zapisze zmiany do tego pliku. Odrzucenie otworzy ostatnią zapisaną wersję.")
+            if source else tr("Odzyskanie otworzy niezapisany dokument. Odrzucenie usunie jego kopię roboczą.")
         )
-        prompt = Adw.AlertDialog(heading="Odzyskać niezapisane zmiany?", body=f"{title}\n\n{body}")
-        prompt.add_response("later", "Później")
-        prompt.add_response("discard", "Odrzuć zmiany")
-        prompt.add_response("recover", "Odzyskaj i zapisz" if source else "Odzyskaj")
+        prompt = Adw.AlertDialog(heading=tr("Odzyskać niezapisane zmiany?"), body=f"{title}\n\n{body}")
+        prompt.add_response("later", tr("Później"))
+        prompt.add_response("discard", tr("Odrzuć zmiany"))
+        prompt.add_response("recover", tr("Odzyskaj i zapisz") if source else tr("Odzyskaj"))
         prompt.set_default_response("later")
         prompt.set_close_response("later")
         prompt.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)

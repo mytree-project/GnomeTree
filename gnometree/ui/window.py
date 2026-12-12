@@ -5,6 +5,7 @@ from pathlib import Path
 from .. import backup
 from ..dates import GeneDate
 from ..family import TYPES, name
+from ..i18n import gettext as tr
 from ..media import Library, file_type
 from ..preferences import Preferences
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
@@ -112,15 +113,15 @@ class Window(Adw.ApplicationWindow):
         actions = []
         if document is not None:
             actions = [
-                ("new", "Nowy dokument", lambda: app.open_document()),
-                ("open", "Otwórz dokument…", self.open_document),
-                ("save", "Zapisz", self.save_document),
-                ("save-as", "Zapisz jako…", lambda: self.save_document(save_as=True)),
+                ("new", tr("Nowy dokument"), lambda: app.open_document()),
+                ("open", tr("Otwórz dokument…"), self.open_document),
+                ("save", tr("Zapisz"), self.save_document),
+                ("save-as", tr("Zapisz jako…"), lambda: self.save_document(save_as=True)),
             ]
             self.connect("close-request", self.close_document)
         elif demo:
-            actions = [("save-as", "Zapisz jako…", self.save_demo)]
-        actions.append(("preferences", "Ustawienia…", self.show_preferences))
+            actions = [("save-as", tr("Zapisz jako…"), self.save_demo)]
+        actions.append(("preferences", tr("Ustawienia…"), self.show_preferences))
         for action, title, fn in actions:
             a = Gio.SimpleAction.new(action, None)
             a.connect("activate", lambda _a, _v, f=fn: f())
@@ -130,7 +131,7 @@ class Window(Adw.ApplicationWindow):
             recent = Gio.SimpleAction.new("open-recent", GLib.VariantType.new("ay"))
             recent.connect("activate", self.open_recent)
             self.add_action(recent)
-            self.document_menu.append_submenu("Ostatnio otwierane", app.recent_menu)
+            self.document_menu.append_submenu(tr("Ostatnio otwierane"), app.recent_menu)
         self.build_document_view(store, demo=demo)
 
     def show_preferences(self):
@@ -171,7 +172,7 @@ class Window(Adw.ApplicationWindow):
         if self.document_menu.get_n_items():
             header.pack_end(
                 Gtk.MenuButton(
-                    icon_name="open-menu-symbolic", menu_model=self.document_menu, tooltip_text="Menu GnomeTree"
+                    icon_name="open-menu-symbolic", menu_model=self.document_menu, tooltip_text=tr("Menu GnomeTree")
                 )
             )
         frame.add_top_bar(header)
@@ -187,14 +188,14 @@ class Window(Adw.ApplicationWindow):
         panes.set_end_child(self.details)
         self.details.set_visible(False)
         frame.set_content(panes)
-        self.stack.add_titled_with_icon(self.tree_page(), "tree", "Drzewo", "view-grid-symbolic")
-        self.stack.add_titled_with_icon(self.people_page(), "people", "Osoby", "system-users-symbolic")
+        self.stack.add_titled_with_icon(self.tree_page(), "tree", tr("Drzewo"), "view-grid-symbolic")
+        self.stack.add_titled_with_icon(self.people_page(), "people", tr("Osoby"), "system-users-symbolic")
         self.map_page = EventMap(self)
-        self.stack.add_titled_with_icon(self.map_page, "map", "Mapa", "mark-location-symbolic")
+        self.stack.add_titled_with_icon(self.map_page, "map", tr("Mapa"), "mark-location-symbolic")
         self.media_page = MediaPage(self)
-        self.stack.add_titled_with_icon(self.media_page, "media", "Media", "folder-pictures-symbolic")
+        self.stack.add_titled_with_icon(self.media_page, "media", tr("Media"), "folder-pictures-symbolic")
         self.calendar_page = CalendarPage(self)
-        self.stack.add_titled_with_icon(self.calendar_page, "calendar", "Kalendarz", "x-office-calendar-symbolic")
+        self.stack.add_titled_with_icon(self.calendar_page, "calendar", tr("Kalendarz"), "x-office-calendar-symbolic")
         self.stack.connect("notify::visible-child-name", self.switched)
         self.set_content(self.toasts)
         self.changed()
@@ -208,12 +209,12 @@ class Window(Adw.ApplicationWindow):
         bar = box(False, 10, 14)
         titles = box(spacing=1)
         titles.set_hexpand(True)
-        titles.append(label("Drzewo genealogiczne", "title-2"))
+        titles.append(label(tr("Drzewo genealogiczne"), "title-2"))
         self.tree_sub = label("", "dim-label")
         self.tree_sub.set_ellipsize(Pango.EllipsizeMode.END)
         titles.append(self.tree_sub)
         bar.append(titles)
-        self.tree_add = button("Dodaj osobę", lambda: self.person_form(), "suggested-action")
+        self.tree_add = button(tr("Dodaj osobę"), lambda: self.person_form(), "suggested-action")
         self.tree_add.set_valign(Gtk.Align.CENTER)
         bar.append(self.tree_add)
         page.append(bar)
@@ -227,13 +228,13 @@ class Window(Adw.ApplicationWindow):
         picture.set_draw_func(motif)
         self.empty.append(picture)
         for text, style in (
-            ("Twoje drzewo rodzinne", "title-1"),
-            ("Zacznij od siebie lub bliskiej osoby.", "dim-label"),
+            (tr("Twoje drzewo rodzinne"), "title-1"),
+            (tr("Zacznij od siebie lub bliskiej osoby."), "dim-label"),
         ):
             caption = label(text, style)
             caption.set_halign(Gtk.Align.CENTER)
             self.empty.append(caption)
-        first = button("Dodaj pierwszą osobę", lambda: self.person_form(), "suggested-action")
+        first = button(tr("Dodaj pierwszą osobę"), lambda: self.person_form(), "suggested-action")
         first.set_halign(Gtk.Align.CENTER)
         first.set_margin_top(10)
         self.empty.append(first)
@@ -249,11 +250,11 @@ class Window(Adw.ApplicationWindow):
         choices = box(False, 4, 4)
         self.tree_view_choices = {}
         for mode, title in TREE_VIEW_LABELS.items():
-            option = Gtk.Button(css_classes=["flat", "image-button"], tooltip_text=title)
+            option = Gtk.Button(css_classes=["flat", "image-button"], tooltip_text=tr(title))
             icon = Gtk.DrawingArea(content_width=24, content_height=24)
             icon.set_draw_func(tree_view_icon, mode)
             option.set_child(icon)
-            option.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            option.update_property([Gtk.AccessibleProperty.LABEL], [tr(title)])
             option.connect("clicked", self.switch_tree_view, mode)
             choices.append(option)
             self.tree_view_choices[mode] = option
@@ -268,20 +269,20 @@ class Window(Adw.ApplicationWindow):
         self.tools.add_css_class("overlay-tools")
         for title, icon, fn in (
             (
-                "Powrót do osoby wyróżnionej",
+                tr("Powrót do osoby wyróżnionej"),
                 "go-home-symbolic",
                 lambda: self.focus_person(self.store.home),
             ),
-            ("Oddal", "zoom-out-symbolic", lambda: self.canvas.scale_by(1 / 1.2)),
-            ("Przybliż", "zoom-in-symbolic", lambda: self.canvas.scale_by(1.2)),
-            ("Dopasuj drzewo", "zoom-fit-best-symbolic", self.canvas.fit),
+            (tr("Oddal"), "zoom-out-symbolic", lambda: self.canvas.scale_by(1 / 1.2)),
+            (tr("Przybliż"), "zoom-in-symbolic", lambda: self.canvas.scale_by(1.2)),
+            (tr("Dopasuj drzewo"), "zoom-fit-best-symbolic", self.canvas.fit),
         ):
             self.tools.append(button(title, fn, "flat", icon))
         surface.add_overlay(self.tools)
         self.generation_controls = {}
         for direction, side, relatives in (
-            (DESCENDANTS, Gtk.Align.START, "potomków"),
-            (ANCESTORS, Gtk.Align.END, "przodków"),
+            (DESCENDANTS, Gtk.Align.START, tr("potomków")),
+            (ANCESTORS, Gtk.Align.END, tr("przodków")),
         ):
             controls = box(spacing=2, margin=12)
             controls.set_halign(side)
@@ -289,8 +290,8 @@ class Window(Adw.ApplicationWindow):
             controls.add_css_class("overlay-tools")
             buttons = []
             for step, icon, title in (
-                (1, "list-add-symbolic", f"Pokaż kolejne pokolenie {relatives}"),
-                (-1, "list-remove-symbolic", f"Ukryj ostatnie pokolenie {relatives}"),
+                (1, "list-add-symbolic", tr("Pokaż kolejne pokolenie {relatives}").format(relatives=relatives)),
+                (-1, "list-remove-symbolic", tr("Ukryj ostatnie pokolenie {relatives}").format(relatives=relatives)),
             ):
                 action = button(
                     title, lambda d=direction, s=step: self.canvas.change_generation_depth(d, s),
@@ -312,7 +313,7 @@ class Window(Adw.ApplicationWindow):
 
     def update_tree_view_button(self):
         mode = self.canvas.mode
-        title = f"Układ drzewa · {TREE_VIEW_LABELS[mode]}"
+        title = tr("Układ drzewa · {layout}").format(layout=tr(TREE_VIEW_LABELS[mode]))
         self.tree_view_button.set_tooltip_text(title)
         self.tree_view_button.update_property([Gtk.AccessibleProperty.LABEL], [title])
         self.tree_view_icon.set_draw_func(tree_view_icon, mode)
@@ -332,18 +333,18 @@ class Window(Adw.ApplicationWindow):
             collapse.set_sensitive(depth > 0)
             if direction == ANCESTORS:
                 at_limit = self.canvas.mode is TreeView.ROSETTE and depth == MAX_ROSETTE_DEPTH
-                title = (f"Osiągnięto limit rozety · {MAX_ROSETTE_DEPTH} pokoleń przodków"
-                         if at_limit else "Pokaż kolejne pokolenie przodków")
+                title = (tr("Osiągnięto limit rozety · {count} pokoleń przodków").format(count=MAX_ROSETTE_DEPTH)
+                         if at_limit else tr("Pokaż kolejne pokolenie przodków"))
                 expand.set_tooltip_text(title)
                 expand.update_property([Gtk.AccessibleProperty.LABEL], [title])
 
     def people_page(self):
         page = box(spacing=4)
         top = box(False, 8, 14)
-        self.query = Gtk.SearchEntry(placeholder_text="Imię, nazwisko lub data…", hexpand=True)
+        self.query = Gtk.SearchEntry(placeholder_text=tr("Imię, nazwisko lub data…"), hexpand=True)
         self.query.connect("search-changed", lambda *_: self.people_refresh())
         top.append(self.query)
-        top.append(button("Dodaj osobę", lambda: self.person_form(), "suggested-action"))
+        top.append(button(tr("Dodaj osobę"), lambda: self.person_form(), "suggested-action"))
         page.append(top)
         self.people_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.people_list.add_css_class("boxed-list")
@@ -351,7 +352,7 @@ class Window(Adw.ApplicationWindow):
         container = box(margin=16)
         container.append(self.people_list)
         self.more_people = button(
-            "Pokaż więcej osób", lambda: self.people_refresh(self.people_limit + 100)
+            tr("Pokaż więcej osób"), lambda: self.people_refresh(self.people_limit + 100)
         )
         container.append(self.more_people)
         page.append(scroll(container))
@@ -359,10 +360,10 @@ class Window(Adw.ApplicationWindow):
 
     def person_caption(self, p):
         dates = []
-        for kind, prefix in (("birth", "ur."), ("death", "zm.")):
+        for kind, prefix in (("birth", tr("ur.")), ("death", tr("zm."))):
             row = self.store.vital(p["id"], kind)
             if row and (row["year"] is not None or kind == "death"):
-                dates.append(prefix + " " + (str(GeneDate.from_row(row)) or "data nieznana"))
+                dates.append(prefix + " " + (str(GeneDate.from_row(row)) or tr("data nieznana")))
         return " · ".join([name(p), *dates])
 
     def people_refresh(self, limit=100):
@@ -379,7 +380,7 @@ class Window(Adw.ApplicationWindow):
             row.add_prefix(Adw.Avatar.new(36, name(p), True))
             row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
             self.people_list.append(row)
-        self.people_list.set_placeholder(label("Brak osób spełniających kryteria", "dim-label"))
+        self.people_list.set_placeholder(label(tr("Brak osób spełniających kryteria"), "dim-label"))
 
     def switched(self, *_args):
         if self.view == "people":
@@ -399,7 +400,7 @@ class Window(Adw.ApplicationWindow):
         e = self.store.event(eid)
         names = ", ".join(name(self.store.person(pid)) for pid in self.store.participants(eid))
         return " · ".join(
-            filter(None, (e["title"] or TYPES[e["type"]], str(GeneDate.from_row(e)), names))
+            filter(None, (e["title"] or tr(TYPES[e["type"]]), str(GeneDate.from_row(e)), names))
         )
 
     def find_events(self, q, *, media_id):
@@ -416,11 +417,11 @@ class Window(Adw.ApplicationWindow):
         with open(path, "rb") as f:
             kind = file_type(f.read(16))
         if expected and expected != kind:
-            raise ValueError("Wybierz plik graficzny.")
+            raise ValueError(tr("Wybierz plik graficzny."))
         if kind == "pdf":
             doc = Poppler.Document.new_from_file(Path(path).absolute().as_uri(), None)
             if doc.get_n_pages() < 1:
-                raise ValueError("Dokument nie ma stron.")
+                raise ValueError(tr("Dokument nie ma stron."))
         else:
             GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 128, 128, True)
         return self.lib.import_file(path)
@@ -472,9 +473,9 @@ class Window(Adw.ApplicationWindow):
 
     def tree_heading(self):
         self.tree_sub.set_label(
-            "Centrum · " + name(self.store.person(self.nav.center))
+            tr("Centrum · ") + name(self.store.person(self.nav.center))
             if self.nav.center
-            else "Archiwum rodzinne"
+            else tr("Archiwum rodzinne")
         )
         self.tree_view.set_visible(bool(self.nav.center))
         self.tree_add.set_visible(bool(self.nav.center))
@@ -535,13 +536,13 @@ class Window(Adw.ApplicationWindow):
         if self.document is None:
             return
         path = self.document.path
-        title = path.name if path else "Nowy dokument"
+        title = path.name if path else tr("Nowy dokument")
         if self.document.dirty:
             title = "● " + title
         self.document_title.set_label(title)
-        tooltip = str(path) if path else "Dokument bez nazwy"
+        tooltip = str(path) if path else tr("Dokument bez nazwy")
         if self.document.dirty:
-            tooltip += " · Niezapisane zmiany"
+            tooltip += tr(" · Niezapisane zmiany")
         self.document_title.set_tooltip_text(tooltip)
         self.set_title(f"{title} · GnomeTree")
 
@@ -573,7 +574,7 @@ class Window(Adw.ApplicationWindow):
 
             self.choosing_open_path = True
             choose_file(
-                self, "Otwórz dokument",
+                self, tr("Otwórz dokument"),
                 lambda path: app.open_document(path, window=self),
                 patterns=("*.gtree",), finished=finished,
             )
@@ -614,25 +615,25 @@ class Window(Adw.ApplicationWindow):
             if after_save is not None:
                 after_save()
             else:
-                self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
+                self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument")))
 
         if save_as or self.document.path is None:
             def finished():
                 self.choosing_save_path = False
 
             self.choosing_save_path = True
-            choose_file(self, "Zapisz jako…", write, True, finished=finished)
+            choose_file(self, tr("Zapisz jako…"), write, True, finished=finished)
         else:
             self.guarded(write)
 
     def save_demo(self):
         def write(path):
             if Path(path).suffix.lower() != ".gtree":
-                raise ValueError("Wybierz nazwę pliku z rozszerzeniem .gtree.")
+                raise ValueError(tr("Wybierz nazwę pliku z rozszerzeniem .gtree."))
             backup.backup(self.store, path)
-            self.toasts.add_toast(Adw.Toast.new("Zapisano dokument"))
+            self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument")))
 
-        choose_file(self, "Zapisz jako…", write, True, patterns=("*.gtree",))
+        choose_file(self, tr("Zapisz jako…"), write, True, patterns=("*.gtree",))
 
     def close_document(self, _window):
         if self.closing_document:
@@ -662,13 +663,13 @@ class Window(Adw.ApplicationWindow):
                 self.save_document(after_save=after_save)
 
         prompt = Adw.AlertDialog(
-            heading="Zapisać zmiany?",
-            body="Dokument zawiera zmiany, których nie zapisano do pliku .gtree.",
+            heading=tr("Zapisać zmiany?"),
+            body=tr("Dokument zawiera zmiany, których nie zapisano do pliku .gtree."),
         )
         self.save_prompt = prompt
-        prompt.add_response("cancel", "Anuluj")
-        prompt.add_response("discard", "Odrzuć zmiany")
-        prompt.add_response("save", "Zapisz")
+        prompt.add_response("cancel", tr("Anuluj"))
+        prompt.add_response("discard", tr("Odrzuć zmiany"))
+        prompt.add_response("save", tr("Zapisz"))
         prompt.set_default_response("save")
         prompt.set_close_response("cancel")
         prompt.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)

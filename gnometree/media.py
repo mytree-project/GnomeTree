@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from .database import sync_directory
+from .i18n import gettext as tr
 
 
 MEDIA_DIGESTS = (
@@ -21,7 +22,7 @@ EVENT_MEDIA_CANDIDATES = (
 
 def managed_path(root, digest):
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
-        raise ValueError("Nieprawidłowy identyfikator pliku w archiwum.")
+        raise ValueError(tr("Nieprawidłowy identyfikator pliku w archiwum."))
     return root / "media" / digest
 
 
@@ -36,7 +37,7 @@ def file_type(header):
         and header[8:12] == b"WEBP"
     ):
         return "image"
-    raise ValueError("Wybierz obraz PNG, JPEG, GIF, TIFF, BMP, WebP lub dokument PDF.")
+    raise ValueError(tr("Wybierz obraz PNG, JPEG, GIF, TIFF, BMP, WebP lub dokument PDF."))
 
 
 class Library:
@@ -97,7 +98,7 @@ class Library:
     def save_image_edit(self, mid, png, size, new_size, transform):
         item = self.item(mid)
         if item is None or item["type"] != "image":
-            raise ValueError("Edycja obrazu jest dostępna tylko dla zdjęć i grafik.")
+            raise ValueError(tr("Edycja obrazu jest dostępna tylko dla zdjęć i grafik."))
         digest = hashlib.sha256(png).hexdigest()
         path = managed_path(self.s.root, digest)
         with self.s.atomic():
@@ -153,10 +154,10 @@ class Library:
     def rename(self, mid, name):
         name = name.strip()
         if not name:
-            raise ValueError("Podaj nazwę medium.")
+            raise ValueError(tr("Podaj nazwę medium."))
         updated = self.s.db.execute("UPDATE media SET name=? WHERE id=?", (name, mid))
         if not updated.rowcount:
-            raise ValueError("Wybrane medium już nie istnieje.")
+            raise ValueError(tr("Wybrane medium już nie istnieje."))
         return name
 
     def items(self, query="", kind=None, unassigned=False, *, event_id=None):
@@ -185,7 +186,7 @@ class Library:
 
     def assign(self, mid, entity, target, add=True):
         if entity not in ("person", "event"):
-            raise ValueError("Nieznany rodzaj powiązania.")
+            raise ValueError(tr("Nieznany rodzaj powiązania."))
         if entity == "event" and add:
             keys = (mid, target)
             inserted = self.s.db.execute(
@@ -196,7 +197,7 @@ class Library:
             if not inserted.rowcount and not self.s.one(
                 "SELECT 1 FROM event_media WHERE media_id=? AND event_id=?", keys
             ):
-                raise ValueError("Najpierw powiąż medium z uczestnikiem tego wydarzenia.")
+                raise ValueError(tr("Najpierw powiąż medium z uczestnikiem tego wydarzenia."))
             return
         table, col = entity + "_media", entity + "_id"
         sql = (
@@ -210,7 +211,7 @@ class Library:
         with self.s.atomic():
             if mid is not None:
                 if self.item(mid)["type"] != "image":
-                    raise ValueError("Zdjęcie profilowe musi być obrazem.")
+                    raise ValueError(tr("Zdjęcie profilowe musi być obrazem."))
                 self.assign(mid, "person", pid)
             if crop is None and self.s.person(pid)["portrait"] == mid:
                 return
@@ -222,7 +223,7 @@ class Library:
 
     def annotate(self, mid, pid, rect, aid=None):
         if self.item(mid)["type"] != "image":
-            raise ValueError("Oznaczenia są dostępne na obrazach.")
+            raise ValueError(tr("Oznaczenia są dostępne na obrazach."))
         with self.s.atomic():
             self.assign(mid, "person", pid)
             if aid is None:

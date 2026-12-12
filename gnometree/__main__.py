@@ -1,31 +1,37 @@
 import argparse
-import gettext
 import os
 import sys
 from pathlib import Path
 
+from .i18n import gettext as tr, set_language
+from .preferences import Preferences
+
 
 def main():
-    parser = argparse.ArgumentParser(description="GnomeTree — lokalne archiwum rodzinne")
+    preferences = Preferences()
+    language = preferences.values["language"]
+    set_language(language)
+    # GTK and libadwaita use their own catalogs for toolkit-provided controls.
+    os.environ["LANGUAGE"] = language
+    parser = argparse.ArgumentParser(description=tr("GnomeTree — lokalne archiwum rodzinne"))
     parser.add_argument(
-        "--demo", action="store_true", help="otwórz tymczasowe archiwum fikcyjnej rodziny"
+        "--demo", action="store_true", help=tr("otwórz tymczasowe archiwum fikcyjnej rodziny")
     )
-    parser.add_argument("plik", nargs="?", type=Path, help="dokument .gtree do otwarcia")
+    parser.add_argument("file", metavar=tr("plik"), nargs="?", type=Path, help=tr("dokument .gtree do otwarcia"))
     args = parser.parse_args()
-    if args.demo and args.plik is not None:
-        parser.error("--demo nie przyjmuje ścieżki dokumentu")
-    gettext.textdomain("gnometree")
+    if args.demo and args.file is not None:
+        parser.error(tr("--demo nie przyjmuje ścieżki dokumentu"))
     os.umask(0o077)
     try:
         from .ui.application import Application
         from .ui.gtk import Adw
     except (ImportError, ValueError) as exc:
-        parser.exit(1, f"Zainstaluj zależności GTK według README.md. {exc}\n")
+        parser.exit(1, tr("Zainstaluj zależności GTK według README.md. {error}").format(error=exc) + "\n")
     if Adw.get_major_version() == 1 and Adw.get_minor_version() < 5:
-        parser.exit(1, "GnomeTree wymaga libadwaita w wersji co najmniej 1.5.\n")
+        parser.exit(1, tr("GnomeTree wymaga libadwaita w wersji co najmniej 1.5.") + "\n")
 
-    app = Application(args.demo)
-    files = [str(args.plik.absolute())] if args.plik is not None else []
+    app = Application(args.demo, preferences=preferences)
+    files = [str(args.file.absolute())] if args.file is not None else []
     return app.run([sys.argv[0], *files])
 
 

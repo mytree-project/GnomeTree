@@ -1,8 +1,10 @@
 import re
 from collections import defaultdict
+from datetime import date
 
 from .database import Database
-from .dates import GeneDate
+from .dates import GeneDate, format_numeric_date
+from .i18n import gettext as tr
 from .places import Place, validate_coordinates
 
 TYPES = {
@@ -35,7 +37,7 @@ RELATIVE_SEX = {
 
 
 def name(person):
-    return " ".join(filter(None, (person["given"], person["surname"]))) or f"Osoba {person['id']}"
+    return " ".join(filter(None, (person["given"], person["surname"]))) or tr("Osoba {id}").format(id=person["id"])
 
 
 def person_initials(person):
@@ -70,6 +72,7 @@ class Family(Database):
                         parts.append(f"{point.month:02}")
                     if point.day:
                         parts.append(f"{point.day:02}")
+                        values.append(format_numeric_date(date(point.year, point.month, point.day)))
                     values.extend(("-".join(parts), ".".join(reversed(parts))))
         words = query.casefold().split()
         result = []
@@ -123,15 +126,15 @@ class Family(Database):
 
     def relate(self, anchor, action, other, *, spouse_sex=None, share_parents=True, wedding_date=GeneDate(), wedding_place=""):
         if anchor == other or action not in ACTIONS:
-            raise ValueError("Wybierz dwie różne osoby i prawidłowy rodzaj relacji.")
+            raise ValueError(tr("Wybierz dwie różne osoby i prawidłowy rodzaj relacji."))
         with self.atomic():
             sex = spouse_sex if action == "spouse" else RELATIVE_SEX.get(action)
             if sex:
                 current = self.person(other)
                 if current is None:
-                    raise ValueError("Wybrana osoba nie istnieje.")
+                    raise ValueError(tr("Wybrana osoba nie istnieje."))
                 if current["sex"] not in (sex, "unknown"):
-                    raise ValueError("Wybrana relacja nie zgadza się z płcią zapisaną w profilu.")
+                    raise ValueError(tr("Wybrana relacja nie zgadza się z płcią zapisaną w profilu."))
                 self.db.execute("UPDATE person SET sex=? WHERE id=?", (sex, other))
             if action == "spouse":
                 if isinstance(wedding_place, str):
@@ -139,7 +142,7 @@ class Family(Database):
                 if not self.one("SELECT 1 FROM spouses WHERE a=? AND b=?", (anchor, other)):
                     self.save_event("marriage", {anchor: "spouse", other: "spouse"}, wedding_date, wedding_place)
                 elif wedding_date.start or wedding_place:
-                    raise ValueError("To małżeństwo jest już zapisane. Datę i miejsce można zmienić w wydarzeniu ślubu.")
+                    raise ValueError(tr("To małżeństwo jest już zapisane. Datę i miejsce można zmienić w wydarzeniu ślubu."))
             elif action in ("brother", "sister"):
                 self._link_sibling(anchor, other, share_parents)
             else:
@@ -280,7 +283,7 @@ class Family(Database):
             "UPDATE place SET latitude=?, longitude=? WHERE id=?", (*coordinates, place_id)
         )
         if not updated.rowcount:
-            raise ValueError("Wybrane miejsce już nie istnieje.")
+            raise ValueError(tr("Wybrane miejsce już nie istnieje."))
 
     def suggest_places(self, text, *, mapped_only=False):
         return self.rows(
@@ -294,14 +297,14 @@ class Family(Database):
         *, show_on_timeline=None,
     ):
         if kind not in TYPES or not people:
-            raise ValueError("Wydarzenie wymaga co najmniej jednego uczestnika.")
+            raise ValueError(tr("Wydarzenie wymaga co najmniej jednego uczestnika."))
         roles = list(people.values())
         if kind in ("birth", "death", "baptism") and roles.count("subject") > 1:
-            raise ValueError("Wskaż jedną osobę, której dotyczy wydarzenie.")
+            raise ValueError(tr("Wskaż jedną osobę, której dotyczy wydarzenie."))
         if "spouse" in roles and (kind != "marriage" or roles.count("spouse") > 2):
-            raise ValueError("W małżeństwie można wskazać najwyżej dwoje małżonków.")
+            raise ValueError(tr("W małżeństwie można wskazać najwyżej dwoje małżonków."))
         if kind == "custom" and not description.strip():
-            raise ValueError("Wpisz opis wydarzenia własnego.")
+            raise ValueError(tr("Wpisz opis wydarzenia własnego."))
         with self.atomic():
             if kind == "marriage" and roles.count("spouse") == 2:
                 pair = [p for p, role in people.items() if role == "spouse"]
@@ -311,7 +314,7 @@ class Family(Database):
                 )
                 if previous:
                     raise ValueError(
-                        "To małżeństwo jest już zapisane. Otwórz je i wybierz „Edytuj wydarzenie”."
+                        tr("To małżeństwo jest już zapisane. Otwórz je i wybierz „Edytuj wydarzenie”.")
                     )
             if kind in ("birth", "death"):
                 for pid, role in people.items():
@@ -319,7 +322,7 @@ class Family(Database):
                         "SELECT 1 FROM vitals WHERE person_id=? AND type=? AND id<>?",
                         (pid, kind, eid or -1),
                     ):
-                        raise ValueError("Osoba ma już takie wydarzenie. Edytuj istniejący wpis.")
+                        raise ValueError(tr("Osoba ma już takie wydarzenie. Edytuj istniejący wpis."))
             if eid is None:
                 if show_on_timeline is None:
                     show_on_timeline = kind != "custom"
@@ -359,8 +362,8 @@ class Family(Database):
                         or self.one("SELECT 1 FROM event_media WHERE event_id=?", (eid,))
                     ):
                         raise ValueError(
-                            "Zgon zawiera dodatkowe dane lub powiązania. "
-                            "Aby go usunąć, użyj szczegółów wydarzenia."
+                            tr("Zgon zawiera dodatkowe dane lub powiązania. "
+                            "Aby go usunąć, użyj szczegółów wydarzenia.")
                         )
                     self.db.execute("DELETE FROM event WHERE id=?", (eid,))
                 return

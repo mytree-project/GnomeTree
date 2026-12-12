@@ -35,6 +35,10 @@ Ponownie uruchom `./scripts/install-user`, żeby zaktualizować kod, ikony i sko
 
 Tryb demonstracyjny otwiera osobne tymczasowe archiwum 96 fikcyjnych osób. Zawiera pięć pokoleń przodków Anny Leszczyńskiej, jej małżonka, dzieci i wnuki oraz wydarzenie wspólnej przeprowadzki. Polecenie **Zapisz jako…** pozwala zachować demonstrację z wprowadzonymi zmianami w osobnym pliku `.gtree`.
 
+### Język interfejsu
+
+W menu **☰ → Ustawienia… → Język interfejsu** wybierz **Polski** lub **English**, a następnie uruchom ponownie GnomeTree. W angielskim interfejsie ta sama opcja znajduje się w **Preferences… → Interface language**. Ustawienie dotyczy aplikacji i jest przechowywane poza dokumentami .gtree.
+
 ## Pierwsze wpisy
 
 1. W widoku **Drzewo** wybierz **Dodaj pierwszą osobę**. Możesz zacząć od samego nazwiska. Pola są opcjonalne. Profil bez danych osobowych jest identyfikowany numerem.
@@ -135,9 +139,13 @@ GTK_A11Y=none GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- /usr/bin/python
 
 Testy korzystają z katalogów tymczasowych. Bez wymaganych bibliotek graficznych lub wyświetlacza moduł testów GTK zgłasza pominięcie.
 
+## Tłumaczenia
+
+Polskie komunikaty są kluczami przekazywanymi do `tr()` w kodzie. Angielski katalog znajduje się w `gnometree/locales/en.json` i jest odczytywany przez Pythona razem z pakietem aplikacji. Aby dodać język, dopisz go do `LANGUAGES` w `gnometree/i18n.py`, dodaj katalog JSON i regułę liczby mnogiej. Zachowuj nazwy parametrów, takich jak `{count}`, w tłumaczonych komunikatach. Nazwy osób, miejsc, tytuły własne i notatki pochodzą z archiwum.
+
 ## Zakres MVP
 
-Interfejs i formatowanie dat są po polsku. Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import oraz otwieranie i zapisywanie dokumentów działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
+Widok drzewa skupia się na lokalnym fragmencie rodziny i przy dużych powiązaniach może rysować przecinające się linie. Tekst dłuższy od karty jest skracany na karcie. Pełne dane są dostępne w podpowiedzi i profilu. Import oraz otwieranie i zapisywanie dokumentów działają synchronicznie, więc duże pliki mogą chwilowo zatrzymać odświeżanie okna. Miniatury w bibliotece Media powstają w tle. Obsługiwane są daty od roku 1 do 9999 i pliki PDF dostępne bez hasła.
 
 Do ręcznego sprawdzenia na komputerze docelowym pozostają integracja z menu i selektorem plików GNOME, działanie pod Waylandem przy skalowaniu ułamkowym oraz wydajność na własnej kolekcji skanów. Kierunki dalszego rozwoju obejmują wymianę GEDCOM, źródła i cytowania, eksport drzewa oraz usprawnianie układu rozbudowanych rodzin.
 

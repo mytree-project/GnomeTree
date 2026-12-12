@@ -1,5 +1,6 @@
 import math
 
+from ..i18n import gettext as tr
 from .gtk import Gdk, GdkPixbuf, GLib, Gtk
 from .widgets import box, choose, label
 
@@ -7,7 +8,7 @@ from .widgets import box, choose, label
 def choose_image(win, picked):
     choose(
         win,
-        "Zdjęcie profilowe",
+        tr("Zdjęcie profilowe"),
         lambda q: [(m["id"], m["name"]) for m in win.lib.items(q, "image")],
         picked,
     )
@@ -37,13 +38,13 @@ class PortraitCrop(Gtk.Box):
         self.preview.set_draw_func(self.draw)
         self.append(self.preview)
         controls = box(False)
-        controls.append(label("Powiększenie"))
+        controls.append(label(tr("Powiększenie")))
         self.zoom = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 6, 0.05)
         self.zoom.set_hexpand(True)
         self.zoom.connect("value-changed", lambda *_: self.preview.queue_draw())
         controls.append(self.zoom)
         self.append(controls)
-        self.append(label("Przeciągnij okrąg, aby wybrać kadr.", "dim-label"))
+        self.append(label(tr("Przeciągnij okrąg, aby wybrać kadr."), "dim-label"))
         drag = Gtk.GestureDrag(button=1)
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.move)
