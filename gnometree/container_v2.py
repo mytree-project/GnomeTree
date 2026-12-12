@@ -1,11 +1,11 @@
-"""Experimental GTREE v2 writer. Callers must hold the document lock."""
+"""GTREE v2 reader and incremental writer. Callers must hold the document lock."""
 
 import hashlib
 import os
 import sqlite3
 import tempfile
 import uuid
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,6 +42,11 @@ def _identity(db):
     rows = db.execute("SELECT document, revision, snapshot_hash FROM manifest").fetchall()
     if len(rows) != 1:
         raise ValueError("Invalid GTREE manifest")
+    document, revision, checksum = rows[0]
+    if (not isinstance(document, str) or str(uuid.UUID(document)) != document
+            or type(revision) is not int or revision < 1
+            or not isinstance(checksum, str) or len(checksum) != 64):
+        raise ValueError("Invalid GTREE manifest")
     return rows[0]
 
 
@@ -58,10 +63,6 @@ def _add(db, root, digest):
 
 
 def _write(db, store, snapshot, required, expected):
-    db.execute("PRAGMA trusted_schema=OFF")
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("PRAGMA synchronous=EXTRA")
-    db.execute("BEGIN IMMEDIATE")
     if db.execute("PRAGMA journal_mode").fetchone() != ("delete",):
         raise ValueError("Expected rollback journal")
     now = datetime.now(timezone.utc).isoformat()
@@ -101,8 +102,21 @@ def _write(db, store, snapshot, required, expected):
     return document, revision
 
 
-def verify(path):
-    """Check container integrity and content hashes, returning its revision token."""
+def is_sqlite(path):
+    with path.open("rb") as stream:
+        return stream.read(16) == b"SQLite format 3\0"
+
+
+def identity(path, *, recover=False):
+    mode = "rw" if recover else "ro"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        return _identity(db)
+
+
+def verify(path, stage=None):
+    """Validate everything, optionally restoring to a private staging directory."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -111,7 +125,7 @@ def verify(path):
         if (db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
                 or db.execute("PRAGMA foreign_key_check").fetchone()):
             raise ValueError("Inconsistent GTREE container")
-        with tempfile.TemporaryDirectory() as temp:
+        with (tempfile.TemporaryDirectory() if stage is None else nullcontext(stage)) as temp:
             path = Path(temp) / "archive.sqlite"
             with db.blobopen("database_snapshot", "data", 1, readonly=True) as blob, path.open("xb") as dst:
                 digest = hashlib.sha256()
@@ -120,28 +134,46 @@ def verify(path):
                     dst.write(block)
                 if digest.hexdigest() != checksum:
                     raise ValueError("Snapshot checksum mismatch")
+                dst.flush()
+                os.fsync(dst.fileno())
             with closing(sqlite3.connect(path)) as inner:
                 validate_snapshot(inner)
                 required = {key for key, in inner.execute(MEDIA_DIGESTS)}
         for key, size in db.execute("SELECT digest, size FROM media_objects"):
-            if key not in required:
+            if key not in required or type(size) is not int:
                 raise ValueError("Unexpected media object")
             required.remove(key)
-            digest = hashlib.sha256()
-            parts = db.execute("SELECT part, data FROM media_chunks WHERE digest=? ORDER BY part", (key,))
-            for index, (part, data) in enumerate(parts):
-                if index != part or len(data) != min(size, CHUNK):
-                    raise ValueError("Invalid media chunk")
-                digest.update(data)
-                size -= len(data)
-            if size or digest.hexdigest() != key:
-                raise ValueError("Media checksum mismatch")
+            output = managed_path(stage, key).open("xb") if stage is not None else nullcontext()
+            with output as dst:
+                _read_media(db, key, size, dst)
         if required:
             raise ValueError("Missing media object")
         return document, revision
 
 
-def save(store, destination, *, expected=None):
+def _read_media(db, key, size, dst):
+    digest = hashlib.sha256()
+    parts = db.execute(
+        "SELECT rowid, part, length(data), typeof(data) FROM media_chunks "
+        "WHERE digest=? ORDER BY part", (key,)
+    )
+    for index, (rowid, part, length, kind) in enumerate(parts):
+        if index != part or kind != "blob" or not size or length != min(size, CHUNK):
+            raise ValueError("Invalid media chunk")
+        with db.blobopen("media_chunks", "data", rowid, readonly=True) as blob:
+            data = blob.read()
+        digest.update(data)
+        size -= length
+        if dst is not None:
+            dst.write(data)
+    if size or digest.hexdigest() != key:
+        raise ValueError("Media checksum mismatch")
+    if dst is not None:
+        dst.flush()
+        os.fsync(dst.fileno())
+
+
+def save(store, destination, *, expected=None, check_file=None, before_commit=None, before_replace=None):
     """Create exclusively or update using the token from a previous save."""
     destination = outside(store, destination)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
@@ -152,10 +184,21 @@ def save(store, destination, *, expected=None):
         target = Path(temp) / "new.gtree" if expected is None else destination
         mode = "rwc" if expected is None else "rw"
         with closing(sqlite3.connect(target.as_uri() + "?mode=" + mode, uri=True)) as db, db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA synchronous=EXTRA")
+            db.execute("BEGIN IMMEDIATE")
+            if expected and check_file:
+                check_file()
             token = _write(db, store, snapshot, required, expected)
+            if expected and before_commit:
+                before_commit(_identity(db))
         if expected is None:
             verify(target)
-            # Publish atomically without replacing an existing document.
-            os.link(target, destination)
+            if before_replace:
+                before_replace(target)
+                os.replace(target, destination)
+            else:
+                os.link(target, destination)
             sync_directory(destination.parent)
         return token

@@ -77,31 +77,35 @@ def validate_snapshot(check):
     migrate(check)
 
 
-def restore(store, source):
+def unpack_zip(source, stage):
+    with ZipFile(source) as z:
+
+        def unpack(member, path):
+            with z.open(member) as src, path.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+                dst.flush()
+                os.fsync(dst.fileno())
+
+        unpack("archive.sqlite", stage / "archive.sqlite")
+        check = sqlite3.connect(stage / "archive.sqlite")
+        try:
+            validate_snapshot(check)
+            for (digest,) in check.execute(MEDIA_DIGESTS):
+                path = managed_path(stage, digest)
+                unpack("media/" + digest, path)
+                with path.open("rb") as f:
+                    if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                        raise ValueError(tr("Suma kontrolna pliku nie zgadza się z kopią."))
+        finally:
+            check.close()
+
+
+def restore(store, source, unpack_archive=unpack_zip):
     source = outside(store, source)
     with tempfile.TemporaryDirectory(dir=store.root.parent) as temp:
         stage = Path(temp) / "restored"
         (stage / "media").mkdir(parents=True)
-        with ZipFile(source) as z:
-
-            def unpack(member, path):
-                with z.open(member) as src, path.open("xb") as dst:
-                    shutil.copyfileobj(src, dst)
-                    dst.flush()
-                    os.fsync(dst.fileno())
-
-            unpack("archive.sqlite", stage / "archive.sqlite")
-            check = sqlite3.connect(stage / "archive.sqlite")
-            try:
-                validate_snapshot(check)
-                for (digest,) in check.execute(MEDIA_DIGESTS):
-                    path = managed_path(stage, digest)
-                    unpack("media/" + digest, path)
-                    with path.open("rb") as f:
-                        if hashlib.file_digest(f, "sha256").hexdigest() != digest:
-                            raise ValueError(tr("Suma kontrolna pliku nie zgadza się z kopią."))
-            finally:
-                check.close()
+        unpack_archive(source, stage)
         sync_directory(stage / "media")
         sync_directory(stage)
         # The previous directory is also the recovery point if power fails between renames.

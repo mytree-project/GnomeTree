@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import BadZipFile, ZipFile
 
+from gnometree import backup, container_v2
 from gnometree.documents import DocumentBusy, Documents
 from gnometree.media import Library
 
@@ -73,7 +74,7 @@ class DocumentTests(unittest.TestCase):
         doc.save(self.path)
         previous = self.path.read_bytes()
         doc.store.save_person("Maria")
-        with patch("gnometree.backup.ZipFile", side_effect=OSError("Brak miejsca")):
+        with patch("gnometree.container_v2._write", side_effect=OSError("Brak miejsca")):
             with self.assertRaises(OSError):
                 doc.save()
         self.assertEqual(self.path.read_bytes(), previous)
@@ -123,6 +124,7 @@ import os
 import signal
 import sys
 from pathlib import Path
+from gnometree import backup, container_v2
 from gnometree.documents import Documents
 from gnometree.media import Library
 
@@ -169,8 +171,7 @@ os.kill(os.getpid(), signal.SIGKILL)
 
         self.assertEqual(list(self.documents.recoverable()), [])
         self.assertEqual(list(self.documents.sessions.iterdir()), [])
-        with ZipFile(self.path) as archive:
-            self.assertNotIn("session.json", archive.namelist())
+        self.assertEqual(container_v2.verify(self.path)[1], 1)
         opened = self.documents.open(self.path)
         self.assertEqual(opened.store.people()[0]["given"], "Julia")
         opened.discard()
@@ -196,8 +197,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         previous = self.path.read_bytes()
         doc.store.save_person("Ewa")
 
-        with patch("gnometree.backup.os", wraps=os) as backup_os:
-            backup_os.replace.side_effect = OSError("Zapis przerwany")
+        with patch.object(doc, "record", side_effect=OSError("Zapis przerwany")):
             with self.assertRaises(OSError):
                 doc.save()
         doc.release()
@@ -220,3 +220,60 @@ os.kill(os.getpid(), signal.SIGKILL)
         opened = self.documents.open(self.path)
         self.assertEqual({person["given"] for person in opened.store.people()}, {"Julia", "Ewa"})
         opened.discard()
+
+    def test_legacy_save_as_converts_copy_and_discard_keeps_saved_media(self):
+        doc = self.documents.open()
+        pid = doc.store.save_person("Jan")
+        mid = Library(doc.store).import_file(self.media)
+        Library(doc.store).assign(mid, "person", pid)
+        backup.backup(doc.store, self.path)
+        doc.discard()
+
+        legacy = self.documents.open(self.path)
+        legacy.store.save_person("Anna")
+        legacy.save()
+        with ZipFile(self.path) as archive:
+            self.assertIn("archive.sqlite", archive.namelist())
+        original = self.path.read_bytes()
+        copy = self.root / "v2.gtree"
+        legacy.save(copy)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(container_v2.verify(copy)[1], 1)
+        Library(legacy.store).remove(mid)
+        legacy.discard()
+
+        reopened = self.documents.open(copy)
+        library = Library(reopened.store)
+        self.assertEqual(library.path(mid).read_bytes(), self.media.read_bytes())
+        self.assertIsNotNone(reopened.store.one("SELECT 1 FROM person_media WHERE person_id=? AND media_id=?", (pid, mid)))
+        self.assertEqual(len(reopened.store.people()), 2)
+        reopened.discard()
+
+    def test_noop_checks_external_changes_and_metadata_save_skips_media(self):
+        doc = self.documents.open()
+        Library(doc.store).import_file(self.media)
+        doc.save(self.path)
+        with patch("gnometree.container_v2.save", side_effect=AssertionError):
+            doc.save()
+        doc.store.save_person("Jan")
+        with patch("gnometree.container_v2._add", side_effect=AssertionError):
+            doc.save()
+        self.assertEqual(container_v2.verify(self.path)[1], 2)
+        self.path.write_bytes(self.path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "poza GnomeTree"):
+            doc.save()
+        doc.discard()
+
+    def test_demo_export_opens_as_v2_and_respects_lock(self):
+        from gnometree.demo import populate
+
+        demo = self.documents.open()
+        populate(demo.store)
+        self.documents.export_demo(demo.store, self.path)
+        self.assertEqual(container_v2.verify(self.path)[1], 1)
+        opened = self.documents.open(self.path)
+        self.assertEqual(len(opened.store.people()), len(demo.store.people()))
+        with self.assertRaises(DocumentBusy):
+            self.documents.export_demo(demo.store, self.path)
+        opened.discard()
+        demo.discard()

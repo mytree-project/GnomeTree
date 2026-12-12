@@ -72,7 +72,10 @@ Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i 
 
 ## Eksperymentalny zapis GTREE v2 (#68)
 
-Moduł `gnometree.container_v2` służy do testów formatu. Aplikacja nadal czyta i zapisuje ZIP v1.
+Moduł `gnometree.container_v2` obsługuje nowe dokumenty, eksport z demo i zapis pod inną nazwą.
+`Documents` rozpoznaje nagłówek SQLite, a pozostałe pliki przekazuje czytnikowi ZIP v1.
+Zwykły zapis zachowuje wersję otwartego dokumentu. Oba czytniki sprawdzają bazę i odtwarzają
+media w prywatnym katalogu przed przełączeniem kopii roboczej.
 Kontener SQLite ma `application_id=0x47545245` (GTRE) i `user_version=2`.
 Wewnętrzna baza zachowuje własną numerację migracji. Definicje SQL w `SCHEMA`
 stanowią wzorzec przy weryfikacji.
@@ -84,9 +87,10 @@ stanowią wzorzec przy weryfikacji.
   `media_chunks` zawiera bajty bez kompresji w kolejnych częściach od zera po 1 MiB
   (ostatnia może być krótsza). Rozmiar bloku jest roboczy i wymaga pomiarów.
 
-Wywołujący utrzymuje blokadę dokumentu. Pierwsze `save(store, path)` tworzy
-i weryfikuje plik tymczasowy, po czym publikuje go dowiązaniem twardym.
-Wymaga obsługi dowiązań i wolnej nazwy. Kolejne `save(store, path, expected=token)`
+Warstwa dokumentów utrzymuje blokadę i sprawdza metadane pliku. Przy zapisie pod nową
+nazwą tworzy i weryfikuje kompletny plik tymczasowy, a następnie publikuje go przez
+`os.replace`. Samodzielne wywołanie `save` bez funkcji `before_replace` wymaga wolnej nazwy.
+Przy aktualizacji istniejącego dokumentu `save(store, path, expected=token)`
 porównuje UUID i rewizję pod blokadą BEGIN IMMEDIATE. Identyczna migawka i zbiór
 skrótów kończą zapis bez aktualizacji. Zapis zmienia wyłącznie różnicę zbiorów
 mediów, migawkę i manifest w jednej transakcji DELETE/EXTRA. SQLite może ponownie
@@ -96,6 +100,8 @@ stan z dziennika. Do tego czasu należy pozostawić plik razem z dziennikiem.
 Osobne `verify(path)` czyta całość, sprawdza schemat i spójność kontenera,
 skrót migawki, reguły importu v1 (w tym daty), kompletność mediów, kolejność,
 rozmiary i skróty. Zwykła aktualizacja zakłada wcześniej sprawdzony dokument.
-Token nie wykrywa podmiany pliku na kopię o tym samym UUID i rewizji.
-Przed integracją potrzebne są kontrola zmian zewnętrznych w warstwie sesji,
-limity dla niezaufanych danych, odtwarzanie, konwersja v1 i przenośny zapis jako.
+Przed zatwierdzeniem zapisu sesja zachowuje identyfikator pliku oraz oczekiwany manifest
+(UUID, rewizja i skrót migawki). Po przerwaniu procesu pozwala to odróżnić zatwierdzony
+zapis od niezapisanej kopii roboczej. Kontrola metadanych zakłada lokalny system plików
+i respektowanie blokad. Nie gwarantuje ochrony przed równoległym zapisem przez obcy program
+ignorujący blokady. Otwarcie nadal wymaga miejsca na wszystkie media.

@@ -10,7 +10,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from . import backup
+from . import backup, container_v2 as v2
 from .database import data_root, sync_directory
 from .family import Family
 from .i18n import gettext as tr
@@ -49,6 +49,15 @@ def file_version(path):
 def archive_digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def check_destination(path, expected):
+    if file_version(path) != expected:
+        raise ValueError(
+            tr("Plik zmienił się poza GnomeTree. Użyj Zapisz jako…, aby zachować zmiany w innym pliku.")
+        )
+    if any(Path(str(path) + suffix).exists() for suffix in ("-journal", "-wal", "-shm")):
+        raise ValueError(tr("Przy pliku znajduje się dziennik SQLite. Wybierz inną nazwę."))
 
 
 class Documents:
@@ -109,6 +118,13 @@ class Documents:
             raise
         return file_lock
 
+    def export_demo(self, store, filename):
+        path = self.path(filename)
+        with self.lock_file(path):
+            expected = file_version(path)
+            check_destination(path, expected)
+            v2.save(store, path, before_replace=lambda snapshot: check_destination(path, expected))
+
     def open(self, filename=None):
         path = self.path(filename) if filename is not None else None
         file_lock = self.lock_file(path) if path is not None else None
@@ -124,7 +140,13 @@ class Documents:
             session_lock = lock(folder / "session.lock")
             store = Family(folder / "archive")
             if path is not None:
-                backup.restore(store, path)
+                if v2.is_sqlite(path):
+                    if Path(str(path) + "-journal").exists():
+                        v2.identity(path, recover=True)
+                        version = file_version(path)
+                    backup.restore(store, path, v2.verify)
+                else:
+                    backup.restore(store, path)
                 if file_version(path) != version:
                     raise ValueError(tr("Plik zmienił się podczas otwierania. Otwórz go ponownie."))
             doc = Document(self, folder, store, session_lock, path, version, file_lock)
@@ -167,7 +189,15 @@ class Documents:
             except OSError:
                 version = None
             # A rename changes ctime. The other fields identify the staged archive.
-            if version is not None and version[:-1] == pending["snapshot"]:
+            if version is not None and "manifest" in pending:
+                try:
+                    if (version[:2] == pending["inode"]
+                            and list(v2.identity(target)) == pending["manifest"]
+                            and file_version(target) == version):
+                        return target, version, pending["saved_archive"]
+                except (OSError, sqlite3.Error, ValueError):
+                    pass
+            elif version is not None and version[:-1] == pending["snapshot"]:
                 return target, version, pending["saved_archive"]
         path = Path(record["source"]) if record["source"] is not None else None
         return path, record["version"], record.get("saved_archive")
@@ -278,12 +308,16 @@ class Document:
             expected = file_version(path) if switching else self.version
 
             def check_file():
-                if file_version(path) != expected:
+                if switching:
+                    check_destination(path, expected)
+                elif file_version(path) != expected:
                     raise ValueError(
                         tr("Plik zmienił się poza GnomeTree. Użyj Zapisz jako…, aby zachować zmiany w innym pliku.")
                     )
 
             check_file()
+            if not switching and not self.dirty:
+                return
             digest = archive_digest(self.store.root / "archive.sqlite")
 
             def prepare_replace(snapshot):
@@ -295,7 +329,25 @@ class Document:
                 })
                 check_file()
 
-            backup.backup(self.store, path, before_replace=prepare_replace)
+            def prepare_commit(manifest):
+                source, saved_version, saved_digest = self.documents.read_session(self.folder)
+                self.record(source, saved_version, saved_digest, pending={
+                    "source": str(path),
+                    "inode": expected[:2],
+                    "manifest": manifest,
+                    "saved_archive": digest,
+                })
+                if (file_version(path) or [])[:2] != expected[:2]:
+                    raise ValueError(tr("Plik zmienił się podczas otwierania. Otwórz go ponownie."))
+
+            if switching:
+                v2.save(self.store, path, before_replace=prepare_replace)
+            elif v2.is_sqlite(path):
+                token = v2.identity(path)[:2]
+                v2.save(self.store, path, expected=token, check_file=check_file,
+                        before_commit=prepare_commit)
+            else:
+                backup.backup(self.store, path, before_replace=prepare_replace)
             version = file_version(path)
             if switching:
                 if self.file_lock is not None:

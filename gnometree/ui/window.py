@@ -2,7 +2,7 @@ import math
 import os
 from pathlib import Path
 
-from .. import backup
+from ..documents import Documents
 from ..dates import GeneDate
 from ..family import TYPES, name
 from ..i18n import gettext as tr
@@ -658,10 +658,8 @@ class Window(Adw.ApplicationWindow):
 
     def save_demo(self):
         def write(path):
-            if Path(path).suffix.lower() != ".gtree":
-                raise ValueError(tr("Wybierz nazwę pliku z rozszerzeniem .gtree."))
-            backup.backup(self.store, path)
-            self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument")))
+            Documents().export_demo(self.store, path)
+            self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument") + " · GTREE v2"))
 
         choose_file(self, tr("Zapisz jako…"), write, True, patterns=("*.gtree",))
 

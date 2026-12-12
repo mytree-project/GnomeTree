@@ -121,11 +121,24 @@ Aplikacja sprawdza schemat, spójność SQLite i sumy SHA-256 mediów przy otwie
 
 Po awarii GnomeTree automatycznie proponuje odzyskanie niezapisanych zmian przy otwieraniu danego pliku. Przy uruchomieniu bez wskazanego pliku pyta kolejno o wszystkie odnalezione kopie robocze ze zmianami, także o dokumenty bez nazwy. **Odzyskaj i zapisz** aktualizuje plik `.gtree` po potwierdzeniu. Jeśli plik zmienił się poza GnomeTree, odzyskane dane można zachować przez **Zapisz jako…**. **Odrzuć zmiany** otwiera ostatnią zapisaną wersję, a **Później** zachowuje kopię roboczą na kolejne otwarcie. Odzyskany dokument bez nazwy można zapisać po wyborze pliku docelowego.
 
-Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Plik `.gtree` jest archiwum ZIP zawierającym migawkę bazy SQLite i wszystkie powiązane media.
+Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Nowe dokumenty `.gtree` używają [GTREE v2](docs/architektura.md#eksperymentalny-zapis-gtree-v2-68). Kontener SQLite zawiera migawkę bazy genealogicznej i oryginalne bajty mediów. Przy zmianie danych osoby aplikacja aktualizuje migawkę, pozostawiając zapisane media bez zmian. Po awarii pozostaw plik dziennika `-journal` obok dokumentu do czasu ponownego otwarcia w GnomeTree.
+
+**Starsze dokumenty ZIP v1** zachowują swój format przy zwykłym zapisie. Aby wypróbować v2, wybierz **Zapisz jako…** i podaj nową nazwę. Zachowaj oryginał, ponieważ starsze wersje GnomeTree nie otworzą v2.
 
 ## Testy
 
-[Prototyp GTREE v2](docs/architektura.md#eksperymentalny-zapis-gtree-v2-68) jest dostępny wyłącznie w testach modułu. Aplikacja nadal używa formatu v1.
+### Jak sprawdzić GTREE v2
+
+1. Uruchom `/usr/bin/python3 -m gnometree --demo`. Wybierz **Zapisz jako…** i zapisz fikcyjną rodzinę jako `Rodzina-v2.gtree`.
+2. Zamknij demo. Otwórz plik w zwykłym trybie GnomeTree. Dodaj zdjęcie i naciśnij **Ctrl+S**.
+3. Zmień imię, zapisz i otwórz plik ponownie. Sprawdź imię i zdjęcie. Kolejną zmianę odrzuć przy zamykaniu i sprawdź, czy zachowała się zapisana wersja.
+4. Opcjonalnie w katalogu źródeł sprawdź integralność pliku i odczytaj jego UUID oraz numer rewizji, podając właściwą ścieżkę.
+
+```sh
+/usr/bin/python3 -c 'from gnometree.container_v2 import verify; import sys; print(verify(sys.argv[1]))' Rodzina-v2.gtree
+```
+
+### Testy automatyczne
 
 Testy logiki i zapisu danych uruchamia moduł `unittest`.
 

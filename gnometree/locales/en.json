@@ -334,6 +334,7 @@
   "Zamknij": "Close",
   "Zamknij akcje": "Close actions",
   "Zamknij profil": "Close profile",
+  "Przy pliku znajduje się dziennik SQLite. Wybierz inną nazwę.": "A SQLite journal exists for this file. Choose a different name.",
   "Zapisano dokument": "Document saved",
   "Zapisać zmiany?": "Save changes?",
   "Zapisywanie obrazu…": "Saving image…",

@@ -3,7 +3,11 @@
   <mime-type type="application/x-gnometree">
     <comment>GnomeTree family tree</comment>
     <comment xml:lang="pl">Dokument drzewa genealogicznego GnomeTree</comment>
-    <sub-class-of type="application/zip"/>
+    <magic priority="90">
+      <match type="string" value="SQLite format 3" offset="0">
+        <match type="string" value="GTRE" offset="68"/>
+      </match>
+    </magic>
     <icon name="application-x-gnometree"/>
     <glob pattern="*.gtree"/>
   </mime-type>

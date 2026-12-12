@@ -35,6 +35,11 @@ class FileAssociation(unittest.TestCase):
             document = root / "Drzewo rodzinne Ż.gtree"
             with zipfile.ZipFile(document, "w") as archive:
                 archive.writestr("archive.sqlite", "test MIME")
+            from gnometree.documents import Documents
+            tree = root / "Nowy.gtree"
+            doc = Documents(root / "app").open()
+            doc.save(tree)
+            doc.discard()
             other_zip = root / "Archiwum.zip"
             shutil.copyfile(document, other_zip)
             working_copy = data / "gnometree-documents" / "sessions" / "odzyskiwanie"
@@ -49,6 +54,8 @@ class FileAssociation(unittest.TestCase):
             run("./scripts/install-user")
             self.assertIn("standard::content-type: application/x-gnometree",
                           run("gio", "info", "-a", "standard::content-type", str(document)))
+            self.assertIn("standard::content-type: application/x-gnometree",
+                          run("gio", "info", "-a", "standard::content-type", str(tree)))
             self.assertIn("standard::content-type: application/zip",
                           run("gio", "info", "-a", "standard::content-type", str(other_zip)))
             self.assertIn("application-x-gnometree",
