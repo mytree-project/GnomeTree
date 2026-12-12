@@ -71,6 +71,12 @@ Drzewo pionowe otwiera się w domyślnym rozmiarze kart, więc część gałęzi
 
 Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na drzewie** przenosi centrum do oglądanej osoby. Profil pokazuje rodziców, małżonków i dzieci. Gdy wspólny rodzic jest nieznany, można dodać relację rodzeństwa ręcznie.
 
+### Oś życia osób
+
+W menu układów drzewa wybierz **Oś życia osób**. Prostokąty pokazują okres życia na wspólnej osi lat, a rozmycie oznacza niepewną granicę. Pewnie datowane wydarzenia, w tym urodzenia dzieci, wyznaczają ciągły odcinek życia mimo niepewnych dat urodzenia lub śmierci. Przy braku informacji o zgonie pasek zanika na dacie dzisiejszej. Osoby bez dat umożliwiających umieszczenie na osi są w tym widoku pomijane.
+
+Początkowy dobór osób odpowiada drzewu pionowemu i korzysta z jego ustawienia głębokości. **…** obok osoby dodaje do siedmiu dalszych krewnych naraz. Pojedyncze kliknięcie prostokąta otwiera podgląd w pasku bocznym i pokazuje znaczniki dokładnych dat urodzenia i zgonu. Linie do widocznych rodziców i dzieci wypadają w dokładnej dacie urodzenia dziecka. W menu pod prawym przyciskiem polecenie **Pokaż na drzewie** przenosi centrum i zaczyna nowy fragment rodziny. Widok można przesuwać przez przeciąganie, przewijać kółkiem i przybliżać za pomocą **Ctrl** i kółka.
+
 ### Wydarzenia i daty
 
 Każdy profil otrzymuje wpis narodzin z początkowo nieznaną datą. Dane o narodzinach i śmierci edytowane w profilu pochodzą z tych samych wydarzeń, które widać na osi czasu. Zaznacz **Osoba zmarła**, aby zapisać informację o śmierci. Dopiero wtedy formularz pokazuje opcjonalne pola daty i miejsca zgonu. Brak wydarzenia śmierci nie oznacza, że osoba żyje. Odznaczenie pola ukrywa datę i miejsce, a zapis cofa oznaczenie wraz z tymi danymi; zdarzenie z dodatkowymi danymi lub powiązaniami usuwa się po potwierdzeniu w szczegółach wydarzenia. Anulowanie formularza pozostawia zapisane dane bez zmian. Narodziny dziecka pojawiają się również u rodziców. Datę i miejsce ślubu można podać już przy dodawaniu małżonka, a później zmienić we wpisie ślubu na osi życia. W profilu każdej osoby można podać także nazwisko używane po ślubie. Dostępne są też chrzest oraz wydarzenia własne z opisem i opcjonalną nazwą.

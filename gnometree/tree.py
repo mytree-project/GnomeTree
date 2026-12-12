@@ -38,6 +38,7 @@ class Navigation:
     descendant_rosette_depth: int = INITIAL_ROSETTE_DEPTH
     vertical_depth: int = INITIAL_VERTICAL_DEPTH
     chronological_rosette_depth: int = INITIAL_ROSETTE_DEPTH
+    lifespan_revealed: tuple[int, ...] = ()
 
     def inspect(self, pid):
         self.detail = pid
@@ -50,6 +51,7 @@ class Navigation:
             self.descendant_rosette_depth = INITIAL_ROSETTE_DEPTH
             self.vertical_depth = INITIAL_VERTICAL_DEPTH
             self.chronological_rosette_depth = INITIAL_ROSETTE_DEPTH
+            self.lifespan_revealed = ()
         self.page = self.page + 1 if more and self.center == pid else 0
         self.center = pid
         self.earlier = frozenset(visible) if more else frozenset()
@@ -365,13 +367,22 @@ def summarized_ancestor_siblings(graph, central, spouses, concealed):
     return summarized
 
 
-def layout(
-    graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
-    sexes=None, names=None, births=None, collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
+@dataclass
+class LocalFamily:
+    levels: dict
+    generation: dict
+    discovered_by: dict
+    branch: dict
+    central: list
+    concealed: set
+    active: set
+
+
+def select_local_family(
+    graph, center, spouses, *, page=0, earlier=frozenset(), sexes=None, names=None,
+    collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
 ):
-    out = Layout()
-    if center is None:
-        return out
+    """Select the bounded family fragment before positioning any cards."""
     concealed = set()
     summarized = set()
     active = set()
@@ -382,7 +393,6 @@ def layout(
             concealed.update(relatives)
     sexes = sexes or {}
     names = names or {}
-    births = births or {}
     columns = CARDS_PER_ROW
 
     def person_key(pid):
@@ -483,6 +493,30 @@ def layout(
             generation[member] = level
             discovered_by[member] = anchor
             branch[member] = branch[anchor]
+
+    return LocalFamily(levels, generation, discovered_by, branch, central, concealed, active)
+
+
+def layout(
+    graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
+    sexes=None, names=None, births=None, collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
+):
+    out = Layout()
+    if center is None:
+        return out
+    names, sexes, births = names or {}, sexes or {}, births or {}
+    family = select_local_family(
+        graph, center, spouses, page=page, earlier=earlier, sexes=sexes, names=names,
+        collapsed=collapsed, revealed=revealed, depth=depth,
+    )
+    levels, generation = family.levels, family.generation
+    central, branch, discovered_by = family.central, family.branch, family.discovered_by
+
+    def person_key(pid):
+        return names.get(pid, ("", "")), pid
+
+    def sex_key(pid):
+        return {"male": 0, "female": 2}.get(sexes.get(pid), 1)
 
     parents_in_graph = {
         pid: {other for other, delta in graph.get(pid, ()) if delta == -1}
@@ -637,8 +671,8 @@ def layout(
                 out.nodes[pid] = (x, level * ROW_SPACING)
 
     mark_hidden_families(out, graph, parents_in_graph, spouses)
-    route_connections(out, graph, spouses, concealed)
-    out.collapsed = active.intersection(out.nodes)
+    route_connections(out, graph, spouses, family.concealed)
+    out.collapsed = family.active.intersection(out.nodes)
     return out
 
 

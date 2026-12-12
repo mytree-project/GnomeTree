@@ -1,11 +1,10 @@
 """Time geometry for the ancestor rosette, independent of GTK and persistence."""
 
-from calendar import isleap
 from dataclasses import dataclass
-from datetime import date
 from functools import cache
 from math import atan2, ceil, hypot, tau
 
+from .dates import year_coordinate
 from .tree import (
     INITIAL_ROSETTE_DEPTH, ROSETTE_CENTER_RADIUS, ROSETTE_START_ANGLE, RosetteSector,
     ancestor_parent_slots, layout_ancestor_rosette,
@@ -16,17 +15,12 @@ UNDATED_GENERATION = 27
 MISSING_TAIL = 7 * YEAR_WIDTH
 
 
-def point_year(point):
-    day = (point.bound() - date(point.year, 1, 1)).days
-    return point.year + day / (365 + isleap(point.year))
-
-
 def birth_boundary(when):
     if when is None or when.start is None:
         return None, 4
-    first = point_year(when.start)
+    first = year_coordinate(when.start.bound())
     if when.kind == "between":
-        last = point_year(when.end)
+        last = year_coordinate(when.end.bound())
         return (first + last) / 2, max(1, (last - first) / 2)
     if when.kind in ("before", "after"):
         return first, 5

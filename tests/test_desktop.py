@@ -16,6 +16,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES, name
 from gnometree.i18n import get_language, set_language
+from gnometree.lifespan import MORE_WIDTH, ROW_HEIGHT, selection_lines
 from gnometree.places import Place
 from gnometree.preferences import Preferences
 from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
@@ -38,6 +39,7 @@ else:
     from gnometree.ui.forms import EventForm
     from gnometree.ui.gtk import Adw, Gdk, Gio, GLib, Gtk, Poppler
     from gnometree.ui.library import MediaDialog, Preview, Thumbnail
+    from gnometree.ui.lifespan import AXIS_HEIGHT
     from gnometree.ui.map_picker import Shumate
     from gnometree.ui.portrait import portrait_pixbuf
     from gnometree.ui.window import Window
@@ -696,6 +698,9 @@ class Desktop(unittest.TestCase):
         for dark in (False, True):
             self.assertNotEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
 
+        self.s.set_vital(center, "birth", GeneDate("exact", Point(1900, 1, 1)), "")
+        self.w.changed()
+
         for mode in TreeView:
             with self.subTest(mode=mode):
                 canvas.set_tree_view(mode)
@@ -707,8 +712,9 @@ class Desktop(unittest.TestCase):
                 ):
                     canvas.draw(canvas, cairo.Context(surface), 800, 600)
                 person_fill.assert_any_call(center, Adw.StyleManager.get_default().get_dark())
-                if mode in (TreeView.VERTICAL, TreeView.HOURGLASS):
-                    self.assertIn("Alex", [call.args[1] for call in card_text.call_args_list])
+                if mode in (TreeView.VERTICAL, TreeView.HOURGLASS, TreeView.LIFESPAN):
+                    expected = "Alex"
+                    self.assertIn(expected, [call.args[1] for call in card_text.call_args_list])
                 else:
                     self.assertEqual(center_text.call_args.args[1], "Alex")
 
@@ -900,6 +906,75 @@ class Desktop(unittest.TestCase):
         click(self.w.tree_view_menu, title)
         self.assertFalse(self.w.tree_view_menu.get_mapped())
         self.assertEqual(self.w.tree_view_button.get_tooltip_text(), f"Układ drzewa · {title}")
+
+    def test_lifespan_view_expands_family_and_refocuses_without_editing_archive(self):
+        center = self.s.save_person("Jan")
+        self.s.set_vital(center, "birth", GeneDate("exact", Point(1880, 5, 1)), "")
+        self.s.set_vital(center, "death", GeneDate(), "", deceased=True)
+        kids = [self.s.save_person(f"Dziecko {index:02}") for index in range(10)]
+        for index, person in enumerate(kids):
+            self.s.relate(center, "daughter", person)
+            self.s.set_vital(person, "birth", GeneDate("exact", Point(1905 + index, 5, 1)), "")
+        stranger = self.s.save_person("Niespokrewniona osoba")
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        initial = set(canvas.scene.nodes)
+        archive = tuple(self.s.db.iterdump())
+
+        self.choose_tree_view("Oś życia osób")
+        self.assertIs(canvas.mode, TreeView.LIFESPAN)
+        self.assertIsNone(canvas.scene)
+        self.assertEqual(set(canvas.lifespan_family.people), initial)
+        self.assertNotIn(stranger, canvas.lifespan_family.people)
+
+        def draw(width, height):
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            canvas.draw(canvas, cairo.Context(surface), width, height)
+
+        def coordinates(person, more=False):
+            bar = next(bar for bar in canvas.lifespan_layout.bars if bar.person.person == person)
+            offset, scroll = canvas.lifespan_offset
+            x = bar.more_start + MORE_WIDTH / 2 if more else (bar.left + bar.right) / 2
+            return offset + x, AXIS_HEIGHT + (bar.row + 0.5) * ROW_HEIGHT - scroll
+
+        draw(900, 600)
+        chart = canvas.lifespan_layout
+        center_bar = next(bar for bar in chart.bars if bar.person.person == center)
+        self.assertAlmostEqual(center_bar.right - center_bar.death_fade,
+                               max(canvas.lifespan_people[center].evidence) * canvas.lifespan_year_width)
+        draw(1100, 720)
+        self.assertEqual(canvas.lifespan_layout, chart)
+        primary = Mock()
+        primary.get_current_button.return_value = Gdk.BUTTON_PRIMARY
+        secondary = Mock()
+        secondary.get_current_button.return_value = Gdk.BUTTON_SECONDARY
+        sx, sy = coordinates(center, more=True)
+        self.assertEqual(canvas.target(sx, sy), (center, "lifespan-more"))
+        added = set(canvas.lifespan_family.hidden[center])
+        canvas.hit(primary, 1, sx, sy)
+        self.assertEqual(set(canvas.lifespan_family.people), initial | added)
+        self.assertEqual(self.w.nav.center, center)
+        self.assertTrue(self.w.nav.lifespan_revealed)
+
+        draw(1100, 720)
+        self.assertEqual(canvas.target(*coordinates(kids[0])), (kids[0], "card"))
+        with patch.object(self.w, "person_detail") as profile:
+            canvas.hit(primary, 1, *coordinates(kids[0]))
+            pump(duration=0.55)
+            profile.assert_not_called()
+        self.assertEqual(self.w.nav.detail, kids[0])
+        self.assertTrue(self.w.details.get_visible())
+        with patch("gnometree.ui.lifespan.selection_lines", wraps=selection_lines) as lines:
+            draw(1100, 720)
+            self.assertEqual(lines.call_args.args[1], kids[0])
+        canvas.hit(secondary, 1, *coordinates(kids[0]))
+        click(canvas.pop, "Pokaż na drzewie")
+        self.assertEqual(self.w.nav.center, kids[0])
+        self.assertEqual(self.w.nav.lifespan_revealed, ())
+        self.assertIn(center, canvas.lifespan_family.people)
+        self.assertNotIn(stranger, canvas.lifespan_family.people)
+        self.assertEqual(tuple(self.s.db.iterdump()), archive)
 
     def test_chronological_rosette_labels_use_both_sides_of_the_first_divider(self):
         center, father, grandfather, great, older = [
