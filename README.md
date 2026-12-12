@@ -73,9 +73,9 @@ Klikanie krewnych na liście w profilu zmienia zawartość panelu. **Pokaż na d
 
 ### Oś życia osób
 
-W menu układów drzewa wybierz **Oś życia osób**. Prostokąty pokazują okres życia na wspólnej osi lat, a rozmycie oznacza niepewną granicę. Pewnie datowane wydarzenia, w tym urodzenia dzieci, wyznaczają ciągły odcinek życia mimo niepewnych dat urodzenia lub śmierci. Przy braku informacji o zgonie (**?**) pasek zanika na dacie dzisiejszej. Osoby bez dat umożliwiających umieszczenie na osi są w tym widoku pomijane.
+W menu układów drzewa wybierz **Oś życia osób**. Prostokąty pokazują okres życia na wspólnej osi lat, a rozmycie oznacza niepewną granicę. Pewnie datowane wydarzenia, w tym urodzenia dzieci, wyznaczają ciągły odcinek życia mimo niepewnych dat urodzenia lub śmierci. Przy braku informacji o zgonie pasek zanika na dacie dzisiejszej. Osoby bez dat umożliwiających umieszczenie na osi są w tym widoku pomijane.
 
-Początkowy dobór osób odpowiada drzewu pionowemu i korzysta z jego ustawienia głębokości. **…** obok osoby dodaje do siedmiu dalszych krewnych naraz. Pojedyncze kliknięcie prostokąta otwiera podgląd w pasku bocznym. W menu pod prawym przyciskiem polecenie **Pokaż na drzewie** przenosi centrum i zaczyna nowy fragment rodziny. Widok można przesuwać przez przeciąganie, przewijać kółkiem i przybliżać za pomocą **Ctrl** i kółka.
+Początkowy dobór osób odpowiada drzewu pionowemu i korzysta z jego ustawienia głębokości. **…** obok osoby dodaje do siedmiu dalszych krewnych naraz. Pojedyncze kliknięcie prostokąta otwiera podgląd w pasku bocznym i pokazuje znaczniki dokładnych dat urodzenia i zgonu. Linie do widocznych rodziców i dzieci wypadają w dokładnej dacie urodzenia dziecka. W menu pod prawym przyciskiem polecenie **Pokaż na drzewie** przenosi centrum i zaczyna nowy fragment rodziny. Widok można przesuwać przez przeciąganie, przewijać kółkiem i przybliżać za pomocą **Ctrl** i kółka.
 
 ### Wydarzenia i daty
 

@@ -11,6 +11,7 @@
   "Anuluj kadrowanie": "Cancel crop",
   "Archiwum rodzinne": "Family archive",
   "Archiwum wymaga nowszej wersji GnomeTree.": "This archive requires a newer version of GnomeTree.",
+  "Brak dat pozwalających wyświetlić osoby na osi": "No dates available to plot people on the timeline",
   "Brak informacji o zgonie": "No death information",
   "Brak mediów": "No media",
   "Brak ostatnich dokumentów": "No recent documents",
@@ -172,7 +173,6 @@
   "Osoba zmarła": "Deceased",
   "Osoba {id}": "Person {id}",
   "Osoby": "People",
-  "Brak dat pozwalających wyświetlić osoby na osi": "No dates available to plot people on the timeline",
   "Osoby: {people}. Wydarzenia: {events}. Oznaczenia: {tags}. Usunięte zostaną te powiązania i kopia pliku w bibliotece.": "People: {people}. Events: {events}. Tags: {tags}. These links and the library copy of the file will be deleted.",
   "Ostatnio otwierane": "Recent documents",
   "Otwórz dokument": "Open document",
@@ -245,6 +245,7 @@
   "Rozeta przodków": "Ancestor fan",
   "Rozeta przodków · liczba pierścieni": "Ancestor fan · rings",
   "Rozmycie oznacza niepewną datę lub brak przodka": "Fading marks an uncertain date or a missing ancestor",
+  "Rozmycie oznacza niepewną granicę": "Fading marks an uncertain boundary",
   "Rozwiń gałąź": "Expand branch",
   "Schemat kopii nie odpowiada archiwum GnomeTree.": "The backup schema does not match the GnomeTree archive.",
   "Sierpień": "August",
@@ -378,6 +379,5 @@
   "{month} {year}": "{month} {year}",
   "{person} · liczba powiązanych wydarzeń: {count}. Usunięte zostaną jej relacje, oznaczenia i wydarzenia, w których była jedynym uczestnikiem. Wspólne wydarzenia i pliki pozostaną w archiwum.": "{person} · linked events: {count}. This person's relationships, tags and events in which they were the only participant will be deleted. Shared events and files will remain in the archive.",
   "Śmierć": "Death",
-  "Śr": "Wed",
-  "? Brak informacji o zgonie · Rozmycie oznacza niepewną granicę": "? No death information · Fading marks an uncertain boundary"
+  "Śr": "Wed"
 }

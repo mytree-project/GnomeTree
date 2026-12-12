@@ -16,7 +16,7 @@ from gnometree.dates import GeneDate, Point
 from gnometree.demo import populate
 from gnometree.family import Family, TYPES, name
 from gnometree.i18n import get_language, set_language
-from gnometree.lifespan import MORE_WIDTH, ROW_HEIGHT
+from gnometree.lifespan import MORE_WIDTH, ROW_HEIGHT, selection_lines
 from gnometree.places import Place
 from gnometree.preferences import Preferences
 from gnometree.tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, rosette_ring_radius
@@ -927,7 +927,6 @@ class Desktop(unittest.TestCase):
         self.assertIsNone(canvas.scene)
         self.assertEqual(set(canvas.lifespan_family.people), initial)
         self.assertNotIn(stranger, canvas.lifespan_family.people)
-        self.assertEqual(canvas.lifespan_people[center].death_mark, "")
 
         def draw(width, height):
             surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
@@ -966,6 +965,9 @@ class Desktop(unittest.TestCase):
             profile.assert_not_called()
         self.assertEqual(self.w.nav.detail, kids[0])
         self.assertTrue(self.w.details.get_visible())
+        with patch("gnometree.ui.lifespan.selection_lines", wraps=selection_lines) as lines:
+            draw(1100, 720)
+            self.assertEqual(lines.call_args.args[1], kids[0])
         canvas.hit(secondary, 1, *coordinates(kids[0]))
         click(canvas.pop, "Pokaż na drzewie")
         self.assertEqual(self.w.nav.center, kids[0])

@@ -3,7 +3,7 @@ from datetime import date
 from itertools import pairwise
 
 from gnometree.dates import GeneDate, Point, year_coordinate
-from gnometree.lifespan import OPEN_END_WIDTH, YEAR_PIXELS, Lifespan, date_band, layout_lifespans, select_lifespan_family
+from gnometree.lifespan import OPEN_END_WIDTH, YEAR_PIXELS, Lifespan, date_band, layout_lifespans, select_lifespan_family, selection_lines
 from gnometree.tree import CARDS_PER_ROW, layout
 
 
@@ -49,7 +49,6 @@ class LifespanTests(unittest.TestCase):
             self.assertEqual(bars[2].right, today * zoom)
             self.assertEqual(chart.years, (1900, today))
             self.assertEqual(set(bars), {1, 2, 3})
-        self.assertEqual([person.death_mark for person in people], ["", "?", "", "?", ""])
 
     def test_dated_events_define_a_solid_interval_even_with_uncertain_vitals(self):
         birth = GeneDate("about", Point(1880))
@@ -65,6 +64,23 @@ class LifespanTests(unittest.TestCase):
             self.assertEqual(bar.right - bar.death_fade, 1935 * YEAR_PIXELS)
             self.assertGreater(bar.birth_fade, 0)
             self.assertGreater(bar.death_fade, 0)
+
+    def test_selected_person_guides_and_connections_use_the_childs_exact_birth(self):
+        people = [
+            Lifespan(1, exact(1900), exact(1970), True),
+            Lifespan(2, exact(1930), exact(2000), True),
+            Lifespan(3, exact(1960), None, False),
+            Lifespan(4, GeneDate("exact", Point(1962)), None, False),
+            Lifespan(5, exact(1933), None, False),
+        ]
+        chart = layout_lifespans(people, today=date(2026, 12, 12))
+        rows = {bar.person.person: bar.row for bar in chart.bars}
+        graph = {2: {(1, -1), (3, 1), (4, 1), (5, 0), (6, 1)}}
+        self.assertEqual(selection_lines(chart, None, graph, YEAR_PIXELS), ((), ()))
+        self.assertEqual(selection_lines(chart, 2, graph, YEAR_PIXELS), (
+            (1930 * YEAR_PIXELS, 2000 * YEAR_PIXELS),
+            ((1930 * YEAR_PIXELS, rows[2], rows[1]), (1960 * YEAR_PIXELS, rows[2], rows[3])),
+        ))
 
     def test_partial_approximate_and_bounded_dates_produce_soft_edges(self):
         partial = date_band(GeneDate("exact", Point(1900, 5)))

@@ -75,10 +75,6 @@ class Lifespan:
     evidence: tuple[float, ...] = ()
 
     @property
-    def death_mark(self):
-        return "" if self.death_recorded else "?"
-
-    @property
     def bands(self):
         return date_band(self.birth), date_band(self.death)
 
@@ -131,6 +127,31 @@ class LifespanLayout:
     @property
     def height(self):
         return (self.row_count + 1) * ROW_HEIGHT
+
+
+def selection_lines(chart, selected, graph, year_width):
+    """Return date guides and direct parent/child connectors on the same axis as the bars."""
+    bars = {bar.person.person: bar for bar in chart.bars}
+    current = bars.get(selected)
+    if current is None:
+        return (), ()
+
+    def date_x(when):
+        if when and when.kind == "exact" and when.start.day is not None:
+            return year_coordinate(when.start.bound()) * year_width
+        return None
+
+    birth_x = date_x(current.person.birth)
+    guides = tuple(dict.fromkeys(x for x in (birth_x, date_x(current.person.death)) if x is not None))
+    connectors = []
+    for relative, direction in sorted(graph.get(selected, ())):
+        if direction not in (ANCESTORS, DESCENDANTS) or relative not in bars:
+            continue
+        other = bars[relative]
+        x = birth_x if direction == ANCESTORS else date_x(other.person.birth)
+        if x is not None and current.left <= x <= current.right and other.left <= x <= other.right:
+            connectors.append((x, current.row, other.row))
+    return guides, tuple(connectors)
 
 
 def layout_lifespans(people, year_width=YEAR_PIXELS, *, names=None, hidden=frozenset(), today=None):
