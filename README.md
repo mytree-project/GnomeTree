@@ -125,6 +125,8 @@ Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się 
 
 ## Testy
 
+[Prototyp GTREE v2](docs/architektura.md#eksperymentalny-zapis-gtree-v2-68) jest dostępny wyłącznie w testach modułu. Aplikacja nadal używa formatu v1.
+
 Testy logiki i zapisu danych uruchamia moduł `unittest`.
 
 ```sh

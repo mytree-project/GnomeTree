@@ -69,3 +69,33 @@ W razie nagłego zatrzymania procesu podczas importu lub usuwania na dysku może
 ## Dalszy rozwój
 
 Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i walidacji dat. Osobne encje źródeł i cytowań mogą wskazywać współdzielone wydarzenia i media. Zmiany układu, eksport drzewa oraz przyszłe testy przycinania można oprzeć na wyniku `layout` bez zależności od okna GTK.
+
+## Eksperymentalny zapis GTREE v2 (#68)
+
+Moduł `gnometree.container_v2` służy do testów formatu. Aplikacja nadal czyta i zapisuje ZIP v1.
+Kontener SQLite ma `application_id=0x47545245` (GTRE) i `user_version=2`.
+Wewnętrzna baza zachowuje własną numerację migracji. Definicje SQL w `SCHEMA`
+stanowią wzorzec przy weryfikacji.
+
+- `manifest` zawiera UUID dokumentu, rewizję od 1, czasy UTC utworzenia i zapisu oraz SHA-256 migawki.
+- `database_snapshot` mieści jedną migawkę SQLite Backup API. Limit wynosi
+  `SQLITE_LIMIT_LENGTH` pomniejszony o 128 bajtów na narzut rekordu.
+- `media_objects` przechowuje SHA-256 i długość każdego oryginału lub edytowanej wersji.
+  `media_chunks` zawiera bajty bez kompresji w kolejnych częściach od zera po 1 MiB
+  (ostatnia może być krótsza). Rozmiar bloku jest roboczy i wymaga pomiarów.
+
+Wywołujący utrzymuje blokadę dokumentu. Pierwsze `save(store, path)` tworzy
+i weryfikuje plik tymczasowy, po czym publikuje go dowiązaniem twardym.
+Wymaga obsługi dowiązań i wolnej nazwy. Kolejne `save(store, path, expected=token)`
+porównuje UUID i rewizję pod blokadą BEGIN IMMEDIATE. Identyczna migawka i zbiór
+skrótów kończą zapis bez aktualizacji. Zapis zmienia wyłącznie różnicę zbiorów
+mediów, migawkę i manifest w jednej transakcji DELETE/EXTRA. SQLite może ponownie
+wykorzystać wolne strony. Po awarii otwarcie do zapisu pozwala SQLite odtworzyć
+stan z dziennika. Do tego czasu należy pozostawić plik razem z dziennikiem.
+
+Osobne `verify(path)` czyta całość, sprawdza schemat i spójność kontenera,
+skrót migawki, reguły importu v1 (w tym daty), kompletność mediów, kolejność,
+rozmiary i skróty. Zwykła aktualizacja zakłada wcześniej sprawdzony dokument.
+Token nie wykrywa podmiany pliku na kopię o tym samym UUID i rewizji.
+Przed integracją potrzebne są kontrola zmian zewnętrznych w warstwie sesji,
+limity dla niezaufanych danych, odtwarzanie, konwersja v1 i przenośny zapis jako.

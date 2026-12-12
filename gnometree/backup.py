@@ -44,6 +44,39 @@ def backup(store, destination, *, before_replace=None):
         sync_directory(destination.parent)
 
 
+def validate_snapshot(check):
+    check.execute("PRAGMA trusted_schema=OFF")
+    check.execute("PRAGMA synchronous=EXTRA")
+    version = check.execute("PRAGMA user_version").fetchone()[0]
+    if not 1 <= version <= len(MIGRATIONS):
+        raise ValueError(tr("Nieobsługiwana wersja kopii zapasowej."))
+
+    def schema(conn):
+        return {
+            tuple(r)
+            for r in conn.execute(
+                "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+
+    expected = sqlite3.connect(":memory:")
+    try:
+        migrate(expected, version)
+        if schema(check) != schema(expected):
+            raise ValueError(tr("Schemat kopii nie odpowiada archiwum GnomeTree."))
+    finally:
+        expected.close()
+    if (
+        check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+        or check.execute("PRAGMA foreign_key_check").fetchone()
+    ):
+        raise ValueError(tr("Kopia zawiera niespójne dane."))
+    check.row_factory = sqlite3.Row
+    for row in check.execute("SELECT * FROM genealogical_date"):
+        GeneDate.from_row(row)
+    migrate(check)
+
+
 def restore(store, source):
     source = outside(store, source)
     with tempfile.TemporaryDirectory(dir=store.root.parent) as temp:
@@ -60,36 +93,7 @@ def restore(store, source):
             unpack("archive.sqlite", stage / "archive.sqlite")
             check = sqlite3.connect(stage / "archive.sqlite")
             try:
-                check.execute("PRAGMA trusted_schema=OFF")
-                check.execute("PRAGMA synchronous=EXTRA")
-                version = check.execute("PRAGMA user_version").fetchone()[0]
-                if not 1 <= version <= len(MIGRATIONS):
-                    raise ValueError(tr("Nieobsługiwana wersja kopii zapasowej."))
-
-                def schema(conn):
-                    return {
-                        tuple(r)
-                        for r in conn.execute(
-                            "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
-                        )
-                    }
-
-                expected = sqlite3.connect(":memory:")
-                try:
-                    migrate(expected, version)
-                    if schema(check) != schema(expected):
-                        raise ValueError(tr("Schemat kopii nie odpowiada archiwum GnomeTree."))
-                finally:
-                    expected.close()
-                if (
-                    check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
-                    or check.execute("PRAGMA foreign_key_check").fetchone()
-                ):
-                    raise ValueError(tr("Kopia zawiera niespójne dane."))
-                check.row_factory = sqlite3.Row
-                for row in check.execute("SELECT * FROM genealogical_date"):
-                    GeneDate.from_row(row)
-                migrate(check)
+                validate_snapshot(check)
                 for (digest,) in check.execute(MEDIA_DIGESTS):
                     path = managed_path(stage, digest)
                     unpack("media/" + digest, path)
