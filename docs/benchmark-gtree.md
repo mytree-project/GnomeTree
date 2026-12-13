@@ -13,6 +13,7 @@ Każda operacja działa w nowym procesie. Wynik JSONL obejmuje czas, rozmiar dok
 `extra_disk_bytes` podaje największy zaobserwowany spadek wolnego miejsca względem startu. `sampled_temporary_bytes` szacuje nadwyżkę ponad zajętość przed operacją i po niej. Wolne miejsce jest próbkowane co 10 ms na całym woluminie. Te pomiary mogą pominąć krótkie skoki i uwzględnić aktywność innych procesów. Cache systemowy pozostaje rozgrzany. Wariant ZIP bez kompresji korzysta z tej samej implementacji v1 z ustawieniem `ZIP_STORED`.
 
 ## Pomiar bazowy dla 1 GiB mediów
+Wyniki otwarcia v2 poniżej pochodzą z wersji, która przy otwarciu odtwarzała wszystkie media. Aktualny skrypt v2 mierzy otwarcie migawki z odroczonym odczytem mediów.
 
 Jeden przebieg na Linux x86-64, Python 3.13.5, SQLite 3.46.1 i woluminie overlay. Wszystkie kolumny rozmiaru podano w MiB. Kolumny odczytu i zapisu pochodzą z liczników fizycznych procesu.
 

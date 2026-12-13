@@ -26,6 +26,13 @@ def managed_path(root, digest):
     return root / "media" / digest
 
 
+def resolve_media(store, digest):
+    path = managed_path(store.root, digest)
+    if not path.is_file() and store.materialize_media is not None:
+        return store.materialize_media(digest)
+    return path
+
+
 def file_type(header):
     if header.startswith(b"%PDF-"):
         return "pdf"
@@ -73,7 +80,7 @@ class Library:
 
     def path(self, mid):
         item = self.item(mid)
-        return managed_path(self.s.root, item["edited_digest"] or item["digest"])
+        return resolve_media(self.s, item["edited_digest"] or item["digest"])
 
     def _install(self, stage, path):
         if not path.exists():

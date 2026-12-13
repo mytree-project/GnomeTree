@@ -14,6 +14,7 @@ from . import backup, container_v2 as v2
 from .database import data_root, sync_directory
 from .family import Family
 from .i18n import gettext as tr
+from .media import managed_path
 
 
 class DocumentBusy(ValueError):
@@ -144,7 +145,7 @@ class Documents:
                     if Path(str(path) + "-journal").exists():
                         v2.identity(path, recover=True)
                         version = file_version(path)
-                    backup.restore(store, path, v2.verify)
+                    backup.restore(store, path, v2.unpack_snapshot)
                 else:
                     backup.restore(store, path)
                 if file_version(path) != version:
@@ -269,6 +270,26 @@ class Document:
         self.version = version
         self.file_lock = file_lock
         self.saved = self.revision
+        if path is not None and path.is_file() and v2.is_sqlite(path):
+            self.store.materialize_media = self.materialize_media
+
+    def materialize_media(self, digest):
+        path = managed_path(self.folder / "cache", digest)
+        if path.is_file():
+            return path
+        if self.path is None or file_version(self.path) != self.version:
+            raise ValueError(tr("Plik źródłowy mediów zmienił się poza GnomeTree."))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+            temp = Path(output.name)
+            try:
+                v2.extract_media(self.path, digest, output)
+                if file_version(self.path) != self.version:
+                    raise ValueError(tr("Plik źródłowy mediów zmienił się poza GnomeTree."))
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
+        return path
 
     @property
     def revision(self):
@@ -388,6 +409,8 @@ class Document:
                     self.file_lock.close()
                 self.file_lock, file_lock = file_lock, None
             self.path, self.version, self.saved = path, version, self.revision
+            if switching or migrating:
+                self.store.materialize_media = self.materialize_media
             self.record(path, version, digest)
         finally:
             if file_lock is not None:

@@ -58,6 +58,7 @@ class Database:
         except BlockingIOError:
             self.lock.close()
             raise ValueError(tr("To archiwum jest otwarte w innej instancji aplikacji.")) from None
+        self.materialize_media = None
         self.rollback_actions = []
         self.commit_actions = []
         self.previous = self.root.with_name(self.root.name + ".restore-old")

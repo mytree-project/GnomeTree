@@ -11,7 +11,8 @@ from pathlib import Path
 
 from .backup import outside, validate_snapshot
 from .database import sync_directory
-from .media import MEDIA_DIGESTS, managed_path
+from .media import MEDIA_DIGESTS, managed_path, resolve_media
+from .i18n import gettext as tr
 
 APPLICATION_ID = int.from_bytes(b"GTRE", "big")
 CHUNK = 1024 * 1024
@@ -50,9 +51,9 @@ def _identity(db):
     return rows[0]
 
 
-def _add(db, root, digest):
+def _add(db, store, digest):
     checksum = hashlib.sha256()
-    with managed_path(root, digest).open("rb") as stream:
+    with resolve_media(store, digest).open("rb") as stream:
         size = os.fstat(stream.fileno()).st_size
         db.execute("INSERT INTO media_objects VALUES (?, ?)", (digest, size))
         for index, block in enumerate(iter(lambda: stream.read(CHUNK), b"")):
@@ -89,7 +90,7 @@ def _write(db, store, snapshot, required, expected):
                    (revision, now, checksum))
 
     for digest in sorted(required - existing):
-        _add(db, store.root, digest)
+        _add(db, store, digest)
     db.executemany("DELETE FROM media_objects WHERE digest=?",
                    ((key,) for key in existing - required))
     size = snapshot.stat().st_size
@@ -115,14 +116,14 @@ def identity(path, *, recover=False):
         return _identity(db)
 
 
-def verify(path, stage=None):
-    """Validate everything, optionally restoring to a private staging directory."""
+def verify(path, stage=None, *, deferred_media=False):
+    """Validate the snapshot and media index, and check media bytes unless deferred."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("BEGIN")
         document, revision, checksum = _identity(db)
-        if (db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
+        if ((not deferred_media and db.execute("PRAGMA integrity_check").fetchone() != ("ok",))
                 or db.execute("PRAGMA foreign_key_check").fetchone()):
             raise ValueError("Inconsistent GTREE container")
         with (tempfile.TemporaryDirectory() if stage is None else nullcontext(stage)) as temp:
@@ -143,12 +144,30 @@ def verify(path, stage=None):
             if key not in required or type(size) is not int:
                 raise ValueError("Unexpected media object")
             required.remove(key)
+            if deferred_media:
+                continue
             output = managed_path(stage, key).open("xb") if stage is not None else nullcontext()
             with output as dst:
                 _read_media(db, key, size, dst)
         if required:
             raise ValueError("Missing media object")
         return document, revision
+
+
+def unpack_snapshot(path, stage):
+    verify(path, stage, deferred_media=True)
+
+
+def extract_media(path, digest, output):
+    uri = path.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        _identity(db)
+        row = db.execute("SELECT size FROM media_objects WHERE digest=?", (digest,)).fetchone()
+        if row is None or type(row[0]) is not int:
+            raise ValueError(tr("Brak medium w zapisanym dokumencie."))
+        _read_media(db, digest, row[0], output)
 
 
 def _read_media(db, key, size, dst):

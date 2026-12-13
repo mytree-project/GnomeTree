@@ -369,3 +369,46 @@ os.kill(os.getpid(), signal.SIGKILL)
         self.assertTrue(recovered.dirty)
         self.assertEqual(recovered.store.people()[0]["given"], "Anna")
         recovered.discard()
+
+    def test_v2_open_does_not_read_media_and_checks_digest_on_demand(self):
+        doc = self.documents.open()
+        mid = Library(doc.store).import_file(self.media)
+        doc.save(self.path)
+        doc.discard()
+        with sqlite3.connect(self.path) as db:
+            db.execute("UPDATE media_chunks SET data=zeroblob(length(data))")
+
+        doc = self.documents.open(self.path)
+        self.assertFalse(list((doc.store.root / "media").iterdir()))
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            Library(doc.store).path(mid)
+        self.assertFalse(list((doc.folder / "cache" / "media").iterdir()))
+        with self.assertRaises(ValueError):
+            container_v2.verify(self.path)
+        doc.discard()
+
+    def test_recover_lazy_session_and_save_as_with_unread_original(self):
+        doc = self.documents.open()
+        original_id = Library(doc.store).import_file(self.media)
+        doc.save(self.path)
+        doc.discard()
+
+        doc = self.documents.open(self.path)
+        self.assertFalse((doc.folder / "cache").exists())
+        self.media.write_bytes(b"%PDF-1.4\nNew media")
+        new_id = Library(doc.store).import_file(self.media)
+        doc.release()
+
+        recovered = self.documents.recover(doc.folder)
+        copy = self.root / "copy.gtree"
+        recovered.save(copy)
+        recovered.discard()
+
+        doc = self.documents.open(copy)
+        self.assertFalse((doc.folder / "cache").exists())
+        library = Library(doc.store)
+        first = library.path(original_id)
+        self.assertIn(b"Dokument testowy", first.read_bytes())
+        self.assertEqual(list(first.parent.iterdir()), [first])
+        self.assertEqual(library.path(new_id).read_bytes(), self.media.read_bytes())
+        doc.discard()

@@ -53,7 +53,7 @@ def worker(root, kind, operation):
     start = time.perf_counter()
     if operation == "open":
         if kind == "sqlite":
-            backup.restore(store, path, container_v2.verify)
+            backup.restore(store, path, container_v2.unpack_snapshot)
         else:
             backup.restore(store, path)
     elif kind == "sqlite":

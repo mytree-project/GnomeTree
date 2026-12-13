@@ -78,8 +78,7 @@ Przy zapisie v1 w tym samym miejscu okno proponuje migrację. Po potwierdzeniu a
 buduje i weryfikuje tymczasowy dokument v2. Przed podmianą pliku źródłowego sprawdza jego
 metadane, kopiuje zapisany plik v1 pod nową nazwę z wyłącznym tworzeniem, synchronizuje
 kopię i katalog, zapisuje stan sesji i ponownie sprawdza źródło. Dopiero wtedy wykonuje
-`os.replace`. Odmowa migracji zachowuje format v1. Oba czytniki sprawdzają bazę i odtwarzają
-media w prywatnym katalogu przed przełączeniem kopii roboczej.
+`os.replace`. Odmowa migracji zachowuje format v1. Oba czytniki sprawdzają bazę przed przełączeniem kopii roboczej. Czytnik v1 odtwarza wtedy również media.
 Kontener SQLite ma `application_id=0x47545245` (GTRE) i `user_version=2`.
 Wewnętrzna baza zachowuje własną numerację migracji. Definicje SQL w `SCHEMA`
 stanowią wzorzec przy weryfikacji.
@@ -108,4 +107,11 @@ Przed zatwierdzeniem zapisu sesja zachowuje identyfikator pliku oraz oczekiwany 
 (UUID, rewizja i skrót migawki). Po przerwaniu procesu pozwala to odróżnić zatwierdzony
 zapis od niezapisanej kopii roboczej. Kontrola metadanych zakłada lokalny system plików
 i respektowanie blokad. Nie gwarantuje ochrony przed równoległym zapisem przez obcy program
-ignorujący blokady. Otwarcie nadal wymaga miejsca na wszystkie media.
+ignorujący blokady. Otwarcie v2 odtwarza migawkę genealogii i sprawdza kompletność indeksu mediów.
+Odczyt oryginału sprawdza kolejność bloków, rozmiar i SHA-256 przed publikacją
+pliku w katalogu sesji `cache/media`. Importy i edycje pozostają w `archive/media`,
+więc usunięcie pamięci podręcznej nie usuwa niezapisanych danych. Jeśli źródło
+zmieniło się od otwarcia sesji, aplikacja zgłasza błąd przy próbie pobrania oryginału.
+Pełna kontrola `verify(path)` pozostaje dostępna niezależnie od otwierania dokumentu.
+Cache jest usuwany z sesją i może rosnąć do rozmiaru odczytanych oryginałów.
+Zapis pod nową nazwą odczytuje także media, które jeszcze nie trafiły do cache.

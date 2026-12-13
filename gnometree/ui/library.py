@@ -140,10 +140,16 @@ class Thumbnail(Gtk.Overlay):
         if resolution != self.resolution:
             self.cancel_load()
             self.resolution = resolution
-            self.pending = thumbnail_workers.submit(load_thumbnail, self.path, self.kind, resolution)
-            self.pending.add_done_callback(
-                lambda request: GLib.idle_add(self.thumbnail_loaded, request)
-            )
+            try:
+                path = self.path() if callable(self.path) else self.path
+            except ERRORS:
+                self.pix = None
+                self.placeholder.set_visible(True)
+            else:
+                self.pending = thumbnail_workers.submit(load_thumbnail, path, self.kind, resolution)
+                self.pending.add_done_callback(
+                    lambda request: GLib.idle_add(self.thumbnail_loaded, request)
+                )
         if self.pix:
             w, h = self.pix.get_width(), self.pix.get_height()
             cr.translate((width - w / factor) / 2, (height - h / factor) / 2)
@@ -228,7 +234,7 @@ class MediaPage(Gtk.Box):
         for item in items:
             mid = item["id"]
             tile = media_tile(
-                self.win.lib.path(mid), item["type"], item["name"], (174, 136),
+                lambda k=mid: self.win.lib.path(k), item["type"], item["name"], (174, 136),
                 lambda k=mid: self.win.medium(k), show_kind=True,
             )
             self.cards.insert(tile, -1)

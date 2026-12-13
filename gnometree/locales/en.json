@@ -340,6 +340,8 @@
   "GTREE v2 przyspiesza zapis zmian w dokumentach z mediami. Starsze wersje GnomeTree nie otworzą tego formatu. Przed zmianą formatu aplikacja zachowa poprzednią wersję pliku w tym samym folderze jako „{name}”.": "GTREE v2 speeds up saving changes to documents with media. Older versions of GnomeTree cannot open this format. Before converting, the app will keep the previous version in the same folder as “{name}”.",
   "Zapisz w v1": "Save as v1",
   "Utwórz kopię i przejdź na v2": "Back up and switch to v2",
+  "Brak medium w zapisanym dokumencie.": "Media object missing from the saved document.",
+  "Plik źródłowy mediów zmienił się poza GnomeTree.": "The media source file changed outside GnomeTree.",
   "Zapisano dokument": "Document saved",
   "Zapisać zmiany?": "Save changes?",
   "Zapisywanie obrazu…": "Saving image…",
