@@ -116,6 +116,35 @@ def identity(path, *, recover=False):
         return _identity(db)
 
 
+def archive_stats(path):
+    uri = path.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        document, revision, _ = _identity(db)
+        page_size, = db.execute("PRAGMA page_size").fetchone()
+        pages, = db.execute("PRAGMA page_count").fetchone()
+        free, = db.execute("PRAGMA freelist_count").fetchone()
+        count, size = db.execute("SELECT count(*), coalesce(sum(size), 0) FROM media_objects").fetchone()
+        return {
+            "document": document, "revision": revision, "archive_bytes": pages * page_size,
+            "free_page_bytes": free * page_size, "media_count": count, "media_bytes": size,
+        }
+
+
+def vacuum_into(path, target):
+    uri = path.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        _identity(db)
+        db.execute("VACUUM INTO ?", (str(target),))
+    target.chmod(0o600)
+    verify(target)
+    with target.open("rb") as stream:
+        os.fsync(stream.fileno())
+
+
+
 def verify(path, stage=None, *, deferred_media=False):
     """Validate the snapshot and media index, and check media bytes unless deferred."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"

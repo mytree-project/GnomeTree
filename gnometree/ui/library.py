@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 import cairo
 
 from ..family import name
+from ..media import release_media_job, submit_media_job
 from ..i18n import gettext as tr
 from .gtk import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .widgets import (
@@ -124,7 +125,8 @@ class Thumbnail(Gtk.Overlay):
             self.pending = None
             self.resolution = None
 
-    def thumbnail_loaded(self, request):
+    def thumbnail_loaded(self, request, path):
+        release_media_job(path)
         if request is self.pending:
             self.pending = None
             self.pix = request.result()
@@ -146,9 +148,9 @@ class Thumbnail(Gtk.Overlay):
                 self.pix = None
                 self.placeholder.set_visible(True)
             else:
-                self.pending = thumbnail_workers.submit(load_thumbnail, path, self.kind, resolution)
+                self.pending = submit_media_job(thumbnail_workers, load_thumbnail, path, self.kind, resolution)
                 self.pending.add_done_callback(
-                    lambda request: GLib.idle_add(self.thumbnail_loaded, request)
+                    lambda request: GLib.idle_add(self.thumbnail_loaded, request, path)
                 )
         if self.pix:
             w, h = self.pix.get_width(), self.pix.get_height()
@@ -648,10 +650,11 @@ class MediaDialog(Dialog):
         self.error.remove_css_class("error")
         self.error.set_label(tr("Zapisywanie obrazu…"))
         self.error.set_visible(True)
-        request = image_edit_worker.submit(prepare_image_edit, path, clockwise, crop)
-        request.add_done_callback(lambda result: GLib.idle_add(self.finish_image_edit, result))
+        request = submit_media_job(image_edit_worker, prepare_image_edit, path, clockwise, crop)
+        request.add_done_callback(lambda result: GLib.idle_add(self.finish_image_edit, result, path))
 
-    def finish_image_edit(self, request):
+    def finish_image_edit(self, request, path):
+        release_media_job(path)
         self.dialog.set_can_close(True)
         self.header.set_sensitive(True)
         self.body.set_sensitive(True)

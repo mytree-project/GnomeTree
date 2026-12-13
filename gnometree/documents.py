@@ -14,7 +14,9 @@ from . import backup, container_v2 as v2
 from .database import data_root, sync_directory
 from .family import Family
 from .i18n import gettext as tr
-from .media import managed_path
+from .media import managed_path, media_in_use
+
+MEDIA_CACHE_BYTES = 256 * 1024**2
 
 
 class DocumentBusy(ValueError):
@@ -125,6 +127,32 @@ class Documents:
             expected = file_version(path)
             check_destination(path, expected)
             v2.save(store, path, before_replace=lambda snapshot: check_destination(path, expected))
+
+    def maintain_archive(self, filename, operation):
+        path = self.path(filename)
+        with self.lock_file(path):
+            version = file_version(path)
+            if version is None:
+                raise FileNotFoundError(path)
+            check_destination(path, version)
+            if operation == "verify":
+                document, revision = v2.verify(path)
+                check_destination(path, version)
+                return {"document": document, "revision": revision, "integrity": "ok"}
+            before = v2.archive_stats(path)
+            if operation == "info":
+                check_destination(path, version)
+                return before
+            if operation != "optimize":
+                raise ValueError(f"Unknown archive maintenance operation: {operation}")
+            with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+                target = Path(temp) / "optimized.gtree"
+                v2.vacuum_into(path, target)
+                after = v2.archive_stats(target)
+                check_destination(path, version)
+                os.replace(target, path)
+                sync_directory(path.parent)
+                return {"before": before, "after": after}
 
     def open(self, filename=None):
         path = self.path(filename) if filename is not None else None
@@ -276,6 +304,8 @@ class Document:
     def materialize_media(self, digest):
         path = managed_path(self.folder / "cache", digest)
         if path.is_file():
+            os.utime(path, None)
+            self.prune_media_cache(path)
             return path
         if self.path is None or file_version(self.path) != self.version:
             raise ValueError(tr("Plik źródłowy mediów zmienił się poza GnomeTree."))
@@ -289,7 +319,22 @@ class Document:
                 temp.replace(path)
             finally:
                 temp.unlink(missing_ok=True)
+        self.prune_media_cache(path)
         return path
+
+    def prune_media_cache(self, current):
+        entries = [
+            (entry.stat(), entry) for entry in current.parent.iterdir()
+            if entry.is_file()
+        ]
+        total = sum(info.st_size for info, _ in entries)
+        for info, entry in sorted(entries, key=lambda pair: pair[0].st_mtime_ns):
+            if total <= MEDIA_CACHE_BYTES:
+                break
+            if entry != current and entry not in media_in_use:
+                entry.unlink()
+                shutil.rmtree(entry.parent / ".thumbnails" / entry.name, ignore_errors=True)
+                total -= info.st_size
 
     @property
     def revision(self):

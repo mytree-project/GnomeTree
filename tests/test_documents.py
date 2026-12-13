@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import BadZipFile, ZipFile
@@ -375,7 +376,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         mid = Library(doc.store).import_file(self.media)
         doc.save(self.path)
         doc.discard()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE media_chunks SET data=zeroblob(length(data))")
 
         doc = self.documents.open(self.path)
@@ -411,4 +412,52 @@ os.kill(os.getpid(), signal.SIGKILL)
         self.assertIn(b"Dokument testowy", first.read_bytes())
         self.assertEqual(list(first.parent.iterdir()), [first])
         self.assertEqual(library.path(new_id).read_bytes(), self.media.read_bytes())
+        doc.discard()
+
+    def test_media_cache_evicts_old_originals_and_keeps_active_jobs(self):
+        from gnometree.media import media_in_use
+
+        doc = self.documents.open()
+        first_id = Library(doc.store).import_file(self.media)
+        self.media.write_bytes(b"%PDF-1.4\nSecond")
+        second_id = Library(doc.store).import_file(self.media)
+        doc.save(self.path)
+        doc.discard()
+        doc = self.documents.open(self.path)
+        library = Library(doc.store)
+        with patch("gnometree.documents.MEDIA_CACHE_BYTES", 1):
+            first = library.path(first_id)
+            with patch.dict(media_in_use, {first: 1}):
+                second = library.path(second_id)
+                self.assertTrue(first.exists())
+            self.assertEqual(library.path(second_id), second)
+            self.assertFalse(first.exists())
+            self.assertIn(b"Dokument testowy", library.path(first_id).read_bytes())
+            self.assertFalse(second.exists())
+        doc.discard()
+
+    def test_maintenance_compacts_and_preserves_revision(self):
+        doc = self.documents.open()
+        self.media.write_bytes(b"%PDF-1.4\n" + b"x" * (2 * 1024**2))
+        mid = Library(doc.store).import_file(self.media)
+        doc.store.save_person("Jan")
+        doc.save(self.path)
+        with self.assertRaises(DocumentBusy):
+            self.documents.maintain_archive(self.path, "optimize")
+        Library(doc.store).remove(mid)
+        doc.save()
+        doc.discard()
+
+        before = self.documents.maintain_archive(self.path, "info")
+        self.assertGreater(before["free_page_bytes"], 1024**2)
+        with patch("gnometree.container_v2.verify", side_effect=ValueError("validation failed")):
+            with self.assertRaisesRegex(ValueError, "validation failed"):
+                self.documents.maintain_archive(self.path, "optimize")
+        self.assertEqual(self.documents.maintain_archive(self.path, "info"), before)
+        report = self.documents.maintain_archive(self.path, "optimize")
+        self.assertLess(report["after"]["archive_bytes"], before["archive_bytes"])
+        self.assertEqual(report["after"]["revision"], before["revision"])
+        self.assertEqual(self.documents.maintain_archive(self.path, "verify")["integrity"], "ok")
+        doc = self.documents.open(self.path)
+        self.assertEqual(doc.store.people()[0]["given"], "Jan")
         doc.discard()

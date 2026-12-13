@@ -113,5 +113,15 @@ pliku w katalogu sesji `cache/media`. Importy i edycje pozostają w `archive/med
 więc usunięcie pamięci podręcznej nie usuwa niezapisanych danych. Jeśli źródło
 zmieniło się od otwarcia sesji, aplikacja zgłasza błąd przy próbie pobrania oryginału.
 Pełna kontrola `verify(path)` pozostaje dostępna niezależnie od otwierania dokumentu.
-Cache jest usuwany z sesją i może rosnąć do rozmiaru odczytanych oryginałów.
+Cache oryginałów ma budżet 256 MiB na sesję. Przy odczycie aplikacja usuwa
+najdawniej używane kopie. Bieżący plik i pliki używane przez zadania GTK mogą
+tymczasowo przekroczyć budżet. Miniatury są odtwarzalne i pozostają poza kontenerem.
 Zapis pod nową nazwą odczytuje także media, które jeszcze nie trafiły do cache.
+
+
+Polecenia `--archive-info`, `--verify-archive` i `--optimize-archive` korzystają
+z blokady dokumentu. Optymalizacja zapisuje `VACUUM INTO` w katalogu tymczasowym
+obok archiwum, weryfikuje wynik i synchronizuje go przed atomową podmianą.
+UUID i numer rewizji pozostają te same. Błąd lub przerwanie przed podmianą
+pozostawia poprzedni dokument. Dziennik SQLite wymaga ponownego otwarcia
+dokumentu w aplikacji przed uruchomieniem poleceń utrzymania.

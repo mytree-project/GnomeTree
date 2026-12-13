@@ -131,6 +131,18 @@ Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się 
 
 Możesz też wybrać **Zapisz jako…** i podać nową nazwę, aby utworzyć dokument v2 i pozostawić oryginał v1 pod dotychczasową nazwą.
 
+## Utrzymanie archiwum GTREE v2
+
+Zamknij dokument przed uruchomieniem poleceń. Wyniki są podawane w JSON, a rozmiary w bajtach.
+
+```sh
+/usr/bin/python3 -m gnometree --archive-info Rodzina.gtree
+/usr/bin/python3 -m gnometree --verify-archive Rodzina.gtree
+/usr/bin/python3 -m gnometree --optimize-archive Rodzina.gtree
+```
+
+Po usunięciu medium SQLite może wykorzystać zwolnione strony przy kolejnym zapisie. Rozmiar pliku może wtedy pozostać bez zmian. Optymalizacja odzyskuje miejsce, tworząc tymczasowy plik obok dokumentu. Zapewnij wolne miejsce co najmniej równe rozmiarowi archiwum i zapas na operacje SQLite. Usuwanie mediów i optymalizacja nie zapewniają bezpiecznego wymazania danych z nośnika.
+
 ## Testy
 
 ### Jak sprawdzić GTREE v2
