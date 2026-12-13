@@ -74,7 +74,11 @@ Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i 
 
 Moduł `gnometree.container_v2` obsługuje nowe dokumenty, eksport z demo i zapis pod inną nazwą.
 `Documents` rozpoznaje nagłówek SQLite, a pozostałe pliki przekazuje czytnikowi ZIP v1.
-Zwykły zapis zachowuje wersję otwartego dokumentu. Oba czytniki sprawdzają bazę i odtwarzają
+Przy zapisie v1 w tym samym miejscu okno proponuje migrację. Po potwierdzeniu aplikacja
+buduje i weryfikuje tymczasowy dokument v2. Przed podmianą pliku źródłowego sprawdza jego
+metadane, kopiuje zapisany plik v1 pod nową nazwę z wyłącznym tworzeniem, synchronizuje
+kopię i katalog, zapisuje stan sesji i ponownie sprawdza źródło. Dopiero wtedy wykonuje
+`os.replace`. Odmowa migracji zachowuje format v1. Oba czytniki sprawdzają bazę i odtwarzają
 media w prywatnym katalogu przed przełączeniem kopii roboczej.
 Kontener SQLite ma `application_id=0x47545245` (GTRE) i `user_version=2`.
 Wewnętrzna baza zachowuje własną numerację migracji. Definicje SQL w `SCHEMA`

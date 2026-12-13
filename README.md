@@ -123,7 +123,13 @@ Po awarii GnomeTree automatycznie proponuje odzyskanie niezapisanych zmian przy 
 
 Kopie robocze, ścieżka źródłowa i zapisany stan odniesienia znajdują się w `$XDG_DATA_HOME/gnometree-documents/sessions/`. Nowe dokumenty `.gtree` używają [GTREE v2](docs/architektura.md#eksperymentalny-zapis-gtree-v2-68). Kontener SQLite zawiera migawkę bazy genealogicznej i oryginalne bajty mediów. Przy zmianie danych osoby aplikacja aktualizuje migawkę, pozostawiając zapisane media bez zmian. Po awarii pozostaw plik dziennika `-journal` obok dokumentu do czasu ponownego otwarcia w GnomeTree.
 
-**Starsze dokumenty ZIP v1** zachowują swój format przy zwykłym zapisie. Aby wypróbować v2, wybierz **Zapisz jako…** i podaj nową nazwę. Zachowaj oryginał, ponieważ starsze wersje GnomeTree nie otworzą v2.
+**Starsze dokumenty ZIP v1.** Przy zapisie do tego samego pliku GnomeTree zapyta o przejście na v2. Starsze wersje aplikacji nie otworzą v2.
+
+- **Utwórz kopię i przejdź na v2** zachowuje ostatnią zapisaną wersję v1 obok oryginału, np. jako `Rodzina-v1.gtree`. Jeśli nazwa jest zajęta, aplikacja dodaje numer. Bieżące zmiany trafią do `Rodzina.gtree` w formacie v2. Potrzebne jest miejsce na nowy dokument i kopię v1.
+- **Zapisz w v1** zapisuje bieżące zmiany w dotychczasowym formacie. Przy kolejnym zapisie aplikacja ponownie zaproponuje migrację.
+- **Anuluj** pozostawia dokument otwarty z niezapisanymi zmianami.
+
+Możesz też wybrać **Zapisz jako…** i podać nową nazwę, aby utworzyć dokument v2 i pozostawić oryginał v1 pod dotychczasową nazwą.
 
 ## Testy
 

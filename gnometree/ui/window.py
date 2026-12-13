@@ -637,8 +637,8 @@ class Window(Adw.ApplicationWindow):
         if self.document_dialog_pending:
             return
 
-        def write(path=None):
-            self.document.save(path)
+        def write(path=None, migration_backup=None):
+            self.document.save(path, migration_backup=migration_backup)
             self.update_document_title()
             if path is not None:
                 self.get_application().remember_document(self.document.path)
@@ -647,14 +647,49 @@ class Window(Adw.ApplicationWindow):
             else:
                 self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument")))
 
+        def request_save(path=None):
+            if path is not None and Path(path).resolve() != self.document.path:
+                write(path)
+                return
+            backup_path = self.document.migration_backup()
+            if backup_path is None:
+                write(path)
+                return
+
+            def respond(_prompt, response):
+                self.save_prompt = None
+                if response == "convert":
+                    self.guarded(lambda: write(path, backup_path))
+                elif response == "legacy":
+                    self.guarded(lambda: write(path))
+
+            prompt = Adw.AlertDialog(
+                heading=tr("Przejść na format GTREE v2?"),
+                body=tr(
+                    "GTREE v2 przyspiesza zapis zmian w dokumentach z mediami. "
+                    "Starsze wersje GnomeTree nie otworzą tego formatu. "
+                    "Przed zmianą formatu aplikacja zachowa poprzednią wersję pliku "
+                    "w tym samym folderze jako „{name}”."
+                ).format(name=backup_path.name),
+            )
+            self.save_prompt = prompt
+            prompt.add_response("cancel", tr("Anuluj"))
+            prompt.add_response("legacy", tr("Zapisz w v1"))
+            prompt.add_response("convert", tr("Utwórz kopię i przejdź na v2"))
+            prompt.set_close_response("cancel")
+            prompt.set_default_response("legacy")
+            prompt.set_response_appearance("convert", Adw.ResponseAppearance.SUGGESTED)
+            prompt.connect("response", respond)
+            prompt.present(self)
+
         if save_as or self.document.path is None:
             def finished():
                 self.choosing_save_path = False
 
             self.choosing_save_path = True
-            choose_file(self, tr("Zapisz jako…"), write, True, finished=finished)
+            choose_file(self, tr("Zapisz jako…"), request_save, True, finished=finished)
         else:
-            self.guarded(write)
+            self.guarded(request_save)
 
     def save_demo(self):
         def write(path):

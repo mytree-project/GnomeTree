@@ -298,17 +298,48 @@ class Document:
         finally:
             temp.unlink(missing_ok=True)
 
-    def save(self, filename=None):
+    def migration_backup(self):
+        """Suggest an unused sibling name. Creation is exclusive even after the dialog."""
+        if self.path is None:
+            return None
+        check_destination(self.path, self.version)
+        if v2.is_sqlite(self.path):
+            return None
+        index = 1
+        while True:
+            suffix = "" if index == 1 else f"-{index}"
+            candidate = self.path.with_name(f"{self.path.stem}-v1{suffix}.gtree")
+            if not os.path.lexists(candidate):
+                return candidate
+            index += 1
+
+    def _preserve_original(self, destination):
+        with self.documents.lock_file(destination):
+            check_destination(destination, None)
+            with self.path.open("rb") as source, destination.open("xb") as copy:
+                try:
+                    shutil.copyfileobj(source, copy, length=1024 * 1024)
+                    copy.flush()
+                    os.fsync(copy.fileno())
+                except BaseException:
+                    destination.unlink(missing_ok=True)
+                    raise
+            sync_directory(destination.parent)
+
+    def save(self, filename=None, *, migration_backup=None):
         path = self.documents.path(filename) if filename is not None else self.path
         if path is None:
             raise ValueError(tr("Wybierz plik dla nowego dokumentu."))
         switching = path != self.path
+        migrating = migration_backup is not None
+        if migrating and (switching or migration_backup != self.migration_backup()):
+            raise ValueError(tr("Nie można utworzyć wskazanej kopii. Ponów zapis."))
         file_lock = self.documents.lock_file(path) if switching else None
         try:
             expected = file_version(path) if switching else self.version
 
             def check_file():
-                if switching:
+                if switching or migrating:
                     check_destination(path, expected)
                 elif file_version(path) != expected:
                     raise ValueError(
@@ -316,11 +347,14 @@ class Document:
                     )
 
             check_file()
-            if not switching and not self.dirty:
+            if not switching and not migrating and not self.dirty:
                 return
             digest = archive_digest(self.store.root / "archive.sqlite")
 
             def prepare_replace(snapshot):
+                if migrating:
+                    check_file()
+                    self._preserve_original(migration_backup)
                 source, saved_version, saved_digest = self.documents.read_session(self.folder)
                 self.record(source, saved_version, saved_digest, pending={
                     "source": str(path),
@@ -340,7 +374,7 @@ class Document:
                 if (file_version(path) or [])[:2] != expected[:2]:
                     raise ValueError(tr("Plik zmienił się podczas otwierania. Otwórz go ponownie."))
 
-            if switching:
+            if switching or migrating:
                 v2.save(self.store, path, before_replace=prepare_replace)
             elif v2.is_sqlite(path):
                 token = v2.identity(path)[:2]

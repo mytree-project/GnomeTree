@@ -277,3 +277,43 @@ os.kill(os.getpid(), signal.SIGKILL)
             self.documents.export_demo(demo.store, self.path)
         opened.discard()
         demo.discard()
+
+    def legacy_document(self):
+        doc = self.documents.open()
+        Library(doc.store).import_file(self.media)
+        backup.backup(doc.store, self.path)
+        doc.discard()
+        return self.documents.open(self.path)
+
+    def test_migration_without_edits_preserves_existing_backups(self):
+        doc = self.legacy_document()
+        original = self.path.read_bytes()
+        first = doc.migration_backup()
+        first.write_bytes(b"existing")
+        with self.assertRaises(ValueError):
+            doc.save(migration_backup=first)
+        second = doc.migration_backup()
+        self.assertEqual(second.name, "rodzina-v1-2.gtree")
+        doc.save(migration_backup=second)
+        self.assertEqual(first.read_bytes(), b"existing")
+        self.assertEqual(second.read_bytes(), original)
+        self.assertIsNone(doc.migration_backup())
+        doc.store.save_person("Anna")
+        doc.save()
+        self.assertEqual(container_v2.verify(self.path)[1], 2)
+        doc.discard()
+
+    def test_migration_copy_failure_keeps_original_and_dirty_session(self):
+        doc = self.legacy_document()
+        original = self.path.read_bytes()
+        copy = doc.migration_backup()
+        doc.store.save_person("Anna")
+        with patch("gnometree.documents.shutil.copyfileobj", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                doc.save(migration_backup=copy)
+        self.assertFalse(copy.exists())
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertTrue(doc.dirty)
+        doc.save(migration_backup=copy)
+        self.assertEqual(copy.read_bytes(), original)
+        doc.discard()
