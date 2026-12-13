@@ -2035,14 +2035,14 @@ class Desktop(unittest.TestCase):
     def media_thumbnails(self):
         self.w.stack.set_visible_child_name("media")
         pump()
-        tiles = {w.path: w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)}
+        tiles = [w for w in descendants(self.w.media_page) if isinstance(w, Thumbnail)]
         until = time.monotonic() + 3
         while time.monotonic() < until and any(
-            tile.resolution is None or tile.pending is not None for tile in tiles.values()
+            tile.resolution is None or tile.pending is not None for tile in tiles
         ):
             pump()
-        self.assertTrue(all(tile.resolution is not None and tile.pending is None for tile in tiles.values()))
-        return tiles
+        self.assertTrue(all(tile.resolution is not None and tile.pending is None for tile in tiles))
+        return {tile.path() if callable(tile.path) else tile.path: tile for tile in tiles}
 
     def test_pdf_thumbnails_render_first_pages_and_repair_the_cache_after_reopening(self):
         documents = {}

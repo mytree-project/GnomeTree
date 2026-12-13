@@ -1,3 +1,4 @@
+from collections import Counter
 import hashlib
 import os
 import re
@@ -24,6 +25,32 @@ def managed_path(root, digest):
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError(tr("Nieprawidłowy identyfikator pliku w archiwum."))
     return root / "media" / digest
+
+
+# Worker jobs acquire and release these on the GTK thread.
+media_in_use = Counter()
+
+
+def submit_media_job(executor, fn, path, *args):
+    media_in_use[path] += 1
+    try:
+        return executor.submit(fn, path, *args)
+    except BaseException:
+        release_media_job(path)
+        raise
+
+
+def release_media_job(path):
+    media_in_use[path] -= 1
+    if not media_in_use[path]:
+        del media_in_use[path]
+
+
+def resolve_media(store, digest):
+    path = managed_path(store.root, digest)
+    if not path.is_file() and store.materialize_media is not None:
+        return store.materialize_media(digest)
+    return path
 
 
 def file_type(header):
@@ -73,7 +100,7 @@ class Library:
 
     def path(self, mid):
         item = self.item(mid)
-        return managed_path(self.s.root, item["edited_digest"] or item["digest"])
+        return resolve_media(self.s, item["edited_digest"] or item["digest"])
 
     def _install(self, stage, path):
         if not path.exists():

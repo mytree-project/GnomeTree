@@ -20,7 +20,7 @@ from ..tree import (
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
 from .lifespan import AXIS_HEIGHT, draw_timeline, timeline_target
 from .portrait import portrait_pixbuf
-from .widgets import box, button
+from .widgets import ERRORS, box, button
 
 
 MORE_MARKER_X = 66
@@ -531,7 +531,7 @@ class TreeCanvas(Gtk.DrawingArea):
             if p["portrait"]:
                 try:
                     avatar = portrait_pixbuf(self.win.lib.path(p["portrait"]), p, 144)
-                except GLib.Error:
+                except ERRORS:
                     pass
             self.cards[pid] = name(p), self.date_lines(pid), avatar, person_initials(p)
         return self.cards[pid]

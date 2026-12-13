@@ -44,60 +44,68 @@ def backup(store, destination, *, before_replace=None):
         sync_directory(destination.parent)
 
 
-def restore(store, source):
+def validate_snapshot(check):
+    check.execute("PRAGMA trusted_schema=OFF")
+    check.execute("PRAGMA synchronous=EXTRA")
+    version = check.execute("PRAGMA user_version").fetchone()[0]
+    if not 1 <= version <= len(MIGRATIONS):
+        raise ValueError(tr("Nieobsługiwana wersja kopii zapasowej."))
+
+    def schema(conn):
+        return {
+            tuple(r)
+            for r in conn.execute(
+                "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+
+    expected = sqlite3.connect(":memory:")
+    try:
+        migrate(expected, version)
+        if schema(check) != schema(expected):
+            raise ValueError(tr("Schemat kopii nie odpowiada archiwum GnomeTree."))
+    finally:
+        expected.close()
+    if (
+        check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
+        or check.execute("PRAGMA foreign_key_check").fetchone()
+    ):
+        raise ValueError(tr("Kopia zawiera niespójne dane."))
+    check.row_factory = sqlite3.Row
+    for row in check.execute("SELECT * FROM genealogical_date"):
+        GeneDate.from_row(row)
+    migrate(check)
+
+
+def unpack_zip(source, stage):
+    with ZipFile(source) as z:
+
+        def unpack(member, path):
+            with z.open(member) as src, path.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+                dst.flush()
+                os.fsync(dst.fileno())
+
+        unpack("archive.sqlite", stage / "archive.sqlite")
+        check = sqlite3.connect(stage / "archive.sqlite")
+        try:
+            validate_snapshot(check)
+            for (digest,) in check.execute(MEDIA_DIGESTS):
+                path = managed_path(stage, digest)
+                unpack("media/" + digest, path)
+                with path.open("rb") as f:
+                    if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                        raise ValueError(tr("Suma kontrolna pliku nie zgadza się z kopią."))
+        finally:
+            check.close()
+
+
+def restore(store, source, unpack_archive=unpack_zip):
     source = outside(store, source)
     with tempfile.TemporaryDirectory(dir=store.root.parent) as temp:
         stage = Path(temp) / "restored"
         (stage / "media").mkdir(parents=True)
-        with ZipFile(source) as z:
-
-            def unpack(member, path):
-                with z.open(member) as src, path.open("xb") as dst:
-                    shutil.copyfileobj(src, dst)
-                    dst.flush()
-                    os.fsync(dst.fileno())
-
-            unpack("archive.sqlite", stage / "archive.sqlite")
-            check = sqlite3.connect(stage / "archive.sqlite")
-            try:
-                check.execute("PRAGMA trusted_schema=OFF")
-                check.execute("PRAGMA synchronous=EXTRA")
-                version = check.execute("PRAGMA user_version").fetchone()[0]
-                if not 1 <= version <= len(MIGRATIONS):
-                    raise ValueError(tr("Nieobsługiwana wersja kopii zapasowej."))
-
-                def schema(conn):
-                    return {
-                        tuple(r)
-                        for r in conn.execute(
-                            "SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
-                        )
-                    }
-
-                expected = sqlite3.connect(":memory:")
-                try:
-                    migrate(expected, version)
-                    if schema(check) != schema(expected):
-                        raise ValueError(tr("Schemat kopii nie odpowiada archiwum GnomeTree."))
-                finally:
-                    expected.close()
-                if (
-                    check.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
-                    or check.execute("PRAGMA foreign_key_check").fetchone()
-                ):
-                    raise ValueError(tr("Kopia zawiera niespójne dane."))
-                check.row_factory = sqlite3.Row
-                for row in check.execute("SELECT * FROM genealogical_date"):
-                    GeneDate.from_row(row)
-                migrate(check)
-                for (digest,) in check.execute(MEDIA_DIGESTS):
-                    path = managed_path(stage, digest)
-                    unpack("media/" + digest, path)
-                    with path.open("rb") as f:
-                        if hashlib.file_digest(f, "sha256").hexdigest() != digest:
-                            raise ValueError(tr("Suma kontrolna pliku nie zgadza się z kopią."))
-            finally:
-                check.close()
+        unpack_archive(source, stage)
         sync_directory(stage / "media")
         sync_directory(stage)
         # The previous directory is also the recovery point if power fails between renames.

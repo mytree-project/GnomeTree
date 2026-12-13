@@ -69,3 +69,59 @@ W razie nagłego zatrzymania procesu podczas importu lub usuwania na dysku może
 ## Dalszy rozwój
 
 Warstwa wymiany GEDCOM może korzystać z tych samych operacji transakcyjnych i walidacji dat. Osobne encje źródeł i cytowań mogą wskazywać współdzielone wydarzenia i media. Zmiany układu, eksport drzewa oraz przyszłe testy przycinania można oprzeć na wyniku `layout` bez zależności od okna GTK.
+
+## Eksperymentalny zapis GTREE v2 (#68)
+
+Moduł `gnometree.container_v2` obsługuje nowe dokumenty, eksport z demo i zapis pod inną nazwą.
+`Documents` rozpoznaje nagłówek SQLite, a pozostałe pliki przekazuje czytnikowi ZIP v1.
+Przy zapisie v1 w tym samym miejscu okno proponuje migrację. Po potwierdzeniu aplikacja
+buduje i weryfikuje tymczasowy dokument v2. Przed podmianą pliku źródłowego sprawdza jego
+metadane, kopiuje zapisany plik v1 pod nową nazwę z wyłącznym tworzeniem, synchronizuje
+kopię i katalog, zapisuje stan sesji i ponownie sprawdza źródło. Dopiero wtedy wykonuje
+`os.replace`. Odmowa migracji zachowuje format v1. Oba czytniki sprawdzają bazę przed przełączeniem kopii roboczej. Czytnik v1 odtwarza wtedy również media.
+Kontener SQLite ma `application_id=0x47545245` (GTRE) i `user_version=2`.
+Wewnętrzna baza zachowuje własną numerację migracji. Definicje SQL w `SCHEMA`
+stanowią wzorzec przy weryfikacji.
+
+- `manifest` zawiera UUID dokumentu, rewizję od 1, czasy UTC utworzenia i zapisu oraz SHA-256 migawki.
+- `database_snapshot` mieści jedną migawkę SQLite Backup API. Limit wynosi
+  `SQLITE_LIMIT_LENGTH` pomniejszony o 128 bajtów na narzut rekordu.
+- `media_objects` przechowuje SHA-256 i długość każdego oryginału lub edytowanej wersji.
+  `media_chunks` zawiera bajty bez kompresji w kolejnych częściach od zera po 1 MiB
+  (ostatnia może być krótsza). Rozmiar bloku jest roboczy i wymaga pomiarów.
+
+Warstwa dokumentów utrzymuje blokadę i sprawdza metadane pliku. Przy zapisie pod nową
+nazwą tworzy i weryfikuje kompletny plik tymczasowy, a następnie publikuje go przez
+`os.replace`. Samodzielne wywołanie `save` bez funkcji `before_replace` wymaga wolnej nazwy.
+Przy aktualizacji istniejącego dokumentu `save(store, path, expected=token)`
+porównuje UUID i rewizję pod blokadą BEGIN IMMEDIATE. Identyczna migawka i zbiór
+skrótów kończą zapis bez aktualizacji. Zapis zmienia wyłącznie różnicę zbiorów
+mediów, migawkę i manifest w jednej transakcji DELETE/EXTRA. SQLite może ponownie
+wykorzystać wolne strony. Po awarii otwarcie do zapisu pozwala SQLite odtworzyć
+stan z dziennika. Do tego czasu należy pozostawić plik razem z dziennikiem.
+
+Osobne `verify(path)` czyta całość, sprawdza schemat i spójność kontenera,
+skrót migawki, reguły importu v1 (w tym daty), kompletność mediów, kolejność,
+rozmiary i skróty. Zwykła aktualizacja zakłada wcześniej sprawdzony dokument.
+Przed zatwierdzeniem zapisu sesja zachowuje identyfikator pliku oraz oczekiwany manifest
+(UUID, rewizja i skrót migawki). Po przerwaniu procesu pozwala to odróżnić zatwierdzony
+zapis od niezapisanej kopii roboczej. Kontrola metadanych zakłada lokalny system plików
+i respektowanie blokad. Nie gwarantuje ochrony przed równoległym zapisem przez obcy program
+ignorujący blokady. Otwarcie v2 odtwarza migawkę genealogii i sprawdza kompletność indeksu mediów.
+Odczyt oryginału sprawdza kolejność bloków, rozmiar i SHA-256 przed publikacją
+pliku w katalogu sesji `cache/media`. Importy i edycje pozostają w `archive/media`,
+więc usunięcie pamięci podręcznej nie usuwa niezapisanych danych. Jeśli źródło
+zmieniło się od otwarcia sesji, aplikacja zgłasza błąd przy próbie pobrania oryginału.
+Pełna kontrola `verify(path)` pozostaje dostępna niezależnie od otwierania dokumentu.
+Cache oryginałów ma budżet 256 MiB na sesję. Przy odczycie aplikacja usuwa
+najdawniej używane kopie. Bieżący plik i pliki używane przez zadania GTK mogą
+tymczasowo przekroczyć budżet. Miniatury są odtwarzalne i pozostają poza kontenerem.
+Zapis pod nową nazwą odczytuje także media, które jeszcze nie trafiły do cache.
+
+
+Polecenia `--archive-info`, `--verify-archive` i `--optimize-archive` korzystają
+z blokady dokumentu. Optymalizacja zapisuje `VACUUM INTO` w katalogu tymczasowym
+obok archiwum, weryfikuje wynik i synchronizuje go przed atomową podmianą.
+UUID i numer rewizji pozostają te same. Błąd lub przerwanie przed podmianą
+pozostawia poprzedni dokument. Dziennik SQLite wymaga ponownego otwarcia
+dokumentu w aplikacji przed uruchomieniem poleceń utrzymania.

@@ -9,7 +9,7 @@ from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk, Pango
 from .library import media_tile
 from .portrait import PortraitCrop, choose_image, portrait_pixbuf
-from .widgets import Dialog, box, button, choose, choose_file, clear, confirm, label, scroll, section
+from .widgets import ERRORS, Dialog, box, button, choose, choose_file, clear, confirm, label, scroll, section
 
 
 def person_link(win, pid, on_click=None):
@@ -231,7 +231,7 @@ class PersonProfile:
             try:
                 pix = portrait_pixbuf(win.lib.path(person["portrait"]), person, 140)
                 avatar.set_custom_image(Gdk.Texture.new_for_pixbuf(pix))
-            except GLib.Error:
+            except ERRORS:
                 pass
         return avatar
 
@@ -330,7 +330,7 @@ def media_gallery(win, linked_media, open_medium):
     )
     for mid, title, kind in linked_media:
         cards.insert(
-            media_tile(win.lib.path(mid), kind, title, (112, 80), lambda k=mid: open_medium(k)),
+            media_tile(lambda k=mid: win.lib.path(k), kind, title, (112, 80), lambda k=mid: open_medium(k)),
             -1,
         )
     return cards
