@@ -98,10 +98,15 @@ def measure(root, kind, operation):
     stats["extra_disk_bytes"] = max(0, start - min(low, end))
     stats["sampled_temporary_bytes"] = max(0, min(start, end) - low)
     print(json.dumps(stats), flush=True)
+    return stats
 
 
-def run(directory, size_mib):
-    for kind in FORMATS:
+def run(directory, size_mib, check_incremental):
+    formats = ("sqlite",) if check_incremental else FORMATS
+    operations = ("create", "metadata") if check_incremental else (
+        "create", "metadata", "add", "remove", "open", "copy"
+    )
+    for kind in formats:
         with tempfile.TemporaryDirectory(dir=directory) as temp:
             root = Path(temp)
             source = root / "source.pdf"
@@ -117,15 +122,26 @@ def run(directory, size_mib):
             finally:
                 store.close()
             source.unlink()
-            generate(root / "addition.pdf", 16 * MIB, size_mib + 1)
-            for operation in ("create", "metadata", "add", "remove", "open", "copy"):
-                measure(root, kind, operation)
+            if not check_incremental:
+                generate(root / "addition.pdf", 16 * MIB, size_mib + 1)
+            for operation in operations:
+                stats = measure(root, kind, operation)
+                if check_incremental and operation == "metadata":
+                    # Logical writes are counted even when the OS keeps them in cache.
+                    budget = size_mib * MIB // 100
+                    written = stats["wchar"]
+                    if written >= budget:
+                        raise SystemExit(f"GTREE v2 metadata save wrote {written} bytes, budget < {budget}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size-mib", type=int, default=1024)
     parser.add_argument("--directory", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--check-incremental", action="store_true",
+        help="run only SQLite creation and metadata save, enforcing a 1%% write budget",
+    )
     parser.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
@@ -134,7 +150,9 @@ def main():
         return
     if args.size_mib < 1:
         parser.error("--size-mib must be positive")
-    run(args.directory, args.size_mib)
+    if args.check_incremental and args.size_mib < 128:
+        parser.error("--check-incremental requires at least 128 MiB of media")
+    run(args.directory, args.size_mib, args.check_incremental)
 
 
 if __name__ == "__main__":

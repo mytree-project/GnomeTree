@@ -38,3 +38,13 @@ Jeden przebieg na Linux x86-64, Python 3.13.5, SQLite 3.46.1 i woluminie overlay
 | sqlite | copy | 3.457 | 28.14 | 0.00 | 1025.77 | 1025.72 | 0.18 | 1025.54 |
 
 Na tym zestawie proponowany próg regresji dla zapisu po zmianie osoby to mniej niż 1% rozmiaru biblioteki w liczniku zapisanych bajtów procesu. Pomiar 10, 50 i 100 GiB wymaga większego woluminu. Na użytym woluminie dostępne było 7,4 GiB przed uruchomieniem.
+
+## Kontrola regresji zapisu metadanych
+
+```sh
+PYTHONPATH=. /usr/bin/python3 scripts/benchmark-gtree.py --directory /ścieżka/do/woluminu --size-mib 1024 --check-incremental
+```
+
+Ten tryb wykonuje pierwszy zapis v2 oraz aktualizację po dodaniu osoby. Zwraca kod błędu, jeżeli zapis aktualizacji osiągnie 1% rozmiaru wejściowej biblioteki mediów. Próg dotyczy syntetycznej biblioteki z tego skryptu. Kontrola używa licznika logicznego `wchar`, dzięki czemu obejmuje zapisy przyjęte przez cache systemowy. Czas pozostaje pomiarem informacyjnym.
+
+W kontrolnym przebiegu zapis po dodaniu osoby wyniósł 419 056 bajtów logicznych dla każdego z trzech rozmiarów biblioteki — 128 MiB, 1 GiB i 2 GiB. Próg 1% został spełniony we wszystkich trzech próbach.
