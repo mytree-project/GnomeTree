@@ -1,3 +1,4 @@
+import errno
 import os
 import sqlite3
 import subprocess
@@ -317,3 +318,54 @@ os.kill(os.getpid(), signal.SIGKILL)
         doc.save(migration_backup=copy)
         self.assertEqual(copy.read_bytes(), original)
         doc.discard()
+
+    def test_io_error_after_writing_v2_changes_rolls_back(self):
+        doc = self.documents.open()
+        doc.store.save_person("Jan")
+        doc.save(self.path)
+        token = container_v2.verify(self.path)
+        Library(doc.store).import_file(self.media)
+        doc.store.save_person("Anna")
+        original_write = container_v2._write
+
+        def fail_after_write(*args):
+            original_write(*args)
+            raise OSError(errno.EIO, "write failed")
+
+        with patch.object(container_v2, "_write", side_effect=fail_after_write):
+            with self.assertRaises(OSError) as error:
+                doc.save()
+        self.assertEqual(error.exception.errno, errno.EIO)
+        self.assertEqual(container_v2.verify(self.path), token)
+        doc.release()
+
+        recovered = self.documents.recover(doc.folder)
+        self.assertTrue(recovered.dirty)
+        self.assertEqual(Library(recovered.store).path(1).read_bytes(), self.media.read_bytes())
+        recovered.save()
+        self.assertEqual(container_v2.verify(self.path)[1], 2)
+        recovered.discard()
+
+    def test_migration_replace_io_error_keeps_v1_and_backup(self):
+        doc = self.legacy_document()
+        original = self.path.read_bytes()
+        copy = doc.migration_backup()
+        doc.store.save_person("Anna")
+        replace = os.replace
+
+        def fail_at_publish(source, destination):
+            if destination == self.path:
+                raise OSError(errno.EIO, "publish failed")
+            return replace(source, destination)
+
+        with patch("gnometree.container_v2.os.replace", side_effect=fail_at_publish):
+            with self.assertRaises(OSError):
+                doc.save(migration_backup=copy)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(copy.read_bytes(), original)
+        doc.release()
+
+        recovered = self.documents.recover(doc.folder)
+        self.assertTrue(recovered.dirty)
+        self.assertEqual(recovered.store.people()[0]["given"], "Anna")
+        recovered.discard()
