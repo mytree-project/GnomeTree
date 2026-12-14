@@ -809,6 +809,18 @@ class Desktop(unittest.TestCase):
         for dark in (False, True):
             self.assertEqual(canvas.person_fill(center, dark), canvas.person_fill(mother, dark))
 
+    def test_double_save_creates_one_person_after_validation_error(self):
+        form = self.w.person_form()
+        with patch.object(self.s, "save_person", side_effect=ValueError("validation")):
+            save = click(form.dialog, "Zapisz")
+        self.assertTrue(form.error.get_visible())
+        self.assertTrue(save.get_sensitive())
+        form.given.set_text("Anna")
+        save.emit("clicked")
+        save.emit("clicked")
+        pump()
+        self.assertEqual(len(self.s.people()), 1)
+
     def test_person_deceased_without_date(self):
         form = self.w.person_form()
         form.given.set_text("Anna")
@@ -1845,8 +1857,11 @@ class Desktop(unittest.TestCase):
 
         click(panel, "Edytuj osobę")
         editor = self.w.get_visible_dialog()
-        click(editor, "Usuń osobę")
+        delete = click(editor, "Usuń osobę")
         alert = self.w.get_visible_dialog()
+        delete.emit("clicked")
+        pump()
+        self.assertEqual(self.w.get_visible_dialog(), alert)
         self.assertEqual(alert.get_heading(), "Usunąć osobę?")
         self.assertEqual(alert.get_default_response(), "cancel")
         self.assertEqual(alert.get_response_appearance("ok"), Adw.ResponseAppearance.DESTRUCTIVE)

@@ -123,6 +123,7 @@ class Window(Adw.ApplicationWindow):
         self.preferences_dialog = None
         self.person_details = None
         self.closing_document = False
+        self.pending_confirmation = None
         self.save_prompt = None
         self.choosing_save_path = False
         self.choosing_open_path = False
@@ -656,7 +657,9 @@ class Window(Adw.ApplicationWindow):
                 write(path)
                 return
 
-            def respond(_prompt, response):
+            def respond(prompt, response):
+                if self.save_prompt is not prompt:
+                    return
                 self.save_prompt = None
                 if response == "convert":
                     self.guarded(lambda: write(path, backup_path))
@@ -692,11 +695,18 @@ class Window(Adw.ApplicationWindow):
             self.guarded(request_save)
 
     def save_demo(self):
+        if self.document_dialog_pending:
+            return
+
+        def finished():
+            self.choosing_save_path = False
+
         def write(path):
             Documents().export_demo(self.store, path)
             self.toasts.add_toast(Adw.Toast.new(tr("Zapisano dokument") + " · GTREE v2"))
 
-        choose_file(self, tr("Zapisz jako…"), write, True, patterns=("*.gtree",))
+        self.choosing_save_path = True
+        choose_file(self, tr("Zapisz jako…"), write, True, patterns=("*.gtree",), finished=finished)
 
     def close_document(self, _window):
         if self.closing_document:
@@ -718,7 +728,9 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def prompt_save_changes(self, *, after_discard, after_save):
-        def respond(_prompt, response):
+        def respond(prompt, response):
+            if self.save_prompt is not prompt:
+                return
             self.save_prompt = None
             if response == "discard":
                 after_discard()

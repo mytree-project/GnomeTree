@@ -37,6 +37,29 @@ def button(title, fn, style=None, icon=None):
     return w
 
 
+def single_use_button(title, fn, style=None, icon=None, *, on_error=None):
+    # Closing a dialog or rebuilding a row can leave queued clicks on the old button.
+    started = False
+
+    def run():
+        nonlocal started
+        if started:
+            return
+        started = True
+        widget.set_sensitive(False)
+        try:
+            fn()
+        except ERRORS as exc:
+            started = False
+            widget.set_sensitive(True)
+            if on_error is None:
+                raise
+            on_error(exc)
+
+    widget = button(title, run, style, icon)
+    return widget
+
+
 def scroll(child):
     w = Gtk.ScrolledWindow(hexpand=True, vexpand=True)
     w.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -112,15 +135,16 @@ class Dialog:
 
     def save(self, fn, caption=None):
         def submit():
-            try:
-                fn()
-            except ERRORS as exc:
-                self.error.set_label(str(exc))
-                self.error.set_visible(True)
-                return
+            fn()
             self.close()
 
-        save_button = button(caption or tr("Zapisz"), submit, "suggested-action")
+        def show_error(exc):
+            self.error.set_label(str(exc))
+            self.error.set_visible(True)
+
+        save_button = single_use_button(
+            caption or tr("Zapisz"), submit, "suggested-action", on_error=show_error
+        )
         self.header.pack_end(save_button)
         return save_button
 
@@ -180,13 +204,27 @@ def choose_person(win, picked, exclude=(), *, sex=None, child_birth=None, includ
 
 
 def confirm(win, title, message, action, fn):
+    if win.pending_confirmation is not None:
+        return
+
+    def respond(dialog, response):
+        if win.pending_confirmation is not dialog:
+            return
+        try:
+            if response == "ok":
+                dialog.disconnect(handler)
+                win.guarded(fn)
+        finally:
+            win.pending_confirmation = None
+
     d = Adw.AlertDialog(heading=title, body=message)
     d.add_response("cancel", tr("Anuluj"))
     d.add_response("ok", action)
     d.set_response_appearance("ok", Adw.ResponseAppearance.DESTRUCTIVE)
     d.set_default_response("cancel")
     d.set_close_response("cancel")
-    d.connect("response", lambda _d, r: win.guarded(fn) if r == "ok" else None)
+    handler = d.connect("response", respond)
+    win.pending_confirmation = d
     d.present(win)
 
 

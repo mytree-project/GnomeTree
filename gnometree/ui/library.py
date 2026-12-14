@@ -15,6 +15,7 @@ from .widgets import (
     ERRORS,
     box,
     button,
+    single_use_button,
     choose,
     choose_file,
     choose_person,
@@ -772,7 +773,7 @@ class MediaDialog(Dialog):
                     )
                 )
                 row.append(
-                    button(
+                    single_use_button(
                         tr("Usuń oznaczenie"), lambda k=aid: self.remove_tag(k), "flat", "edit-delete-symbolic"
                     )
                 )
