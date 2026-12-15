@@ -1,0 +1,1 @@
+ALTER TABLE annotation ADD COLUMN page INTEGER NOT NULL DEFAULT 0 CHECK (page >= 0);

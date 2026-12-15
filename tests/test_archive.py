@@ -85,6 +85,7 @@ class Archive(unittest.TestCase):
             db.execute("INSERT INTO genealogical_date(event_id,kind) VALUES(6,'unknown')")
             db.execute("INSERT INTO media VALUES(7,'test','Zdjęcie','image')")
             db.execute("INSERT INTO person_media VALUES(3,7)")
+            db.execute("INSERT INTO annotation(person_id,media_id,x,y,w,h) VALUES(3,7,0,0,0.5,0.5)")
             db.execute("UPDATE person SET portrait=7 WHERE id=3")
 
         old = Family(root)
@@ -97,6 +98,7 @@ class Archive(unittest.TestCase):
             self.assertEqual(old.vital(8, "birth")["place"], "Łódź")
             media = Library(old).item(7)
             self.assertEqual((media["is_document"], media["document_text"]), (0, ""))
+            self.assertEqual(old.one("SELECT page FROM annotation")[0], 0)
             self.assertEqual(old.one("PRAGMA foreign_keys")[0], 1)
             self.assertEqual(old.rows("PRAGMA foreign_key_check"), [])
             old.db.execute("DELETE FROM person_media WHERE person_id=3 AND media_id=7")
@@ -431,6 +433,24 @@ class Archive(unittest.TestCase):
         self.lib.remove(mid)
         self.assertTrue(doc.exists())
         self.assertEqual(self.s.one("PRAGMA foreign_key_check"), None)
+
+    def test_pdf_annotations_keep_pages_after_restore(self):
+        person = self.person()
+        source = self.base / "akt.pdf"
+        source.write_bytes(b"%PDF-1.4\nfixture")
+        mid = self.lib.import_file(source)
+        first = self.lib.annotate(mid, person, (0.1, 0.1, 0.2, 0.2), page=0)
+        second = self.lib.annotate(mid, person, (0.4, 0.4, 0.2, 0.2), page=1)
+        self.lib.annotate(mid, person, (0.5, 0.5, 0.2, 0.2), second, page=1)
+        snapshot = self.base / "annotations.gtree"
+        backup(self.s, snapshot)
+        self.lib.assign(mid, "person", person, False)
+        self.assertEqual(self.s.rows("SELECT id FROM annotation"), [])
+        restore(self.s, snapshot)
+        self.assertEqual(
+            [tuple(row) for row in self.s.rows("SELECT id, person_id, page, x FROM annotation ORDER BY id")],
+            [(first, person, 0, 0.1), (second, person, 1, 0.5)],
+        )
 
     def test_backup_restore_and_rejected_backup(self):
         a, b = self.person(), self.person("Jan")
