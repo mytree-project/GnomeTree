@@ -2401,7 +2401,7 @@ class Desktop(unittest.TestCase):
                 if isinstance(w, Gtk.Button) and w.get_label() == name(self.s.person(pid))
             )
             return next(
-                c for c in item.get_parent().observe_controllers() if isinstance(c, Gtk.EventControllerMotion)
+                c for c in item.observe_controllers() if isinstance(c, Gtk.EventControllerMotion)
             )
 
         normal = colors()
@@ -2450,7 +2450,7 @@ class Desktop(unittest.TestCase):
         preview = medium.preview
         toggle = next(w for w in descendants(dialog) if isinstance(w, Gtk.CheckButton))
         edit_actions = {
-            "Zmień nazwę", "Zaznacz osobę na zdjęciu", "Zmień oznaczenie", "Usuń oznaczenie",
+            "Zmień nazwę", "Dodaj oznaczenie", "Zmień oznaczenie", "Usuń oznaczenie",
             "Przypisz do osoby", "Przypisz do wydarzenia", "Odłącz powiązanie", "Usuń medium",
         }
 
@@ -2486,7 +2486,7 @@ class Desktop(unittest.TestCase):
         toggle.set_active(True)
         self.assertNotEqual(render(), without_annotations)
         toggle.set_active(False)
-        click(dialog, "Zaznacz osobę na zdjęciu")
+        click(dialog, "Dodaj oznaczenie")
         x, y, w, h = preview.bounds
         preview.begin(None, x + w / 4, y + h / 4)
         preview.update(None, w / 4, h / 4)
@@ -2623,7 +2623,6 @@ class Desktop(unittest.TestCase):
 
     def test_photo_tag_navigation_and_pdf_preview(self):
         pid = self.s.save_person("Teresa")
-        unrelated = self.s.save_person("Teresa Nowak")
         self.w.changed()
         self.w.stack.set_visible_child_name("media")
         path = Path(self.temp.name) / "rodzina.png"
@@ -2652,38 +2651,22 @@ class Desktop(unittest.TestCase):
         x, y, w, h = v.bounds
         self.assertGreater(w, fitted_width)
         click(d.dialog, "Edytuj medium")
-        self.assertFalse(d.tag_btn.get_sensitive())
+        self.assertFalse(any(w.get_tooltip_text() == "Dodaj oznaczenie" for w in descendants(d.links)))
         click(d.dialog, "Przypisz do osoby")
         click(self.w.get_visible_dialog(), "Teresa")
-        self.assertTrue(d.tag_btn.get_sensitive())
-        click(d.dialog, "Zaznacz osobę na zdjęciu")
+        click(d.dialog, "Dodaj oznaczenie")
         x, y, w, h = v.bounds
         v.begin(None, x + 0.1 * w, y + 0.1 * h)
         v.end(None, 0.3 * w, 0.4 * h)
         pump()
-        chooser = self.w.get_visible_dialog()
-        search = next(w for w in descendants(chooser) if isinstance(w, Gtk.SearchEntry))
-        search.set_text("Teresa")
-        pump(0.25)
-        excluded_caption = self.w.person_caption(self.s.person(unrelated))
-        self.assertFalse(any(
-            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
-        ))
-        click(chooser, "Teresa")
+        self.assertEqual(self.w.get_visible_dialog(), d.dialog)
         rect = self.s.one("SELECT * FROM annotation WHERE media_id=?", (mid,))
         for key, n in (("x", 0.1), ("y", 0.1), ("w", 0.3), ("h", 0.4)):
             self.assertAlmostEqual(rect[key], n)
 
         click(d.dialog, "Zmień oznaczenie")
-        x, y, w, h = v.bounds
-        v.begin(None, x + 0.2 * w, y + 0.2 * h)
-        v.end(None, 0.3 * w, 0.4 * h)
-        pump()
-        chooser = self.w.get_visible_dialog()
-        self.assertFalse(any(
-            isinstance(w, Gtk.Button) and w.get_label() == excluded_caption for w in descendants(chooser)
-        ))
-        click(chooser, "Anuluj")
+        self.assertEqual(v.edit_id, rect["id"])
+        click(d.dialog, "Przeciągnij prostokąt · Anuluj oznaczanie")
 
         click(d.dialog, "Przybliż")
         x, y, w, h = v.bounds
@@ -2730,6 +2713,23 @@ class Desktop(unittest.TestCase):
         zoom_out = click(d, "Oddal")
         self.assertEqual(zoom_out.get_icon_name(), "zoom-out-symbolic")
         self.assertLess(v.bounds[2], fitted_width)
+
+        click(d, "Edytuj medium")
+        for start in (0.1, 0.5):
+            click(d, "Dodaj oznaczenie")
+            x, y, w, h = v.bounds
+            v.begin(None, x + start * w, y + 0.1 * h)
+            v.end(None, 0.2 * w, 0.3 * h)
+            pump()
+        self.assertEqual([(a["person_id"], a["page"]) for a in v.page_annotations()], [(pid, 1)] * 2)
+        click(d, "Poprzednia strona")
+        self.assertEqual(list(v.page_annotations()), [])
+        click(d, "Zmień oznaczenie")
+        self.assertEqual(v.page, 1)
+        self.assertTrue(v.mode)
+        click(d, "Usuń oznaczenie")
+        self.assertEqual(len(list(v.page_annotations())), 1)
+        self.assertFalse(v.mode)
         d.close()
 
     def test_themes_and_new_relative_on_tree(self):

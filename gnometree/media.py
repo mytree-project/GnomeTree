@@ -255,19 +255,19 @@ class Library:
                 (mid, x, y, zoom, pid),
             )
 
-    def annotate(self, mid, pid, rect, aid=None):
-        if self.item(mid)["type"] != "image":
-            raise ValueError(tr("Oznaczenia są dostępne na obrazach."))
+    def annotate(self, mid, pid, rect, aid=None, *, page=0):
+        if type(page) is not int or page < 0 or (page and self.item(mid)["type"] != "pdf"):
+            raise ValueError(tr("Nieprawidłowa strona oznaczenia."))
         with self.s.atomic():
             self.assign(mid, "person", pid)
             if aid is None:
                 return self.s.db.execute(
-                    "INSERT INTO annotation(media_id,person_id,x,y,w,h) VALUES(?,?,?,?,?,?)",
-                    (mid, pid, *rect),
+                    "INSERT INTO annotation(media_id,person_id,x,y,w,h,page) VALUES(?,?,?,?,?,?,?)",
+                    (mid, pid, *rect, page),
                 ).lastrowid
             self.s.db.execute(
-                "UPDATE annotation SET person_id=?,x=?,y=?,w=?,h=? WHERE media_id=? AND id=?",
-                (pid, *rect, mid, aid),
+                "UPDATE annotation SET person_id=?,x=?,y=?,w=?,h=?,page=? WHERE media_id=? AND id=?",
+                (pid, *rect, page, mid, aid),
             )
             return aid
 
