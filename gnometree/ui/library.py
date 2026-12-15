@@ -25,7 +25,6 @@ from .widgets import (
     confirm,
     entry,
     label,
-    multiline,
     scroll,
     section,
 )
@@ -600,10 +599,29 @@ class MediaDialog(Dialog):
             self.tag_btn.set_halign(Gtk.Align.START)
             self.tag_btn.set_visible(False)
             details.append(self.tag_btn)
-        self.document_button = button(tr("Treść dokumentu"), self.open_document)
-        self.document_button.set_halign(Gtk.Align.START)
-        self.document_button.set_visible(bool(item["is_document"]))
-        details.append(self.document_button)
+        self.document_mark = Gtk.CheckButton(label=tr("Oznacz jako dokument"))
+        details.append(self.document_mark)
+        self.document_section = box()
+        details.append(self.document_section)
+        title = tr("Treść dokumentu")
+        section(self.document_section, title)
+        self.document_field = Gtk.TextView(
+            wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8
+        )
+        self.document_field.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        editor_scroll = scroll(self.document_field)
+        editor_scroll.set_vexpand(False)
+        editor_scroll.set_min_content_height(150)
+        editor_scroll.add_css_class("frame")
+        self.document_section.append(editor_scroll)
+        self.document_actions = box(False)
+        details.append(self.document_actions)
+        self.document_save = button(tr("Zapisz"), self.save_document, "suggested-action")
+        self.document_actions.append(self.document_save)
+        self.document_actions.append(button(tr("Anuluj"), self.load_document))
+        self.document_mark.connect("toggled", self.document_changed)
+        self.document_field.get_buffer().connect("changed", lambda *_: self.document_actions.set_sensitive(True))
+        self.load_document(item=item)
         self.links = box()
         details.append(self.links)
         self.dialog.set_size_request(360, 360)
@@ -624,7 +642,9 @@ class MediaDialog(Dialog):
 
     def update_layout(self, *_):
         width, height = self.preview.media_size()
-        beside = height > width and self.dialog.get_current_breakpoint() is None
+        wide = self.dialog.get_current_breakpoint() is None
+        beside = wide and (height > width or self.document_section.get_visible())
+        self.preview.set_size_request(-1, 180 if not wide and self.document_section.get_visible() else 295)
         self.body.set_orientation(Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL)
         self.details_scroll.set_size_request(self.SIDE_PANEL_WIDTH if beside else -1, -1)
         self.details_scroll.set_policy(
@@ -639,7 +659,7 @@ class MediaDialog(Dialog):
         toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
         self.delete_button.set_visible(editing)
         self.rename_button.set_visible(editing)
-        self.update_document_button()
+        self.load_document()
         if self.tag_btn is not None:
             self.image_tools.set_visible(editing)
             self.tag_btn.set_visible(editing)
@@ -708,37 +728,34 @@ class MediaDialog(Dialog):
         editor.open()
         field.grab_focus()
 
-    def update_document_button(self):
+    def load_document(self, *, item=None):
+        if item is None:
+            item = self.win.lib.item(self.mid)
         editing = self.edit_button.get_active()
-        self.document_button.set_label(tr("Edytuj dokument") if editing else tr("Treść dokumentu"))
-        self.document_button.set_visible(editing or bool(self.win.lib.item(self.mid)["is_document"]))
+        self.document_mark.set_active(bool(item["is_document"]))
+        self.document_mark.set_visible(editing)
+        self.document_field.get_buffer().set_text(item["document_text"])
+        self.document_field.set_editable(editing)
+        self.document_section.set_visible(self.document_mark.get_active())
+        self.document_actions.set_visible(editing)
+        self.document_actions.set_sensitive(False)
+        self.update_layout()
 
-    def open_document(self):
-        editing = self.edit_button.get_active()
-        item = self.win.lib.item(self.mid)
-        title = tr("Edytuj dokument") if editing else tr("Treść dokumentu")
-        document = Dialog(self.win, title, 620, 480, None if editing else tr("Zamknij"))
-        if editing:
-            marked = Gtk.CheckButton(label=tr("Oznacz jako dokument"), active=bool(item["is_document"]))
-            document.body.append(marked)
-        text_section = box()
-        text_section.set_vexpand(True)
-        document.body.append(text_section)
-        field = multiline(text_section, tr("Treść dokumentu"), item["document_text"])
-        field.set_editable(editing)
-        field.set_vexpand(True)
-        field.update_property([Gtk.AccessibleProperty.LABEL], [tr("Treść dokumentu")])
-        if editing:
-            marked.connect("toggled", lambda toggle: text_section.set_visible(toggle.get_active()))
-            text_section.set_visible(marked.get_active())
+    def document_changed(self, *_):
+        self.document_section.set_visible(self.document_mark.get_active())
+        self.document_actions.set_sensitive(True)
+        self.update_layout()
 
-            def save():
-                self.win.lib.save_document(self.mid, marked.get_active(), contents(field))
-                self.update_document_button()
-                self.win.changed()
-
-            document.save(save)
-        document.open()
+    def save_document(self):
+        try:
+            self.win.lib.save_document(self.mid, self.document_mark.get_active(), contents(self.document_field))
+        except ERRORS as exc:
+            self.error.set_label(str(exc))
+            self.error.set_visible(True)
+            return
+        self.error.set_visible(False)
+        self.document_actions.set_sensitive(False)
+        self.win.changed()
 
     def turn(self, delta):
         n = self.preview.pdf.get_n_pages()
