@@ -526,6 +526,11 @@ class MediaDialog(Dialog):
         self.edit_button.add_css_class("flat")
         self.edit_button.update_property([Gtk.AccessibleProperty.LABEL], [tr("Edytuj medium")])
         self.header.pack_end(self.edit_button)
+        delete_title = tr("Usuń medium")
+        self.delete_button = button(delete_title, self.delete, "flat", "user-trash-symbolic")
+        self.delete_button.update_property([Gtk.AccessibleProperty.LABEL], [delete_title])
+        self.delete_button.set_visible(False)
+        self.header.pack_end(self.delete_button)
         self.rename_button = button(tr("Zmień nazwę"), self.rename, "flat")
         self.rename_button.set_visible(False)
         self.header.pack_end(self.rename_button)
@@ -626,6 +631,7 @@ class MediaDialog(Dialog):
         caption = tr("Zakończ edycję") if editing else tr("Edytuj medium")
         toggle.set_tooltip_text(caption)
         toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
+        self.delete_button.set_visible(editing)
         self.rename_button.set_visible(editing)
         if self.tag_btn is not None:
             self.image_tools.set_visible(editing)
@@ -825,8 +831,6 @@ class MediaDialog(Dialog):
                     add.set_sensitive(False)
                     self.links.append(label(tr("Najpierw przypisz medium do osoby."), "dim-label", True))
                 self.links.append(add)
-        if editing:
-            self.links.append(button(tr("Usuń medium"), self.delete, "destructive-action"))
 
     def remove_tag(self, aid):
         self.s.db.execute("DELETE FROM annotation WHERE id=? AND media_id=?", (aid, self.mid))
