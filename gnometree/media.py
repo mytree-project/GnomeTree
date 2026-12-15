@@ -187,6 +187,13 @@ class Library:
             raise ValueError(tr("Wybrane medium już nie istnieje."))
         return name
 
+    def save_document(self, mid, is_document, text):
+        updated = self.s.db.execute(
+            "UPDATE media SET is_document=?, document_text=? WHERE id=?", (is_document, text, mid)
+        )
+        if not updated.rowcount:
+            raise ValueError(tr("Wybrane medium już nie istnieje."))
+
     def items(self, query="", kind=None, unassigned=False, *, event_id=None):
         rows = self.s.rows(
             "SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "
