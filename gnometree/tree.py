@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache
-from itertools import combinations, pairwise, permutations, zip_longest
+from itertools import combinations, islice, pairwise, permutations
 from math import atan2, hypot, tau
 
 COLUMN_SPACING = 218
@@ -45,6 +45,7 @@ class Navigation:
 
     def focus(self, pid, more=False, visible=()):
         if self.center != pid:
+            self.collapsed = frozenset()
             self.revealed = ()
             self.hourglass_depths.clear()
             self.rosette_depth = INITIAL_ROSETTE_DEPTH
@@ -73,6 +74,7 @@ class Layout:
     siblings: list = field(default_factory=list)
     hidden: set = field(default_factory=set)
     collapsed: set = field(default_factory=set)
+    branches: dict = field(default_factory=dict)
     hidden_siblings: dict = field(default_factory=dict)
     hidden_children: dict = field(default_factory=dict)
 
@@ -323,32 +325,52 @@ def lineal_relatives(graph, pid, directions=(-1, 1)):
     return relatives
 
 
-def branch_relatives(graph, center, pid):
-    """Find the part of a branch outside the center's immediate family and direct line."""
-    protected = lineal_relatives(graph, center) | {center}
-    protected.update(other for other, _ in graph.get(center, ()))
-    for parent, delta in graph.get(center, ()):
-        if delta == -1:
-            protected.update(child for child, step in graph.get(parent, ()) if step == 1)
+def side_branches(graph, center, partners, generation, discovered_by):
+    """Trace side branches only through cards selected for this view."""
+    protected = {center, *partners} | lineal_relatives(graph, center)
+    # Keep any intermediate cards needed to reach a protected relative.
+    for person in protected.intersection(generation):
+        while person in discovered_by:
+            person = discovered_by[person]
+            if person in protected:
+                break
+            protected.add(person)
 
-    seen = protected | {pid}
-    pending = [pid]
-    while pending:
-        for other, _ in graph.get(pending.pop(), ()):
-            if other not in seen:
-                seen.add(other)
-                pending.append(other)
-    return seen - protected - {pid}
+    # A revealed sibling can be linked only through the card that opened
+    # the group. Include that path even when the shared parent is hidden.
+    links = defaultdict(set)
+    for pid in generation:
+        links[pid].update(other for other, _ in graph.get(pid, ()) if other in generation)
+        if pid in discovered_by:
+            links[discovered_by[pid]].add(pid)
+
+    # Assign shared branches once. The center can fold all lateral cards,
+    # other owners only the part leading away from the protected family.
+    branches = defaultdict(set)
+    remaining = generation.keys() - protected
+    roots = protected.intersection(generation)
+    for root in sorted(roots, key=lambda p: (p != center, abs(generation[p]), p)):
+        queue = deque([root])
+        paths = {root: (center,) if root == center else (center, root)}
+        while queue:
+            owner = queue.popleft()
+            for member in sorted(links[owner] & remaining):
+                remaining.remove(member)
+                for ancestor in paths[owner]:
+                    branches[ancestor].add(member)
+                paths[member] = (*paths[owner], member)
+                queue.append(member)
+    return dict(branches)
 
 
-def summarized_ancestor_siblings(graph, central, spouses, concealed):
+def summarized_ancestor_siblings(graph, central, spouses):
     ancestors = set().union(*(lineal_relatives(graph, p, (-1,)) for p in central))
-    owners = ancestors - set(central) - concealed
+    owners = ancestors - set(central)
     if not owners:
         return set()
     descendants = set().union(*(lineal_relatives(graph, p, (1,)) for p in central))
     parents = {p for person in central for p, step in graph.get(person, ()) if step == -1}
-    protected = ancestors | descendants | set(central) | concealed
+    protected = ancestors | descendants | set(central)
 
     summarized = set()
     for person in owners:
@@ -375,7 +397,7 @@ class LocalFamily:
     branch: dict
     central: list
     concealed: set
-    active: set
+    branches: dict
 
 
 def select_local_family(
@@ -383,14 +405,7 @@ def select_local_family(
     collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
 ):
     """Select the bounded family fragment before positioning any cards."""
-    concealed = set()
     summarized = set()
-    active = set()
-    for pid in collapsed:
-        relatives = branch_relatives(graph, center, pid)
-        if relatives:
-            active.add(pid)
-            concealed.update(relatives)
     sexes = sexes or {}
     names = names or {}
     columns = CARDS_PER_ROW
@@ -405,7 +420,7 @@ def select_local_family(
         options = sorted(
             (
                 p for p, step in graph.get(pid, ())
-                if step == delta and p not in concealed and p not in summarized
+                if step == delta and p not in summarized
             ),
             key=person_key,
         )
@@ -418,20 +433,17 @@ def select_local_family(
         return options
 
     peers = neighbors(center, 0)
-    partner = next((p for p in peers if tuple(sorted((center, p))) in spouses), None)
-    central = [center]
-    if partner is not None:
-        central.append(partner)
-        central.sort(key=lambda pid: (sex_key(pid), person_key(pid)))
-
-    summarized = summarized_ancestor_siblings(graph, central, spouses, concealed)
+    partners = [p for p in peers if tuple(sorted((center, p))) in spouses]
+    central = [center, *partners[:1]]
+    central.sort(key=lambda pid: (sex_key(pid), person_key(pid)))
+    summarized = summarized_ancestor_siblings(graph, central, spouses).difference(partners)
 
     def collect(first, last):
         levels = defaultdict(list, {0: central.copy()})
         generation = dict.fromkeys(central, 0)
         discovered_by = {}
         branch = {pid: i for i, pid in enumerate(central)}
-        queue = deque([center] if partner is None else [center, partner])
+        queue = deque([center, *partners[:1]])
 
         def discover(other, pid, level):
             generation[other] = level
@@ -440,24 +452,35 @@ def select_local_family(
             branch[other] = branch[pid]
             queue.append(other)
 
-        if partner is not None:
-            # Give both sides space for their parents when the row can only fit a few cards.
-            for parents in zip_longest(*(neighbors(pid, -1) for pid in central)):
-                for parent, child in zip(parents, central):
-                    if parent is not None and parent not in generation and len(levels[-1]) < columns:
-                        discover(parent, child, -1)
-
-        while queue:
-            pid = queue.popleft()
-            for delta in (-1, 1, 0):
-                level = generation[pid] + delta
-                if not first <= level <= last:
-                    continue
+        def add_neighbors(pid, delta):
+            level = generation[pid] + delta
+            if first <= level <= last:
                 for other in neighbors(pid, delta):
                     if len(levels[level]) >= columns:
                         break
                     if other not in generation:
                         discover(other, pid, level)
+
+        # Reserve space for the selected person's own lines before a
+        # partner's family or siblings can fill a row.
+        for direction, limit in ((-1, first), (1, last)):
+            frontier = [center]
+            for level in range(direction, limit + direction, direction):
+                for pid in frontier:
+                    add_neighbors(pid, direction)
+                frontier = levels.get(level)
+                if not frontier:
+                    break
+        for other in partners[1:]:
+            if len(levels[0]) >= columns:
+                break
+            if other not in generation:
+                discover(other, center, 0)
+
+        while queue:
+            pid = queue.popleft()
+            for delta in (-1, 1, 0):
+                add_neighbors(pid, delta)
         return levels, generation, discovered_by, branch
 
     levels, generation, discovered_by, branch = collect(-depth, depth)
@@ -471,7 +494,7 @@ def select_local_family(
     # Explicitly revealed relatives supplement the compact layout. Keep the
     # previously selected cards so a family can be expanded from either end.
     for anchor, member in revealed:
-        if anchor not in generation or member in generation or member in concealed:
+        if anchor not in generation or member in generation:
             continue
         relations = graph.get(anchor, ())
         if (member, 1) in relations:
@@ -494,16 +517,24 @@ def select_local_family(
             discovered_by[member] = anchor
             branch[member] = branch[anchor]
 
-    return LocalFamily(levels, generation, discovered_by, branch, central, concealed, active)
+    # Collapse after selection so a freed slot cannot pull in a different
+    # branch. Keep the original membership to reopen nested collapses.
+    branches = side_branches(graph, center, partners, generation, discovered_by)
+    concealed = set().union(*(branches[pid] for pid in collapsed if pid in branches))
+    if concealed:
+        for pid in concealed:
+            del generation[pid]
+        for level, members in levels.items():
+            levels[level] = [pid for pid in members if pid not in concealed]
+    return LocalFamily(levels, generation, discovered_by, branch, central, concealed, branches)
 
 
 def layout(
     graph, center, width, height, page=0, earlier=frozenset(), spouses=frozenset(), *,
     sexes=None, names=None, births=None, collapsed=frozenset(), revealed=(), depth=INITIAL_VERTICAL_DEPTH,
 ):
-    out = Layout()
     if center is None:
-        return out
+        return Layout()
     names, sexes, births = names or {}, sexes or {}, births or {}
     family = select_local_family(
         graph, center, spouses, page=page, earlier=earlier, sexes=sexes, names=names,
@@ -624,60 +655,118 @@ def layout(
     for block in center_blocks:
         if block is not central_block:
             sides[branch[block[0]]].append(block)
-    blocks = order_sibling_blocks([*sides[0], central_block, *sides[1]])
-    positions = row_positions(blocks, family_gap(0))
-    origin = sum(positions[pid] for pid in central) / len(central)
-    for pid, x in positions.items():
-        out.nodes[pid] = (x - origin, 0)
+    initial = order_sibling_blocks([*sides[0], central_block, *sides[1]])
+    outer = {
+        level: family_blocks(levels[level])
+        for level in sorted(levels, key=abs) if level and levels[level]
+    }
 
-    for direction in (-1, 1):
-        for level in sorted((level for level in levels if level * direction > 0), key=abs):
-            if not levels[level]:
-                continue
+    def block_anchor(nodes, block, level):
+        direction = 1 if level > 0 else -1
+        anchors = {
+            p for pid in block for p, step in graph.get(pid, ())
+            if step == -direction and generation.get(p) == level - direction
+        }
+        direct = bool(anchors)
+        # Indirect connections order lateral relatives without pulling a
+        # family with a direct connection out of alignment.
+        if not anchors:
+            for pid in block:
+                while generation.get(pid) == level and pid in discovered_by:
+                    pid = discovered_by[pid]
+                if generation.get(pid) == level - direction:
+                    anchors.add(pid)
+        x = (
+            sum(nodes[p][0] for p in sorted(anchors)) / len(anchors)
+            if anchors else sum(nodes[central[branch[p]]][0] for p in block) / len(block)
+        )
+        return x, direct
 
-            def block_anchor(block):
-                anchors = {
-                    p for pid in block for p, step in graph.get(pid, ())
-                    if step == -direction and generation.get(p) == level - direction
-                }
-                direct = bool(anchors)
-                # Indirect connections help order lateral relatives without pulling
-                # families with a direct connection to the adjacent row out of alignment.
-                if not anchors:
-                    for pid in block:
-                        while generation[pid] == level and pid in discovered_by:
-                            pid = discovered_by[pid]
-                        if generation[pid] == level - direction:
-                            anchors.add(pid)
-                x = (
-                    sum(out.nodes[p][0] for p in anchors) / len(anchors)
-                    if anchors else sum(out.nodes[central[branch[p]]][0] for p in block) / len(block)
-                )
-                return x, direct
+    # Marker contents depend only on visibility, not on trial positions.
+    markers = Layout()
+    mark_hidden_families(markers, graph, parents_in_graph, spouses)
 
-            blocks = family_blocks(levels[level])
-            anchors = {block[0]: block_anchor(block) for block in blocks}
-            blocks.sort(key=lambda block: (
-                anchors[block[0]][0],
-                sex_key(block[0]) if direction == -1 else 0,
-                person_key(block[0]),
-            ))
-            blocks = order_sibling_blocks(blocks)
+    def place(overrides):
+        rows = {0: overrides.get(0, initial)}
+        positions = row_positions(rows[0], family_gap(0))
+        origin = sum(positions[pid] for pid in central) / len(central)
+        scene = Layout(nodes={pid: (x - origin, 0) for pid, x in positions.items()})
+
+        for level, families in outer.items():
+            blocks = overrides.get(level, families)
+            anchors = {block[0]: block_anchor(scene.nodes, block, level) for block in blocks}
+            if level not in overrides:
+                blocks = sorted(blocks, key=lambda block: (
+                    anchors[block[0]][0],
+                    sex_key(block[0]) if level < 0 else 0,
+                    person_key(block[0]),
+                ))
+                blocks = order_sibling_blocks(blocks)
+            rows[level] = blocks
             row_anchors = [anchors[block[0]] for block in blocks]
             has_direct = any(direct for _, direct in row_anchors)
             targets = [x if direct or not has_direct else None for x, direct in row_anchors]
             positions = align_families(blocks, targets, family_gap(level))
             for pid, x in positions.items():
-                out.nodes[pid] = (x, level * ROW_SPACING)
+                scene.nodes[pid] = (x, level * ROW_SPACING)
 
-    mark_hidden_families(out, graph, parents_in_graph, spouses)
-    route_connections(out, graph, spouses, family.concealed)
-    out.collapsed = family.active.intersection(out.nodes)
+        scene.hidden_children = markers.hidden_children
+        scene.hidden_siblings = markers.hidden_siblings
+        crossings = route_connections(scene, graph, spouses, family.concealed)
+        return scene, rows, crossings
+
+    out = reduce_crossings(place)
+    out.branches = family.branches
+    out.collapsed = collapsed.intersection(out.nodes, out.branches)
     return out
 
 
+def block_moves(blocks):
+    """Move whole families or mirror a family without separating partners."""
+    for distance in range(1, len(blocks)):
+        for left in range(len(blocks) - distance):
+            right = left + distance
+            yield blocks[:left] + [blocks[right]] + blocks[left:right] + blocks[right + 1:]
+            if distance > 1:
+                yield blocks[:left] + blocks[left + 1:right + 1] + [blocks[left]] + blocks[right + 1:]
+    for i, block in enumerate(blocks):
+        if len(block) > 1:
+            yield blocks[:i] + [block[::-1]] + blocks[i + 1:]
+
+
+def reduce_crossings(place):
+    """Reflow from the center and compare actual routes on both sides of each changed row."""
+    def score(corridors):
+        return sum(count for count, _ in corridors.values()), sum(span for _, span in corridors.values())
+
+    overrides = {}
+    scene, rows, crossings = place(overrides)
+    # Bound work for rows enlarged by explicit reveals. The common case
+    # with no intersections needs only the initial layout.
+    for _ in range(CARDS_PER_ROW):
+        if not crossings:
+            break
+        affected = {level for row in crossings for level in (row, row + 1) if level in rows}
+        best = score(crossings)
+        winner = None
+        for level in sorted(affected, key=lambda n: (-abs(n), n)):
+            for blocks in islice(block_moves(rows[level]), CARDS_PER_ROW ** 2):
+                trial = {**overrides, level: blocks}
+                candidate, order, counts = place(trial)
+                if not counts:
+                    return candidate
+                cost = score(counts)
+                if cost < best:
+                    best = cost
+                    winner = trial, candidate, order, counts
+        if winner is None:
+            break
+        overrides, scene, rows, crossings = winner
+    return scene
+
+
 def mark_hidden_families(scene, graph, parents_in_graph, spouses):
-    visible = scene.nodes.keys()
+    visible = parents_in_graph.keys()
     parents = set().union(*parents_in_graph.values())
     siblings = defaultdict(set)
     for parent in parents:
@@ -824,8 +913,13 @@ def route_connections(scene, graph, spouses, concealed=frozenset()):
         row = max(nodes[p][1] for p in family)
         corridors[row].append((sources, targets, min(xs), max(xs)))
 
+    crossings = {}
     for row, routes in corridors.items():
-        route_corridor(scene.solid, row, routes)
+        count = route_corridor(scene.solid, row, routes)
+        if count:
+            span = sum(right - left for _, _, left, right in routes)
+            crossings[row // ROW_SPACING] = count, span
+    return crossings
 
 
 def route_corridor(lines, row, routes):
@@ -840,15 +934,19 @@ def route_corridor(lines, row, routes):
         )
 
     ordered = []
+    total = 0
     for route in sorted(routes, key=lambda route: (route[2], route[3])):
         # Compare each possible vertical slot. Moving past an existing rail
         # changes only the crossings between that rail and the new one.
         cost = best_cost = 0
         slot = 0
         for index, other in enumerate(ordered, 1):
-            cost += crossings(other, route) - crossings(route, other)
+            before = crossings(route, other)
+            total += before
+            cost += crossings(other, route) - before
             if cost <= best_cost:
                 slot, best_cost = index, cost
+        total += best_cost
         ordered.insert(slot, route)
 
     placed = []
@@ -867,3 +965,4 @@ def route_corridor(lines, row, routes):
             lines.append([(left, bus), (right, bus)])
         for x, y in targets:
             lines.append([(x, bus), (x, y)])
+    return total

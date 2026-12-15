@@ -6,13 +6,41 @@ from math import cos, sin, tau
 from gnometree.tree import (
     ANCESTORS, COLUMN_SPACING, DESCENDANTS, HOURGLASS_COLUMN_SPACING, HOURGLASS_ROW_SPACING, ROW_SPACING,
     MAX_ROSETTE_DEPTH, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_RING_WIDTH, ROSETTE_START_ANGLE,
-    Layout, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
+    Layout, Navigation, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
     rosette_ring_radius, route_connections,
 )
 
 
 def occupied_slots(sectors):
     return {slot: sector.person for slot, sector in enumerate(sectors) if sector.person is not None}
+
+
+def family_graph(parents, spouses=(), siblings=()):
+    graph = defaultdict(set)
+    for child, family in parents.items():
+        for parent in family:
+            graph[parent].add((child, 1))
+            graph[child].add((parent, -1))
+    for a, b in (*spouses, *siblings):
+        graph[a].add((b, 0))
+        graph[b].add((a, 0))
+    return graph
+
+
+def connector_intersections(scene):
+    # Read the rendered segments independently of the layout's score.
+    # A drop or stem ends at its own rail, never crosses through it.
+    rails, verticals = [], []
+    for path in scene.solid:
+        for (x, y), (xx, yy) in zip(path, path[1:]):
+            if y == yy and y % ROW_SPACING:
+                rails.append((min(x, xx), max(x, xx), y))
+            elif x == xx:
+                verticals.append((x, min(y, yy), max(y, yy)))
+    return [
+        (x, y) for left, right, y in rails for x, top, bottom in verticals
+        if left <= x <= right and top < y < bottom
+    ]
 
 
 class Connections(unittest.TestCase):
@@ -277,6 +305,53 @@ class Connections(unittest.TestCase):
         self.assertEqual(len(scene.solid), 2)
         self.assertTrue(all(y == 0 for path in scene.solid for _, y in path))
 
+    def test_two_ancestral_branches_follow_the_couple_despite_sibling_order(self):
+        # Synthetic links for #72. A sibling constraint puts the single
+        # parent on the left of the other couple in the row-local order.
+        spouses = {(1, 2), (3, 4)}
+        parents = {1: (3, 4), 2: (5,), 3: (6,), 5: (7,), 8: (1, 2)}
+        graph = family_graph(parents, spouses, siblings=[(3, 5)])
+        names = {1: ("Kwapiszewski", "Wacław"), 2: ("Krasuska", "Stefania"), 5: ("Krasuska", "Marianna")}
+        options = dict(names=names, sexes={1: "male", 2: "female"}, spouses=spouses)
+        for center, partner in ((1, 2), (2, 1)):
+            with self.subTest(center=center):
+                nav = Navigation(center)
+                scene = layout(graph, center, 400, 600, **options)
+                self.assertEqual(set(scene.nodes), set(graph))
+                self.assertEqual(connector_intersections(scene), [])
+                self.assertLess(scene.nodes[1][0], scene.nodes[2][0])
+                self.assertLess(max(scene.nodes[p][0] for p in (3, 4)), scene.nodes[5][0])
+                self.assertLess(scene.nodes[6][0], scene.nodes[7][0])
+                for a, b in spouses:
+                    self.assertEqual(abs(scene.nodes[a][0] - scene.nodes[b][0]), COLUMN_SPACING)
+                for child, family in parents.items():
+                    x, y = scene.nodes[child]
+                    self.assertTrue(any(path[-1] == (x, y - 38) for path in scene.solid))
+                    for parent in family:
+                        self.assertEqual(scene.nodes[parent][1], y - ROW_SPACING)
+                for y in {y for _, y in scene.nodes.values()}:
+                    xs = sorted(x for x, row in scene.nodes.values() if row == y)
+                    self.assertTrue(all(b - a >= COLUMN_SPACING for a, b in zip(xs, xs[1:])))
+
+                nav.toggle_branch(partner)
+                compact = layout(graph, center, 600, 400, collapsed=nav.collapsed, **options)
+                self.assertEqual(set(compact.nodes), {1, 2, 8} | ({3, 4, 6} if center == 1 else {5, 7}))
+                self.assertFalse(connector_intersections(compact))
+                nav.toggle_branch(partner)
+                self.assertEqual(scene, layout(graph, center, 1600, 900, collapsed=nav.collapsed, **options))
+
+    def test_two_couples_of_siblings_keep_only_one_unavoidable_crossing(self):
+        # Both parental families have a child in each couple. Keeping
+        # both couples adjacent forces the two sibling groups to overlap.
+        spouses = {(1, 2), (5, 6), (3, 7)}
+        parents = {1: (3, 7), 5: (3, 7), 2: (4,), 6: (4,)}
+        graph = family_graph(parents, spouses, siblings=[(3, 4)])
+        scene = layout(graph, 1, 800, 600, spouses=spouses)
+        self.assertEqual(set(scene.nodes), set(graph))
+        self.assertEqual(len(connector_intersections(scene)), 1)
+        for a, b in spouses:
+            self.assertEqual(abs(scene.nodes[a][0] - scene.nodes[b][0]), COLUMN_SPACING)
+
     def test_overlapping_family_spans_use_the_order_that_avoids_crossings(self):
         scene = Layout(nodes={1: (0, 0), 2: (220, 0), 3: (400, ROW_SPACING), 4: (620, ROW_SPACING)})
         graph = {1: {(3, 1)}, 2: {(4, 1)}, 3: {(1, -1)}, 4: {(2, -1)}}
@@ -357,6 +432,43 @@ class Connections(unittest.TestCase):
         offscreen = Layout(nodes={pid: scene.nodes[pid] for pid in (1, 2)})
         route_connections(offscreen, graph, frozenset())
         self.assertFalse(offscreen.siblings)
+
+    def test_side_branches_never_displace_the_centers_line_or_other_partners(self):
+        spouses = {(1, 2), (1, 50)}
+        parents = {1: (3,), 2: (4,), 3: (5,), 5: (6,), 7: (1,), 8: (7,), 9: (8,)}
+        parents.update(dict.fromkeys(range(10, 17), (2,)))
+        parents.update(dict.fromkeys(range(17, 24), (3,)))
+        parents.update(dict.fromkeys(range(24, 31), (4,)))
+        parents.update(dict.fromkeys(range(31, 38), (10,)))
+        graph = family_graph(parents, spouses)
+        scene = layout(graph, 1, 800, 600, spouses=spouses)
+        core = {1, 2, 3, 5, 6, 7, 8, 9, 50}
+        self.assertTrue(core < scene.nodes.keys())
+        self.assertEqual(scene.branches[1], scene.nodes.keys() - core)
+        compact = layout(graph, 1, 800, 600, spouses=spouses, collapsed={1})
+        self.assertEqual(set(compact.nodes), core)
+        self.assertEqual(compact.collapsed, {1})
+
+    def test_collapse_only_affects_displayed_side_cards_and_resets_on_refocus(self):
+        graph = family_graph({1: (2,), 2: (3,), 4: (3,), 5: (4,), 6: (5,)})
+        nav = Navigation(1)
+        scene = layout(graph, 1, 800, 600)
+        self.assertEqual(set(scene.nodes), {1, 2, 3})
+        self.assertFalse(scene.branches)
+        nav.show_family(2, {4})
+        expanded = layout(graph, 1, 800, 600, revealed=nav.revealed)
+        self.assertEqual(expanded.branches[1], {4})
+        self.assertNotIn(4, expanded.branches)
+        nav.toggle_branch(1)
+        nav.inspect(4)
+        self.assertEqual(nav.center, 1)
+        compact = layout(graph, 1, 800, 600, revealed=nav.revealed, collapsed=nav.collapsed)
+        self.assertEqual(set(compact.nodes), set(scene.nodes))
+        nav.focus(4)
+        self.assertFalse(nav.collapsed)
+        self.assertFalse(nav.revealed)
+        focused = layout(graph, nav.center, 800, 600, collapsed=nav.collapsed)
+        self.assertTrue({3, 4, 5, 6} <= focused.nodes.keys())
 
     def test_collapsed_branch_preserves_the_centers_direct_line(self):
         graph = defaultdict(set)

@@ -1406,6 +1406,37 @@ class Desktop(unittest.TestCase):
         self.assertIn(child, canvas.scene.nodes)
         self.assertEqual(self.w.nav.center, center)
 
+    def test_show_on_tree_redefines_the_protected_line_for_branch_actions(self):
+        center, partner, parent, child = [self.s.save_person(name) for name in ("Jan", "Ewa", "Anna", "Ola")]
+        self.s.relate(center, "spouse", partner)
+        self.s.relate(partner, "mother", parent)
+        self.s.relate(center, "daughter", child)
+        self.s.relate(partner, "daughter", child)
+        self.w.changed()
+        pump()
+        canvas = self.w.canvas
+        right = Mock()
+        right.get_current_button.return_value = 3
+
+        def menu(pid):
+            x, y = canvas.scene.nodes[pid]
+            canvas.hit(right, 1, canvas.ox + x * canvas.scale, canvas.oy + y * canvas.scale)
+
+        self.w.inspect(partner)
+        pump()
+        menu(center)
+        click(canvas.pop, "Zwiń boczne gałęzie")
+        self.assertEqual(set(canvas.scene.nodes), {center, partner, child})
+        self.assertEqual(canvas.branch_label(center), "Rozwiń boczne gałęzie")
+        click(self.w.details, "Pokaż na drzewie")
+        self.assertEqual(self.w.nav.center, partner)
+        self.assertEqual(set(canvas.scene.nodes), {center, partner, parent, child})
+        self.assertFalse(canvas.scene.collapsed)
+        with patch.object(canvas, "show_menu") as show:
+            menu(partner)
+            menu(center)
+            show.assert_not_called()
+
     def test_one_marker_combines_siblings_and_other_hidden_relatives(self):
         center, ancestor, sibling, grandfather, cousin = [
             self.s.save_person(name) for name in ("Anna", "Józef", "Wiktoria", "Bernard", "Edmund")

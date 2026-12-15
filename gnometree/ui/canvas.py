@@ -14,7 +14,7 @@ from ..i18n import gettext as tr
 from ..lifespan import OPEN_END_WIDTH, ROW_HEIGHT, YEAR_PIXELS, Lifespan, layout_lifespans, select_lifespan_family
 from ..tree import (
     ANCESTORS, DESCENDANTS, ROSETTE_CENTER_RADIUS, ROSETTE_RADIAL_START, ROSETTE_START_ANGLE,
-    branch_relatives, layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
+    layout, layout_ancestor_rosette, layout_descendant_rosette, layout_hourglass,
     rosette_ring_radius,
 )
 from .gtk import Adw, Gdk, GLib, Gtk, Pango, PangoCairo
@@ -946,6 +946,11 @@ class TreeCanvas(Gtk.DrawingArea):
             controls.append(button(tr("Pokaż dalszych krewnych"), lambda: self.expand_lifespan_family(pid), "flat"))
         self.show_menu(x, y, controls)
 
+    def branch_label(self, pid):
+        if pid == self.win.nav.center:
+            return tr("Rozwiń boczne gałęzie") if pid in self.scene.collapsed else tr("Zwiń boczne gałęzie")
+        return tr("Rozwiń gałąź") if pid in self.scene.collapsed else tr("Zwiń gałąź")
+
     def more_action(self, pid):
         scene = self.scene
         if pid in scene.collapsed:
@@ -1003,7 +1008,7 @@ class TreeCanvas(Gtk.DrawingArea):
         node, kind = self.target(x, y)
         if node is not None:
             labels = {
-                **ACTIONS, "expand": tr("Rozwiń gałąź"),
+                **ACTIONS,
                 "add": tr("Zamknij akcje") if node == self.add_owner else tr("Dodaj krewnego"),
             }
             if kind == "card":
@@ -1018,6 +1023,8 @@ class TreeCanvas(Gtk.DrawingArea):
                     if not person.death_recorded:
                         lines.append(tr("Brak informacji o zgonie"))
                 t.set_text("\n".join(lines))
+            elif kind == "expand":
+                t.set_text(self.branch_label(node))
             elif kind == "lifespan-more":
                 t.set_text(tr("Pokaż dalszych krewnych"))
             elif kind == "more":
@@ -1090,7 +1097,7 @@ class TreeCanvas(Gtk.DrawingArea):
                 nav = self.win.nav
                 nav.collapsed -= {
                     owner for owner in nav.collapsed
-                    if not family.isdisjoint(branch_relatives(self.graph, nav.center, owner))
+                    if not family.isdisjoint(self.scene.branches.get(owner, ()))
                 }
                 nav.show_family(pid, family)
             else:
@@ -1100,9 +1107,9 @@ class TreeCanvas(Gtk.DrawingArea):
                 return
             nav = self.win.nav
             buttons = []
-            if branch_relatives(self.graph, nav.center, pid):
-                title = tr("Rozwiń gałąź") if pid in self.scene.collapsed else tr("Zwiń gałąź")
-                buttons.append(button(title, lambda: self.toggle_branch(pid), "flat"))
+            branch = self.scene.branches.get(pid, set())
+            if pid in self.scene.collapsed or not branch.isdisjoint(self.scene.nodes):
+                buttons.append(button(self.branch_label(pid), lambda: self.toggle_branch(pid), "flat"))
             if any(anchor == pid for anchor, _ in nav.revealed):
                 def hide_family():
                     self.pop.popdown()
