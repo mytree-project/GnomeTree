@@ -21,9 +21,11 @@ from .widgets import (
     choose_person,
     clear,
     combo,
+    contents,
     confirm,
     entry,
     label,
+    multiline,
     scroll,
     section,
 )
@@ -598,6 +600,10 @@ class MediaDialog(Dialog):
             self.tag_btn.set_halign(Gtk.Align.START)
             self.tag_btn.set_visible(False)
             details.append(self.tag_btn)
+        self.document_button = button(tr("Treść dokumentu"), self.open_document)
+        self.document_button.set_halign(Gtk.Align.START)
+        self.document_button.set_visible(bool(item["is_document"]))
+        details.append(self.document_button)
         self.links = box()
         details.append(self.links)
         self.dialog.set_size_request(360, 360)
@@ -633,6 +639,7 @@ class MediaDialog(Dialog):
         toggle.update_property([Gtk.AccessibleProperty.LABEL], [caption])
         self.delete_button.set_visible(editing)
         self.rename_button.set_visible(editing)
+        self.update_document_button()
         if self.tag_btn is not None:
             self.image_tools.set_visible(editing)
             self.tag_btn.set_visible(editing)
@@ -700,6 +707,38 @@ class MediaDialog(Dialog):
         field.connect("activate", lambda *_: save_button.emit("clicked"))
         editor.open()
         field.grab_focus()
+
+    def update_document_button(self):
+        editing = self.edit_button.get_active()
+        self.document_button.set_label(tr("Edytuj dokument") if editing else tr("Treść dokumentu"))
+        self.document_button.set_visible(editing or bool(self.win.lib.item(self.mid)["is_document"]))
+
+    def open_document(self):
+        editing = self.edit_button.get_active()
+        item = self.win.lib.item(self.mid)
+        title = tr("Edytuj dokument") if editing else tr("Treść dokumentu")
+        document = Dialog(self.win, title, 620, 480, None if editing else tr("Zamknij"))
+        if editing:
+            marked = Gtk.CheckButton(label=tr("Oznacz jako dokument"), active=bool(item["is_document"]))
+            document.body.append(marked)
+        text_section = box()
+        text_section.set_vexpand(True)
+        document.body.append(text_section)
+        field = multiline(text_section, tr("Treść dokumentu"), item["document_text"])
+        field.set_editable(editing)
+        field.set_vexpand(True)
+        field.update_property([Gtk.AccessibleProperty.LABEL], [tr("Treść dokumentu")])
+        if editing:
+            marked.connect("toggled", lambda toggle: text_section.set_visible(toggle.get_active()))
+            text_section.set_visible(marked.get_active())
+
+            def save():
+                self.win.lib.save_document(self.mid, marked.get_active(), contents(field))
+                self.update_document_button()
+                self.win.changed()
+
+            document.save(save)
+        document.open()
 
     def turn(self, delta):
         n = self.preview.pdf.get_n_pages()

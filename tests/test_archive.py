@@ -95,6 +95,8 @@ class Archive(unittest.TestCase):
                              ("female", 7, 0.5, 0.5))
             self.assertEqual(old.relatives(8)["Rodzice"], [3])
             self.assertEqual(old.vital(8, "birth")["place"], "Łódź")
+            media = Library(old).item(7)
+            self.assertEqual((media["is_document"], media["document_text"]), (0, ""))
             self.assertEqual(old.one("PRAGMA foreign_keys")[0], 1)
             self.assertEqual(old.rows("PRAGMA foreign_key_check"), [])
             old.db.execute("DELETE FROM person_media WHERE person_id=3 AND media_id=7")

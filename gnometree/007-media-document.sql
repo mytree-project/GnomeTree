@@ -1,0 +1,2 @@
+ALTER TABLE media ADD COLUMN is_document INTEGER NOT NULL DEFAULT 0 CHECK (is_document IN (0, 1));
+ALTER TABLE media ADD COLUMN document_text TEXT NOT NULL DEFAULT '';

@@ -70,6 +70,29 @@ class DocumentTests(unittest.TestCase):
         doc.discard()
         self.assertEqual(list(self.documents.recoverable()), [])
 
+    def test_media_document_text_survives_incremental_save_and_reopen(self):
+        doc = self.documents.open()
+        library = Library(doc.store)
+        mid = library.import_file(self.media)
+        item = library.item(mid)
+        self.assertEqual((item["is_document"], item["document_text"], item["type"]), (0, "", "pdf"))
+        doc.save(self.path)
+        text = "Akt urodzenia\nŁódź, 1885 r."
+        library.save_document(mid, True, text)
+        self.assertTrue(doc.dirty)
+        doc.save()
+        doc.discard()
+
+        reopened = self.documents.open(self.path)
+        self.addCleanup(reopened.discard)
+        library = Library(reopened.store)
+        item = library.item(mid)
+        self.assertEqual((item["is_document"], item["document_text"], item["type"]), (1, text, "pdf"))
+        library.save_document(mid, False, text)
+        self.assertFalse(library.item(mid)["is_document"])
+        self.assertEqual(library.item(mid)["document_text"], text)
+        self.assertEqual(library.path(mid).read_bytes(), self.media.read_bytes())
+
     def test_failed_save_and_external_modification_preserve_file(self):
         doc = self.documents.open()
         doc.store.save_person("Jan")
