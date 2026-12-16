@@ -118,6 +118,89 @@ class Desktop(unittest.TestCase):
             "test", "Test", "Test", "", 0, 19, 256, Shumate.MapProjection.MERCATOR, LocalTiles()
         )
 
+    def test_mentions_in_person_event_and_document(self):
+        pid = self.s.save_person("Jan", "Nowak")
+        first = self.s.save_person("Anna", "Żak")
+        second = self.s.save_person("Anita", "Żak")
+        with self.s.atomic():
+            place = Place("Nowy Sącz", (49.62, 20.70)).resolve(self.s)
+            Place("Nowy Targ").resolve(self.s)
+        place_key = self.s.one("SELECT mention_key FROM place WHERE id=?", (place,))[0]
+        person_key = self.s.person(second)["mention_key"]
+        self.w.changed(pid)
+
+        def type_text(field, text):
+            field.grab_focus()
+            field.get_buffer().insert_at_cursor(text)
+            pump()
+            self.assertTrue(field.popover.get_mapped())
+            self.assertTrue(field.has_focus())
+
+        person = self.w.person_form(pid)
+        pump()
+        type_text(person.notes, "Z @")
+        self.assertIsNotNone(person.notes.results.get_row_at_index(2))
+        type_text(person.notes, "an żak")
+        self.assertIsNone(person.notes.results.get_row_at_index(2))
+        self.assertEqual(person.notes.results.get_selected_row().mention[0], person_key)
+        self.assertTrue(person.notes.key_pressed(None, Gdk.KEY_Down, 0, 0))
+        self.assertEqual(person.notes.results.get_selected_row().mention[0], self.s.person(first)["mention_key"])
+        self.assertTrue(person.notes.key_pressed(None, Gdk.KEY_Up, 0, 0))
+        self.assertTrue(person.notes.key_pressed(None, Gdk.KEY_Return, 0, 0))
+        buf = person.notes.get_buffer()
+        self.assertEqual(buf.get_text(*buf.get_bounds(), False), "Z @Anita Żak ")
+        self.assertFalse(person.notes.popover.get_mapped())
+        click(person.header, "Zapisz")
+        self.assertIn(person_key, self.s.person(pid)["notes"])
+        note = next(
+            w for w in descendants(self.w.details) if isinstance(w, Gtk.Label) and w.get_text() == "Z @Anita Żak "
+        )
+        self.assertTrue(note.emit("activate-link", f"gnometree:@{person_key}"))
+        self.assertEqual(self.w.nav.detail, second)
+
+        event = EventForm(self.w, pid).open()
+        pump()
+        event.description.load("w  przy rynku")
+        buf = event.description.get_buffer()
+        buf.place_cursor(buf.get_iter_at_offset(2))
+        type_text(event.description, "^nowy są")
+        row = event.description.results.get_row_at_index(0)
+        self.assertIsNone(event.description.results.get_row_at_index(1))
+        event.description.results.emit("row-activated", row)
+        self.assertEqual(buf.get_text(*buf.get_bounds(), False), "w ^Nowy Sącz przy rynku")
+        click(event.header, "Zapisz")
+        self.assertIn(place_key, self.s.one("SELECT description FROM event WHERE type='custom'")[0])
+
+        photo = Path(self.temp.name) / "dokument.png"
+        with cairo.ImageSurface(cairo.FORMAT_ARGB32, 24, 24) as surface:
+            surface.write_to_png(str(photo))
+        mid = self.w.import_validated(str(photo))
+        medium = MediaDialog(self.w, mid, editing=True).open()
+        pump()
+        medium.document_mark.set_active(True)
+        type_text(medium.document_field, "^")
+        self.assertIsNotNone(medium.document_field.results.get_row_at_index(1))
+        self.assertTrue(medium.document_field.key_pressed(None, Gdk.KEY_Escape, 0, 0))
+        self.assertFalse(medium.document_field.popover.get_mapped())
+        type_text(medium.document_field, "nowy są")
+        self.assertTrue(medium.document_field.key_pressed(None, Gdk.KEY_Return, 0, 0))
+        medium.document_save.emit("clicked")
+        self.assertIn(place_key, self.w.lib.item(mid)["document_text"])
+        medium.edit_button.set_active(False)
+        pump()
+        self.assertEqual(medium.document_preview.get_text(), "^Nowy Sącz ")
+        with patch.object(self.w, "show_place") as show:
+            self.assertTrue(medium.document_preview.emit("activate-link", f"gnometree:^{place_key}"))
+            self.assertEqual(show.call_args.args[0]["id"], place)
+
+        self.s.delete_person(second)
+        self.assertEqual(self.s.save_person("Inna osoba"), second)
+        self.w.changed(pid)
+        note = next(
+            w for w in descendants(self.w.details) if isinstance(w, Gtk.Label) and w.get_text() == "Z @Anita Żak "
+        )
+        self.assertEqual(note.get_label(), note.get_text())
+
     def test_calendar_anniversary_navigation_and_event_details(self):
         self.w.stack.set_visible_child_name("calendar")
         page = self.w.calendar_page

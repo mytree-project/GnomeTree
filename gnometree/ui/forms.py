@@ -3,6 +3,7 @@ from ..i18n import gettext as tr
 from ..dates import GeneDate
 from ..family import ACTIONS, SEX, TYPES, name
 from .gtk import Gtk
+from .mentions import MentionTextView
 from .place_input import PlaceInput
 from .portrait import PortraitCrop, choose_image
 from .widgets import (
@@ -18,9 +19,16 @@ from .widgets import (
     contents,
     entry,
     label,
-    multiline,
     section,
 )
+
+
+def mention_field(parent, win, caption, text):
+    section(parent, caption)
+    field = MentionTextView(win, caption, text)
+    field.set_size_request(-1, 74)
+    parent.append(field)
+    return field
 
 
 class WeddingFields(Gtk.Box):
@@ -88,7 +96,7 @@ class PersonForm(Dialog):
                 fields, tr("Data"), GeneDate.from_row(row) if row else GeneDate()
             )
             self.places[kind] = PlaceInput(fields, win, tr("Miejsce"), row)
-        self.notes = multiline(self.body, tr("Notatki"), p["notes"] if pid else "")
+        self.notes = mention_field(self.body, win, tr("Notatki"), p["notes"] if pid else "")
         section(self.body, tr("Zdjęcie profilowe"))
         self.portrait = p["portrait"] if pid else None
         self.portrait_label = label("", wrap=True)
@@ -288,7 +296,7 @@ class EventForm(Dialog):
         self.title = entry(self.body, tr("Nazwa wydarzenia"), e["title"] if e else "")
         self.date = DateInput(self.body, tr("Data"), GeneDate.from_row(e) if e else GeneDate())
         self.place = PlaceInput(self.body, win, tr("Miejsce"), e)
-        self.description = multiline(self.body, tr("Opis"), e["description"] if e else "")
+        self.description = mention_field(self.body, win, tr("Opis"), e["description"] if e else "")
         self.show_on_timeline = Gtk.CheckButton(
             label=tr("Pokaż na linii życia"), active=bool(e["show_on_timeline"]) if e else kind != "custom",
         )

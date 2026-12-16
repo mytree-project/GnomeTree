@@ -115,15 +115,17 @@ class EventMap(Gtk.Box):
             first.grab_focus()
 
     def select_search_result(self, _results, row):
-        place = row.place
+        self.focus_place(row.place)
+        self.search.set_text("")
+        self.refresh_search()
+        self.search.grab_focus()
+
+    def focus_place(self, place):
         events = [event for event in self.events if event["place_id"] == place["id"]]
         if events and not any(self.filters[event["type"]].get_active() for event in events):
             self.focus(events[0])
         else:
             self.center_on(place)
-        self.search.set_text("")
-        self.refresh_search()
-        self.search.grab_focus()
 
     def build_map(self):
         self.map = street_map()

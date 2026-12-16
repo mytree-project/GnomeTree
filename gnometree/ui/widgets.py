@@ -85,17 +85,6 @@ def entry(parent, caption, text=""):
     return e
 
 
-def multiline(parent, caption, text):
-    section(parent, caption)
-    w = Gtk.TextView(
-        wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8
-    )
-    w.set_size_request(-1, 74)
-    w.get_buffer().set_text(text)
-    parent.append(w)
-    return w
-
-
 def contents(w):
     buf = w.get_buffer()
     return buf.get_text(*buf.get_bounds(), True)
