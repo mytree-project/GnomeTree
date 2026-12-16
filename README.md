@@ -55,7 +55,7 @@ Przodkowie są wyżej, a potomkowie niżej. Prosta linia łączy sąsiadujące k
 
 Przycisk z trzema kropkami w górnej krawędzi karty pokazuje dalsze powiązania. Ukryte rodzeństwo można rozwinąć przy karcie dowolnego widocznego brata lub siostry albo przy karcie wspólnego rodzica. Dodane karty pojawiają się w tym samym widoku. Inne powiązania można przejrzeć, klikając przycisk, aby przenieść centrum do wskazanej osoby.
 
-Po kliknięciu karty prawym przyciskiem można zwinąć jej boczną gałąź. W przypadku małżonka osoby w centrum karta małżonka i wspólna linia pozostają widoczne. Przycisk z trzema kropkami ponownie otwiera tę gałąź.
+Kliknij prawym przyciskiem kartę osoby w centrum i wybierz **Zwiń boczne gałęzie**, aby pozostawić na drzewie jej widocznych przodków, potomków i partnerów. Na innych kartach **Zwiń gałąź** ukrywa tylko dalszą część danej gałęzi. Opcja pojawia się, gdy jest co zwinąć. Trzy kropki przywracają ukryte karty. Wybranie **Pokaż na drzewie** dla innej osoby ustawia ją w centrum i resetuje zwinięcia.
 
 Ikona w prawym górnym rogu obszaru drzewa pokazuje bieżący układ. Po kliknięciu otwiera menu z ikonami drzewa pionowego, poziomej klepsydry i obu rozet. Strzałka w górę oznacza rozetę przodków, a strzałka w dół rozetę potomków.
 
