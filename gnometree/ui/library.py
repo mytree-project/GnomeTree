@@ -10,6 +10,7 @@ from ..family import name
 from ..media import release_media_job, submit_media_job
 from ..i18n import gettext as tr
 from .gtk import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
+from .mentions import MentionTextView, show_mentions
 from .widgets import (
     Dialog,
     ERRORS,
@@ -605,15 +606,26 @@ class MediaDialog(Dialog):
         details.append(self.document_section)
         title = tr("Treść dokumentu")
         section(self.document_section, title)
-        self.document_field = Gtk.TextView(
-            wrap_mode=Gtk.WrapMode.WORD_CHAR, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8
-        )
-        self.document_field.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        self.document_field = MentionTextView(win, title)
+        self.document_preview = label("", wrap=True)
+        self.document_preview.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.document_preview.set_valign(Gtk.Align.START)
+        self.document_preview.set_selectable(True)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(self.document_preview, "set_margin_" + side)(8)
+        self.document_link_handler = None
         editor_scroll = scroll(self.document_field)
         editor_scroll.set_vexpand(False)
         editor_scroll.set_min_content_height(150)
         editor_scroll.add_css_class("frame")
-        self.document_section.append(editor_scroll)
+        preview_scroll = scroll(self.document_preview)
+        preview_scroll.set_vexpand(False)
+        preview_scroll.set_min_content_height(150)
+        preview_scroll.add_css_class("frame")
+        self.document_views = Gtk.Stack()
+        self.document_views.add_named(editor_scroll, "edit")
+        self.document_views.add_named(preview_scroll, "preview")
+        self.document_section.append(self.document_views)
         self.document_actions = box(False)
         details.append(self.document_actions)
         self.document_save = button(tr("Zapisz"), self.save_document, "suggested-action")
@@ -733,8 +745,15 @@ class MediaDialog(Dialog):
         editing = self.edit_button.get_active()
         self.document_mark.set_active(bool(item["is_document"]))
         self.document_mark.set_visible(editing)
-        self.document_field.get_buffer().set_text(item["document_text"])
+        self.document_field.load(item["document_text"])
         self.document_field.set_editable(editing)
+        if not editing:
+            if self.document_link_handler is not None:
+                self.document_preview.disconnect(self.document_link_handler)
+            self.document_link_handler = show_mentions(
+                self.document_preview, item["document_text"], self.win, dismiss=self.close
+            )
+        self.document_views.set_visible_child_name("edit" if editing else "preview")
         self.document_section.set_visible(self.document_mark.get_active())
         self.document_actions.set_visible(editing)
         self.document_actions.set_sensitive(False)

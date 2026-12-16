@@ -463,11 +463,14 @@ class Window(Adw.ApplicationWindow):
             self.stack.set_visible_child_name("tree")
         self.inspect(pid)
 
-    def show_place(self, event):
+    def show_place(self, place, *, from_event=True):
         if self.person_details is not None:
             self.person_details.close()
         self.stack.set_visible_child_name("map")
-        self.map_page.focus(event)
+        if from_event:
+            self.map_page.focus(place)
+        else:
+            self.map_page.focus_place(place)
 
     def focus_person(self, pid, more=False):
         if self.person_details is not None:

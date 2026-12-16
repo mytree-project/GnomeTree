@@ -8,6 +8,7 @@ from ..i18n import gettext as tr
 from .forms import EventForm
 from .gtk import Adw, Gdk, GLib, Gtk, Pango
 from .library import media_tile
+from .mentions import mention_text
 from .portrait import PortraitCrop, choose_image, portrait_pixbuf
 from .widgets import ERRORS, Dialog, box, button, choose, choose_file, clear, confirm, label, scroll, section
 
@@ -202,7 +203,7 @@ class PersonProfile:
                     body.append(person_link(win, other, self.open_person))
         if p["notes"]:
             section(body, tr("Notatki"))
-            body.append(label(p["notes"], wrap=True))
+            body.append(mention_text(p["notes"], win, open_person=self.open_person or win.inspect))
         if self.expanded:
             section(body, tr("Fotografie i dokumenty"))
             linked_media = s.rows(
@@ -371,7 +372,7 @@ class EventDetails(Dialog):
         if e["place"]:
             self.body.append(place_link(win, e, self.close))
         if e["description"]:
-            self.body.append(label(e["description"], wrap=True))
+            self.body.append(mention_text(e["description"], win, dismiss=self.close))
         section(self.body, tr("Uczestnicy"))
         people = s.participants(eid)
 
