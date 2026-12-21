@@ -187,7 +187,7 @@ class MediaPage(Gtk.Box):
         self.displayed_items = None
         bar = box(False, 8, 14)
         self.query = Gtk.SearchEntry(placeholder_text=tr("Szukaj w bibliotece…"), hexpand=True)
-        self.kind = combo([tr("Wszystkie typy"), tr("Obrazy"), "PDF"])
+        self.kind = combo([tr("Wszystkie"), tr("Dokumenty"), tr("Pozostałe")])
         self.unused = Gtk.ToggleButton(label=tr("Nieprzypisane"))
         for w in (
             self.query,
@@ -225,8 +225,8 @@ class MediaPage(Gtk.Box):
     def refresh(self, *args):
         items = self.win.lib.items(
             self.query.get_text(),
-            [None, "image", "pdf"][self.kind.get_selected()],
-            self.unused.get_active(),
+            is_document=[None, True, False][self.kind.get_selected()],
+            unassigned=self.unused.get_active(),
         )
         self.unused.set_label(tr("Nieprzypisane ({count})").format(count=len(self.win.lib.items(unassigned=True))))
         # A digest change invalidates the corresponding thumbnail.
@@ -600,11 +600,13 @@ class MediaDialog(Dialog):
         self.cancel_tag = button(tr("Przeciągnij prostokąt · Anuluj oznaczanie"), lambda: self.mode(False))
         self.cancel_tag.set_visible(False)
         details.insert_child_after(self.cancel_tag, bar)
+        self.links = box()
+        details.append(self.links)
         self.document_mark = Gtk.CheckButton(label=tr("Oznacz jako dokument"))
         details.append(self.document_mark)
         self.document_section = box()
         details.append(self.document_section)
-        title = tr("Treść dokumentu")
+        title = tr("Źródło")
         section(self.document_section, title)
         self.document_field = MentionTextView(win, title)
         self.document_preview = label("", wrap=True)
@@ -634,8 +636,6 @@ class MediaDialog(Dialog):
         self.document_mark.connect("toggled", self.document_changed)
         self.document_field.get_buffer().connect("changed", lambda *_: self.document_actions.set_sensitive(True))
         self.load_document(item=item)
-        self.links = box()
-        details.append(self.links)
         self.dialog.set_size_request(360, 360)
         narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
         self.dialog.add_breakpoint(narrow)

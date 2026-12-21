@@ -194,7 +194,7 @@ class Library:
         if not updated.rowcount:
             raise ValueError(tr("Wybrane medium już nie istnieje."))
 
-    def items(self, query="", kind=None, unassigned=False, *, event_id=None):
+    def items(self, query="", kind=None, unassigned=False, *, event_id=None, is_document=None):
         rows = self.s.rows(
             "SELECT m.*, NOT EXISTS(SELECT 1 FROM person_media WHERE media_id=m.id) "
             "AND NOT EXISTS(SELECT 1 FROM event_media WHERE media_id=m.id) AS unused "
@@ -208,6 +208,7 @@ class Library:
             for r in rows
             if query.casefold() in r["name"].casefold()
             and (not kind or r["type"] == kind)
+            and (is_document is None or r["is_document"] == is_document)
             and (not unassigned or r["unused"])
         ]
 

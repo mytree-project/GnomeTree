@@ -383,6 +383,18 @@ class Archive(unittest.TestCase):
             nav.focus(0, True)
         self.assertEqual(seen, set(graph))
 
+    def test_document_filter_uses_mark_instead_of_file_type(self):
+        _, image = self.image()
+        doc = self.base / "akt.pdf"
+        doc.write_bytes(b"%PDF-1.4\nfixture")
+        pdf = self.lib.import_file(doc)
+        self.lib.save_document(image, True, "Archiwum")
+        self.assertEqual({r["id"] for r in self.lib.items()}, {image, pdf})
+        self.assertEqual([r["id"] for r in self.lib.items(is_document=True)], [image])
+        self.assertEqual([r["id"] for r in self.lib.items(is_document=False)], [pdf])
+        self.lib.save_document(image, False, "Archiwum")
+        self.assertEqual(self.lib.items(is_document=True), [])
+
     def test_media_import_annotations_unlink_and_delete(self):
         a, b = self.person(), self.person()
         source, mid = self.image()
