@@ -177,6 +177,8 @@ class Desktop(unittest.TestCase):
         mid = self.w.import_validated(str(photo))
         medium = MediaDialog(self.w, mid, editing=True).open()
         pump()
+        self.assertEqual(medium.links.get_next_sibling(), medium.document_mark)
+        self.assertEqual(medium.document_mark.get_next_sibling(), medium.document_section)
         medium.document_mark.set_active(True)
         type_text(medium.document_field, "^")
         self.assertIsNotNone(medium.document_field.results.get_row_at_index(1))
