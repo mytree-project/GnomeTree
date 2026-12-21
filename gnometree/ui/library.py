@@ -187,7 +187,7 @@ class MediaPage(Gtk.Box):
         self.displayed_items = None
         bar = box(False, 8, 14)
         self.query = Gtk.SearchEntry(placeholder_text=tr("Szukaj w bibliotece…"), hexpand=True)
-        self.kind = combo([tr("Wszystkie typy"), tr("Obrazy"), "PDF"])
+        self.kind = combo([tr("Wszystkie"), tr("Dokumenty"), tr("Pozostałe")])
         self.unused = Gtk.ToggleButton(label=tr("Nieprzypisane"))
         for w in (
             self.query,
@@ -225,8 +225,8 @@ class MediaPage(Gtk.Box):
     def refresh(self, *args):
         items = self.win.lib.items(
             self.query.get_text(),
-            [None, "image", "pdf"][self.kind.get_selected()],
-            self.unused.get_active(),
+            is_document=[None, True, False][self.kind.get_selected()],
+            unassigned=self.unused.get_active(),
         )
         self.unused.set_label(tr("Nieprzypisane ({count})").format(count=len(self.win.lib.items(unassigned=True))))
         # A digest change invalidates the corresponding thumbnail.
@@ -604,7 +604,7 @@ class MediaDialog(Dialog):
         details.append(self.document_mark)
         self.document_section = box()
         details.append(self.document_section)
-        title = tr("Treść dokumentu")
+        title = tr("Źródło")
         section(self.document_section, title)
         self.document_field = MentionTextView(win, title)
         self.document_preview = label("", wrap=True)
