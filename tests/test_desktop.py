@@ -2273,7 +2273,8 @@ class Desktop(unittest.TestCase):
             click(editor, "Zamknij")
             click(self.w.get_visible_dialog(), "Zamknij")
 
-    def test_event_import_links_only_chosen_participant(self):
+    def test_event_import_links_selected_people(self):
+        anna = self.s.save_person("Anna")
         jan = self.s.save_person("Jan")
         ewa = self.s.save_person("Ewa")
         eid = self.s.save_event(
@@ -2286,12 +2287,31 @@ class Desktop(unittest.TestCase):
         click(self.w.event_detail(eid).dialog, "Powiąż medium")
         click(self.w.get_visible_dialog(), "Z pliku")
         self.assertFalse(self.w.lib.items())
+        dialog = self.w.get_visible_dialog()
+
+        def checks():
+            return {w.get_label(): w for w in descendants(dialog) if isinstance(w, Gtk.CheckButton)}
+
+        people = checks()
+        self.assertEqual(set(people), {"Jan", "Ewa"})
+        self.assertTrue(all(check.get_active() for check in people.values()))
+        people["Jan"].set_active(False)
+        click(dialog, "Dodaj osobę")
+        click(self.w.get_visible_dialog(), "Anna")
+        self.assertTrue(checks()["Anna"].get_active())
+        self.assertFalse(people["Jan"].get_active())
+        browse = next(w for w in descendants(dialog) if isinstance(w, Gtk.Button) and w.get_label() == "Wybierz plik")
+        people["Ewa"].set_active(False)
+        self.assertFalse(browse.get_sensitive())
+        people["Ewa"].set_active(True)
+        self.assertTrue(browse.get_sensitive())
         with patch("gnometree.ui.details.choose_file", side_effect=lambda w, t, fn: fn(str(photo))):
-            click(self.w.get_visible_dialog(), self.w.person_caption(self.s.person(ewa)))
+            click(dialog, "Wybierz plik")
 
         mid = self.w.lib.items(event_id=eid)[0]["id"]
         links = self.s.rows("SELECT person_id FROM person_media WHERE media_id=?", (mid,))
-        self.assertEqual([r[0] for r in links], [ewa])
+        self.assertEqual({r[0] for r in links}, {ewa, anna})
+        self.assertEqual(set(self.s.participants(eid)), {jan, ewa})
 
     def test_event_details_icon_actions(self):
         pid = self.s.save_person("Jan")

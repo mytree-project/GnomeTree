@@ -318,6 +318,37 @@ class PersonProfile:
         return timeline
 
 
+def choose_media_people(win, participants, picked):
+    dialog = Dialog(win, tr("Powiązane osoby"), 560, 480)
+    dialog.body.append(label(tr("Zaznacz co najmniej jednego uczestnika wydarzenia."), "dim-label", True))
+    rows = box()
+    dialog.body.append(rows)
+    checks = {}
+
+    def proceed():
+        selected = [pid for pid, check in checks.items() if check.get_active()]
+        dialog.close()
+        picked(selected)
+
+    browse = button(tr("Wybierz plik"), proceed, "suggested-action")
+    dialog.header.pack_end(browse)
+
+    def update(*_args):
+        browse.set_sensitive(any(checks[pid].get_active() for pid in participants))
+
+    def add(pid):
+        check = Gtk.CheckButton(label=win.person_caption(win.store.person(pid)), active=True)
+        checks[pid] = check
+        rows.append(check)
+        check.connect("toggled", update)
+
+    for pid in participants:
+        add(pid)
+    update()
+    dialog.body.append(button(tr("Dodaj osobę"), lambda: choose_person(win, add, exclude=checks)))
+    dialog.open()
+
+
 def link_media_button(win, *, pid=None, eid=None, refresh=None):
     def changed():
         win.changed()
@@ -331,11 +362,12 @@ def link_media_button(win, *, pid=None, eid=None, refresh=None):
             win.lib.assign(mid, "event", eid)
         changed()
 
-    def browse(person_id):
+    def browse(person_ids):
         def imported(path):
             with win.store.atomic():
                 mid = win.import_validated(path)
-                win.lib.assign(mid, "person", person_id)
+                for person_id in person_ids:
+                    win.lib.assign(mid, "person", person_id)
                 if eid is not None:
                     win.lib.assign(mid, "event", eid)
             changed()
@@ -345,14 +377,14 @@ def link_media_button(win, *, pid=None, eid=None, refresh=None):
 
     def from_file():
         if eid is None:
-            browse(pid)
+            browse([pid])
             return
         # Event links require a person link to one of the participants.
         people = win.store.participants(eid)
         if len(people) == 1:
-            browse(next(iter(people)))
+            browse(list(people))
         else:
-            choose_person(win, browse, include=people)
+            choose_media_people(win, people, browse)
 
     def select():
         choose(
