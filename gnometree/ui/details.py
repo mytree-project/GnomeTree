@@ -10,7 +10,7 @@ from .gtk import Adw, Gdk, GLib, Gtk, Pango
 from .library import media_tile
 from .mentions import mention_text
 from .portrait import PortraitCrop, choose_image, portrait_pixbuf
-from .widgets import ERRORS, Dialog, box, button, choose, choose_file, clear, confirm, label, scroll, section
+from .widgets import ERRORS, Dialog, box, button, choose, choose_file, choose_person, clear, confirm, label, scroll, section
 
 
 def person_link(win, pid, on_click=None):
@@ -205,7 +205,7 @@ class PersonProfile:
             section(body, tr("Notatki"))
             body.append(mention_text(p["notes"], win, open_person=self.open_person or win.inspect))
         if self.expanded:
-            section(body, tr("Fotografie i dokumenty"))
+            section(body, tr("Fotografie i dokumenty"), action=link_media_button(win, pid=pid))
             linked_media = s.rows(
                 "SELECT m.id,m.name,m.type FROM person_media l JOIN media m ON m.id=l.media_id "
                 "WHERE l.person_id=? ORDER BY m.name,m.id",
@@ -318,6 +318,54 @@ class PersonProfile:
         return timeline
 
 
+def link_media_button(win, *, pid=None, eid=None, refresh=None):
+    def changed():
+        win.changed()
+        if refresh:
+            refresh()
+
+    def link_existing(mid):
+        if eid is None:
+            win.lib.assign(mid, "person", pid)
+        else:
+            win.lib.assign(mid, "event", eid)
+        changed()
+
+    def browse(person_id):
+        def imported(path):
+            with win.store.atomic():
+                mid = win.import_validated(path)
+                win.lib.assign(mid, "person", person_id)
+                if eid is not None:
+                    win.lib.assign(mid, "event", eid)
+            changed()
+            win.medium(mid, editing=True)
+
+        choose_file(win, tr("Importuj obraz lub PDF"), imported)
+
+    def from_file():
+        if eid is None:
+            browse(pid)
+            return
+        # Event links require a person link to one of the participants.
+        people = win.store.participants(eid)
+        if len(people) == 1:
+            browse(next(iter(people)))
+        else:
+            choose_person(win, browse, include=people)
+
+    def select():
+        choose(
+            win,
+            tr("Wybierz medium"),
+            lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
+            lambda mid: win.guarded(lambda: link_existing(mid)),
+            from_file=from_file,
+        )
+
+    return button(tr("Powiąż medium"), select, "flat", "list-add-symbolic")
+
+
 def media_gallery(win, linked_media, open_medium):
     if not linked_media:
         return label(tr("Brak powiązanych mediów"), "dim-label")
@@ -385,21 +433,11 @@ class EventDetails(Dialog):
             if role in ("subject", "spouse"):
                 self.body.append(label(tr("Małżonek") if role == "spouse" else tr("Osoba główna"), "dim-label"))
 
-        def add(mid):
-            win.lib.assign(mid, "event", eid)
+        def refresh_event():
             self.close()
-            win.changed()
             win.event_detail(eid)
 
-        def choose_medium():
-            choose(
-                win,
-                tr("Wybierz medium"),
-                lambda q: [(r["id"], r["name"]) for r in win.lib.items(q, event_id=eid)],
-                lambda mid: win.guarded(lambda: add(mid)),
-            )
-
-        add_button = button(tr("Powiąż medium"), choose_medium, "flat", "list-add-symbolic")
+        add_button = link_media_button(win, eid=eid, refresh=refresh_event)
         section(self.body, tr("Fotografie i dokumenty"), action=add_button)
 
         def medium(mid):

@@ -142,8 +142,14 @@ class Dialog:
         return self
 
 
-def choose(win, title, lookup, picked):
+def choose(win, title, lookup, picked, *, from_file=None):
     d = Dialog(win, title, 560, 680)
+    if from_file:
+        def browse():
+            d.close()
+            from_file()
+
+        d.header.pack_end(button(tr("Z pliku"), browse))
     search = Gtk.SearchEntry(placeholder_text=tr("Szukaj…"))
     d.body.append(search)
     results = box(spacing=3)
