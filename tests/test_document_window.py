@@ -35,6 +35,92 @@ class DocumentWindowTests(unittest.TestCase):
             window.destroy()
         pump()
 
+    def test_patch_without_open_tree_requests_target(self):
+        from gnometree.patches import Selection
+
+        documents = Documents(self.path.parent / "source")
+        patch_path = self.path.with_name("patch.gtree")
+        source = documents.open()
+        try:
+            jan = source.store.save_person("Jan")
+            Selection(source.store, [jan]).save(documents, patch_path)
+            source.save(self.path)
+        finally:
+            source.discard()
+        with patch("gnometree.ui.patches.choose_file") as chooser:
+            self.app.open_document(patch_path)
+            pump()
+            window = self.app.get_active_window()
+            self.assertIsNone(window.document.path)
+            chooser.call_args.args[2](str(self.path))
+        pump()
+        self.assertEqual(window.document.path, self.path)
+        self.assertEqual(window.get_visible_dialog().get_title(), "Aplikuj patch…")
+        self.assertFalse(window.document.dirty)
+        window.get_visible_dialog().close()
+        pump()
+
+    def test_patch_actions_and_open_route(self):
+        from gnometree.ui.gtk import Gtk
+        from tests.test_desktop import descendants
+
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        jan = window.store.save_person("Jan")
+        father = window.store.save_person("Adam")
+        window.store.relate(jan, "father", father)
+        window.changed()
+        path = self.path.with_name("patch.gtree")
+        window.lookup_action("create-patch").activate(None)
+        pump()
+
+        def press(text):
+            dialog = window.get_visible_dialog()
+            click(dialog, text)
+            pump()
+
+        def select(text):
+            dialog = window.get_visible_dialog()
+            box = next(w for w in descendants(dialog) if isinstance(w, Gtk.CheckButton)
+                       and text in w.get_child().get_label())
+            box.set_active(True)
+            pump()
+
+        select("Adam")
+        press("Dalej")
+        press("Dalej")
+        select("Jan")
+        press("Dalej")
+        with patch("gnometree.ui.patches.choose_file") as chooser:
+            press("Zapisz jako…")
+            chooser.call_args.args[2](str(path))
+        pump()
+        self.assertTrue(path.is_file())
+        self.assertTrue(window.document.dirty)
+        window = self.app.open_document()
+        window.store.save_person("Jan")
+        window.document.save(self.path)
+        window.changed()
+        window.open_document(path)
+        pump()
+        self.assertEqual(window.document.path, self.path)
+        self.assertFalse(window.document.dirty)
+        self.assertEqual(window.get_visible_dialog().get_title(), "Aplikuj patch…")
+        window.get_visible_dialog().close()
+        pump()
+        self.assertFalse(window.document.dirty)
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.lookup_action("apply-patch").activate(None)
+            chooser.call_args.kwargs["finished"]()
+            chooser.call_args.args[2](str(path))
+        pump()
+        press("Zastosuj")
+        self.assertTrue(window.document.dirty)
+        self.assertEqual(window.store.parent_roles(1), {2: "father"})
+        window.document.save()
+        self.assertFalse(window.document.dirty)
+
     def test_download_zip_cancel_and_export(self):
         self.app.activate()
         pump()

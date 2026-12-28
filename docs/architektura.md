@@ -127,3 +127,58 @@ obok archiwum, weryfikuje wynik i synchronizuje go przed atomową podmianą.
 UUID i numer rewizji pozostają te same. Błąd lub przerwanie przed podmianą
 pozostawia poprzedni dokument. Dziennik SQLite wymaga ponownego otwarcia
 dokumentu w aplikacji przed uruchomieniem poleceń utrzymania.
+
+## Patche genealogiczne
+
+Patch przechowuje stan wybranego fragmentu w chwili eksportu. Nie wymaga wspólnej
+rewizji bazowej. Kontener GTREE v2 ma dotychczasowy schemat, manifest, sumy kontrolne
+i rozszerzenie `.gtree`. Wewnętrzna migracja 010 dodaje do migawki tabelę
+`patch_info`. Pusta oznacza zwykły dokument, a wiersz z `kind='patch'` i `version=1`
+oznacza patch. Tabela `patch_person` określa rolę każdej osoby (`full` lub `anchor`).
+`Documents.open_locked` zwalnia roboczą sesję przy wykryciu patcha i sygnalizuje
+`PatchFile`. GTK przekazuje plik do przeglądu zmian. Import sprawdza oznaczenie
+niezależnie od ścieżki otwarcia. Starsze dokumenty v1 i v2 nadal podlegają migracji
+w kopii roboczej. Wersje aplikacji sprzed migracji 010 nie obsługują nowego schematu.
+
+### Tożsamość i wybór
+
+`person.uuid` to UUID v4 w postaci 32 cyfr szesnastkowych. Dla nowych osób generuje
+go wyzwalacz. Dla rekordów ze schematu 009 migracja ustawia bity wersji i wariantu
+na podstawie istniejącego losowego klucza wzmianki. Sam klucz pozostaje bez zmian.
+Kopie sprzed 009 mogą uzyskać różne UUID podczas niezależnej migracji.
+`person_alias` zachowuje potwierdzone dopasowanie obcego UUID do lokalnej osoby.
+Usunięcie osoby usuwa jej aliasy. Eksport pomija aliasy i ustawienia odbiorcy.
+
+`patches.Selection` buduje świeżą bazę. Przenosi profile, relacje pomiędzy wybranymi
+osobami, ich urodzenia i zgony oraz małżeństwa wybranych par. Inne wydarzenia i pliki
+wymagają wyboru. Kandydatów na kotwice wyznaczają bezpośrednie relacje, uczestnicy
+wybranych wydarzeń i powiązania wybranych mediów. Przejście nie biegnie dalej od kotwic.
+Pominięcie podmiotu lub małżonka wyklucza zależne wydarzenie. Zwykłego uczestnika można
+pominąć. Daty kotwic bez opisów i miejsc pomagają dopasować osobę i same nie aktualizują
+jej danych. Wzmianki zachowują etykiety, a klucze odwołań są tłumaczone na klucze
+docelowe lub usuwane, jeśli obiekt pominięto. Media są odczytywane również z odroczonych
+obiektów v2. Publikacja korzysta z blokady docelowej i atomowego zapisu migawki.
+
+### Podgląd i zastosowanie
+
+`patches.read_patch` sprawdza kontener i wszystkie załączniki w osobnym katalogu
+tymczasowym. Następnie kontroluje wersję, role, powiązania, daty i typy danych.
+`matching.Matching` zestawia UUID i aliasy z nazwami, nazwiskami po ślubie,
+datami genealogicznymi, miejscami i kontekstem rodzinnym. Niezgodność UUID sama
+nie jest przeszkodą. Różne wartości, w tym inna precyzja daty, wymagają sprawdzenia.
+Lokalne numery wierszy nie są dowodem wspólnego pochodzenia.
+
+`patch_plan.Plan` odtwarza propozycje na kopii bazy w pamięci. Zmiana wyboru
+przelicza plan. Puste pola można uzupełnić, rozbieżne zachowują wartość lokalną.
+Dla rodziców obowiązują dostępne role i zakaz cykli. Urodzenie lub zgon identyfikuje
+podmiot, małżeństwo para małżonków. Pozostałe wydarzenia porównuje się po typie,
+uczestnikach i ich rolach, dacie, miejscu, tytule i opisie. Miejsca są porównywane
+po nazwie i dostępnych współrzędnych. Identyczność oryginału według SHA-256 pozwala
+ponownie użyć medium, a przypisania i oznaczenia są porównywane osobno. Przy różnych
+wersjach edycji obrazu pomijane są obce oznaczenia i kadr.
+
+Przed wykonaniem planu aplikacja sprawdza rewizję sesji. Pliki trafiają do magazynu
+po sprawdzeniu skrótu. Operacje SQL i wycofanie nowych plików korzystają z `Database.atomic`.
+Licznik rewizji pomija operacje wycofane, które SQLite nadal zlicza w `total_changes`.
+Odrzucony plan nie wykonuje zapisów. Zastosowanie nie zmienia ścieżki, osoby wyróżnionej
+ani pliku na dysku. Dopiero zwykły zapis utrwala zmiany w dokumencie.

@@ -18,6 +18,7 @@ from .forms import PersonForm
 from .gtk import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango, Poppler
 from .library import MediaDialog, MediaPage
 from .map import EventMap
+from .patches import ExportDialog, show_patch
 from .preferences import PreferencesDialog
 from .widgets import ERRORS, box, button, choose_file, clear, label, scroll
 
@@ -135,6 +136,8 @@ class Window(Adw.ApplicationWindow):
             actions = [
                 ("new", tr("Nowy dokument"), lambda: app.open_document()),
                 ("open", tr("Otwórz dokument…"), self.open_document),
+                ("create-patch", tr("Utwórz patch…"), lambda: self.guarded(lambda: ExportDialog(self).open())),
+                ("apply-patch", tr("Aplikuj patch…"), self.choose_patch),
                 ("save", tr("Zapisz"), self.save_document),
                 ("save-as", tr("Zapisz jako…"), lambda: self.save_document(save_as=True)),
             ]
@@ -705,6 +708,17 @@ class Window(Adw.ApplicationWindow):
             choose_file(self, tr("Zapisz jako…"), request_save, True, finished=finished)
         else:
             self.guarded(request_save)
+
+    def choose_patch(self):
+        if self.document_dialog_pending or self.get_visible_dialog() is not None:
+            return
+
+        def finished():
+            self.choosing_open_path = False
+
+        self.choosing_open_path = True
+        choose_file(self, tr("Aplikuj patch…"), lambda path: show_patch(self, path),
+                    patterns=("*.gtree",), finished=finished)
 
     def download_zip(self):
         if self.document_dialog_pending:
