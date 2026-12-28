@@ -107,6 +107,18 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 - Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
 
+## Udostępnianie rodziny w przeglądarce
+
+W menu wybierz **Eksport → Pobierz ZIP**, potwierdź zakres i wskaż plik z rozszerzeniem `.zip`.
+Eksport obejmuje również niezapisane zmiany. Nie zapisuje dokumentu roboczego.
+**Przekazuj ZIP tylko zaufanym osobom.** Zawiera całą kartotekę, również dane osób żyjących
+i o nieustalonym statusie, nieprzypisane media oraz oryginały sprzed edycji zdjęć.
+
+Rozpakuj cały ZIP i otwórz `index.html` w przeglądarce z włączonym JavaScriptem.
+Zachowaj katalog `media/` obok pliku HTML. Wyszukiwanie, profile i oznaczenia działają offline.
+W podglądzie PDF widoczne są strony z oznaczeniami. **Otwórz plik** udostępnia pełny dokument.
+Do dalszej edycji w GnomeTree zachowaj plik `.gtree`.
+
 ## Przechowywanie i przenoszenie danych
 
 Uruchom aplikację bez argumentów, aby zacząć nowy dokument. Istniejące archiwum otworzysz z menu **Otwórz dokument…** albo za pomocą polecenia:

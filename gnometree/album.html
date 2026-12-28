@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="LANGUAGE">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:">
+<title>GnomeTree</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f3f6f1;color:#203a32;font:1rem/1.6 system-ui;margin:auto;max-width:56rem;padding:1rem;overflow-wrap:anywhere}
+nav,article,main{background:white;border-radius:1rem;padding:1rem;margin-bottom:1rem}
+article{border-left:4px solid #65a087;background:#f3f6f1}
+nav{display:flex;flex-wrap:wrap;align-items:center;background:#164837;color:white}
+nav a{color:white}strong{margin-right:auto}
+a{display:inline-block;color:#075b49;padding:.55rem;max-width:100%;text-underline-offset:.2em}
+a:hover,a:focus-visible{background:#fff0bd;color:#162c25}
+h1{font: bold 1.8rem Georgia,serif;margin:.5rem 0 1rem}
+h2{font-size:1.15rem;border-top:1px solid #dae4dc;padding-top:1rem}
+input[type=search]{width:100%;padding:.8rem;border:1px solid #618772;border-radius:.6rem;font:inherit}
+p{white-space:pre-wrap}
+figure{position:relative;margin:1rem 0}
+img{display:block;width:100%;image-orientation:none}
+.portrait{width:9rem;aspect-ratio:1;overflow:hidden;border-radius:50%;padding:0}
+.tag{position:absolute;border:2px solid white;outline:2px solid #165842;padding:0}
+.tag:hover,.tag:focus-visible{background:#ffde6244;outline:4px solid #ffbd23}
+.hide .tag{display:none}
+.row{display:block;border-bottom:1px solid #dae4dc}
+</style>
+<nav><strong>GnomeTree</strong></nav>
+<main tabindex="-1"></main>
+<script type="application/json" id="data">ALBUM_DATA</script>
+<script>
+"use strict";
+const {people,order,events,media,home,labels} = JSON.parse(document.querySelector("#data").textContent);
+const [persons,files,featured,searchLabel,married,family,timeline,openFile,original,pageLabel,empty,eventLabel,tags] = labels;
+const main = document.querySelector("main"), nav = document.querySelector("nav");
+let query = "";
+function add(parent, kind, text="") {
+    const node = document.createElement(kind);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+}
+function link(parent, href, text) {
+    const a = add(parent,"a",text);
+    a.href = href;
+    return a;
+}
+function caption(p) {
+    return [p.name,p.married,...p.dates,"#"+p.id].filter(Boolean).join(" · ");
+}
+function person(parent,id) {
+    return link(parent,"#p"+id,caption(people[id]));
+}
+function medium(parent,id) {
+    return link(parent,"#m"+id,media[id].name+" · #"+id);
+}
+function directory() {
+    add(main,"h1",persons);
+    const input = add(main,"input");
+    input.type = "search";
+    input.placeholder = searchLabel;
+    input.setAttribute("aria-label",searchLabel);
+    input.value = query;
+    const list = add(main,"div");
+    function filter() {
+        query = input.value;
+        const terms = query.toLowerCase().trim().split(/\s+/);
+        list.replaceChildren();
+        for (const id of order) {
+            const text = caption(people[id]).toLowerCase();
+            if (terms.every(term=>text.includes(term))) person(list,id).className="row";
+        }
+        if (!list.childElementCount) add(list,"p",empty);
+    }
+    input.oninput = filter;
+    filter();
+}
+function showEvent(e) {
+    const box = add(main,"article");
+    add(box,"strong",[e.date,e.title,e.place].filter(Boolean).join(" · "));
+    if (e.description) add(box,"p",e.description);
+    const links = add(box,"div");
+    e.people.forEach(id=>person(links,id));
+    e.media.forEach(id=>medium(box,id));
+}
+function profile(p) {
+    const photo = media[p.portrait]?.pages[0];
+    if (photo) {
+        const image = add(link(main,"#m"+p.portrait,""),"img");
+        image.alt = p.name;
+        image.parentNode.className = "portrait";
+        image.onload = () => {
+            const [x,y,zoom] = p.crop;
+            const side = Math.min(image.naturalWidth,image.naturalHeight)/zoom;
+            image.style.width = image.naturalWidth/side*100+"%";
+            image.style.transform = "translate("+(-x*(1-side/image.naturalWidth)*100)+"%,"+
+                (-y*(1-side/image.naturalHeight)*100)+"%)";
+        };
+        image.src = photo[1];
+    }
+    add(main,"h1",p.name+" · #"+p.id);
+    add(main,"div",p.sex);
+    if (p.married) add(main,"div",married+" · "+p.married);
+    if (p.notes) add(main,"p",p.notes);
+    if (Object.keys(p.relatives).length) add(main,"h2",family);
+    for (const [label,ids] of Object.entries(p.relatives)) {
+        const row = add(main,"div");
+        add(row,"strong",label);
+        ids.forEach(id=>person(row,id));
+    }
+    if (p.events.length) add(main,"h2",timeline);
+    p.events.forEach(id=>showEvent(events[id]));
+    if (p.media.length) add(main,"h2",files);
+    p.media.forEach(id=>medium(main,id));
+}
+function preview(m) {
+    add(main,"h1",m.name);
+    link(main,m.file,openFile);
+    if (m.original !== m.file) link(main,m.original,original);
+    if (m.text) add(main,"p",m.text);
+    if (Object.keys(m.tags).length) {
+        const label = add(main,"label");
+        const toggle = add(label,"input");
+        toggle.type = "checkbox";
+        toggle.checked = true;
+        toggle.onchange = ()=>main.classList.toggle("hide",!toggle.checked);
+        label.append(tags);
+    }
+    for (const [page,url] of m.pages) {
+        if (m.file.endsWith(".pdf")) add(main,"h2",pageLabel+" "+(page+1));
+        const frame = add(main,"figure");
+        const image = add(frame,"img");
+        image.alt = m.name;
+        image.src = url;
+        for (const [id,x,y,w,h] of m.tags[page] || []) {
+            const tag = link(frame,"#p"+id,"");
+            tag.title = caption(people[id]);
+            tag.setAttribute("aria-label",tag.title);
+            tag.className = "tag";
+            Object.assign(tag.style,{left:x*100+"%",top:y*100+"%",width:w*100+"%",height:h*100+"%"});
+        }
+    }
+    m.people.forEach(id=>person(main,id));
+    m.events.forEach(id=>showEvent(events[id]));
+}
+function render() {
+    main.replaceChildren();
+    main.className = "";
+    const route = location.hash.slice(1), id = route.slice(1);
+    if (route==="media") {
+        add(main,"h1",files);
+        for (const m of Object.values(media)) medium(main,m.id).className="row";
+        if (!Object.keys(media).length) add(main,"p",empty);
+    } else if (route==="events") {
+        add(main,"h1",eventLabel);
+        Object.values(events).forEach(showEvent);
+    } else if (/^p-?\d+$/.test(route) && people[id]) profile(people[id]);
+    else if (/^m-?\d+$/.test(route) && media[id]) preview(media[id]);
+    else directory();
+    main.focus({preventScroll:true});
+    window.scrollTo(0,0);
+}
+link(nav,"#people",persons);
+if (home !== null) link(nav,"#p"+home,"⌂ "+featured);
+link(nav,"#events",eventLabel);
+link(nav,"#media",files);
+window.onhashchange = render;
+render();
+</script>
+</html>

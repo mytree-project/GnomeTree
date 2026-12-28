@@ -39,6 +39,10 @@ def render_pdf_thumbnail(path, resolution):
     """Render the first page to PNG for the thumbnail worker and its cache."""
     document = Poppler.Document.new_from_file(path.as_uri(), None)
     page = document.get_page(0) if document.get_n_pages() else None
+    return render_pdf_page(page, resolution)
+
+
+def render_pdf_page(page, resolution):
     if page is None:
         return None
     width, height = page.get_size()

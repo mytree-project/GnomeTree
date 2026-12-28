@@ -1,6 +1,7 @@
 import math
 import os
 from pathlib import Path
+from threading import Thread
 
 from ..documents import Documents
 from ..dates import GeneDate
@@ -9,6 +10,7 @@ from ..i18n import gettext as tr
 from ..media import Library, file_type
 from ..preferences import Preferences
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
+from ..web_export import export_zip
 from .calendar import CalendarPage
 from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails, PersonDetails
@@ -138,6 +140,7 @@ class Window(Adw.ApplicationWindow):
             ]
             self.connect("close-request", self.close_document)
         elif demo:
+            self.connect("close-request", lambda *_: self.document_dialog_pending)
             actions = [("save-as", tr("Zapisz jako…"), self.save_demo)]
         actions.append(("preferences", tr("Ustawienia…"), self.show_preferences))
         for action, title, fn in actions:
@@ -145,6 +148,12 @@ class Window(Adw.ApplicationWindow):
             a.connect("activate", lambda _a, _v, f=fn: f())
             self.add_action(a)
             self.document_menu.append(title, "win." + action)
+        export = Gio.Menu()
+        export.append(tr("Pobierz ZIP"), "win.download-zip")
+        action = Gio.SimpleAction.new("download-zip", None)
+        action.connect("activate", lambda *_: self.download_zip())
+        self.add_action(action)
+        self.document_menu.append_submenu(tr("Eksport"), export)
         if document is not None:
             recent = Gio.SimpleAction.new("open-recent", GLib.VariantType.new("ay"))
             recent.connect("activate", self.open_recent)
@@ -696,6 +705,67 @@ class Window(Adw.ApplicationWindow):
             choose_file(self, tr("Zapisz jako…"), request_save, True, finished=finished)
         else:
             self.guarded(request_save)
+
+    def download_zip(self):
+        if self.document_dialog_pending:
+            return
+
+        def respond(prompt, response):
+            self.save_prompt = None
+            if response != "export":
+                return
+
+            def finished():
+                self.choosing_save_path = False
+
+            self.choosing_save_path = True
+            choose_file(self, tr("Pobierz ZIP"), self.write_zip, True, ("*.zip",),
+                        initial_name="GnomeTree.zip", finished=finished)
+
+        prompt = Adw.AlertDialog(
+            heading=tr("Udostępnić całe archiwum?"),
+            body=tr("ZIP zawiera wszystkie dane osobowe, także osób żyjących i o nieustalonym "
+                    "statusie, oraz wszystkie media i oryginalne dokumenty. Odbiorca uzyska "
+                    "dostęp do każdego pliku. Nic nie zostanie automatycznie wykluczone."),
+        )
+        self.save_prompt = prompt
+        prompt.add_response("cancel", tr("Anuluj"))
+        prompt.add_response("export", tr("Pobierz ZIP"))
+        prompt.set_default_response("cancel")
+        prompt.set_close_response("cancel")
+        prompt.connect("response", respond)
+        prompt.present(self)
+
+    def write_zip(self, path):
+        destination = Path(path)
+        if self.document and self.document.path == destination.resolve():
+            raise ValueError(tr("Wybierz inny plik niż otwarty dokument."))
+        root = self.store.root
+        saved = self.document.path if self.document and self.store.materialize_media else None
+        dialog = Adw.AlertDialog(heading=tr("Tworzenie ZIP…"), can_close=False)
+        bar = Gtk.ProgressBar(show_text=True)
+        dialog.set_extra_child(bar)
+        self.save_prompt = dialog
+        dialog.present(self)
+
+        def update(current, total):
+            bar.set_text(f"{current} / {total}")
+            bar.set_fraction(current / total if total else 1)
+
+        def finish(message):
+            self.save_prompt = None
+            dialog.force_close()
+            self.toasts.add_toast(Adw.Toast.new(message))
+
+        def run():
+            try:
+                export_zip(root, destination, saved, lambda i, n: GLib.idle_add(update, i, n))
+            except Exception as error:
+                GLib.idle_add(finish, tr("Nie udało się utworzyć ZIP.") + " " + str(error))
+            else:
+                GLib.idle_add(finish, tr("Zapisano ZIP"))
+
+        Thread(target=run, name="zip-export").start()
 
     def save_demo(self):
         if self.document_dialog_pending:

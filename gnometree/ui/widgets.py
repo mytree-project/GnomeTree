@@ -223,7 +223,7 @@ def confirm(win, title, message, action, fn):
     d.present(win)
 
 
-def choose_file(win, title, fn, save=False, patterns=(), *, finished=None):
+def choose_file(win, title, fn, save=False, patterns=(), *, finished=None, initial_name="GnomeTree.gtree"):
     dialog = Gtk.FileDialog(title=title, modal=True)
     if patterns:
         file_filter = Gtk.FileFilter()
@@ -235,7 +235,7 @@ def choose_file(win, title, fn, save=False, patterns=(), *, finished=None):
         dialog.set_filters(filters)
 
     if save:
-        dialog.set_initial_name("GnomeTree.gtree")
+        dialog.set_initial_name(initial_name)
         start, finish = dialog.save, dialog.save_finish
     else:
         start, finish = dialog.open, dialog.open_finish
