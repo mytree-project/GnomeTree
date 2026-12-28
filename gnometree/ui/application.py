@@ -8,11 +8,12 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from ..demo import populate
-from ..documents import Documents, RecoveryRequired
+from ..documents import Documents, PatchFile, RecoveryRequired
 from ..family import Family
 from ..i18n import gettext as tr, set_language
 from ..preferences import Preferences
 from .gtk import Adw, Gdk, Gio, GLib, Gtk
+from .patches import select_target, show_patch
 from .widgets import ERRORS
 from .window import Window
 
@@ -93,6 +94,16 @@ class Application(Adw.Application):
                 self.refresh_recent_menu()
             try:
                 document = self.documents.open(filename)
+            except PatchFile:
+                target = window or self.get_active_window()
+                if not isinstance(target, Window):
+                    target = self.present_document(self.documents.open())
+                    select_target(target, filename)
+                elif target.document.path is None and not target.document.dirty:
+                    select_target(target, filename)
+                else:
+                    show_patch(target, filename)
+                return None
             except FileNotFoundError as exc:
                 if filename is None:
                     raise

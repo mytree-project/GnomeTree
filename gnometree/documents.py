@@ -19,6 +19,10 @@ from .media import managed_path, media_in_use
 MEDIA_CACHE_BYTES = 256 * 1024**2
 
 
+class PatchFile(ValueError):
+    """Route marked snapshots to review without opening a working session."""
+
+
 class DocumentBusy(ValueError):
     pass
 
@@ -122,6 +126,9 @@ class Documents:
         return file_lock
 
     def export_demo(self, store, filename):
+        self.export_snapshot(store, filename)
+
+    def export_snapshot(self, store, filename):
         path = self.path(filename)
         with self.lock_file(path):
             expected = file_version(path)
@@ -178,6 +185,8 @@ class Documents:
                     backup.restore(store, path)
                 if file_version(path) != version:
                     raise ValueError(tr("Plik zmienił się podczas otwierania. Otwórz go ponownie."))
+            if store.one("SELECT 1 FROM patch_info"):
+                raise PatchFile(tr("Ten plik zawiera patch."))
             doc = Document(self, folder, store, session_lock, path, version, file_lock)
             doc.record(path, version, archive_digest(store.root / "archive.sqlite"))
             sync_directory(self.sessions)
@@ -338,7 +347,7 @@ class Document:
 
     @property
     def revision(self):
-        return self.store.db, self.store.db.total_changes
+        return self.store.revision
 
     @property
     def dirty(self):

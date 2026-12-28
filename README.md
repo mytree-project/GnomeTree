@@ -107,6 +107,37 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 - Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
 
+## Wymiana odkryć między kopiami drzewa
+
+**Utwórz patch…** zapisuje wybrany fragment bieżącego drzewa w osobnym pliku
+`.gtree`. Możesz uwzględnić niezapisane zmiany. Patch służy do dodawania danych
+i uzupełniania braków. Do przekazania całego drzewa użyj **Zapisz jako…**.
+
+1. W menu wybierz **Utwórz patch…**. Wyszukaj i zaznacz osoby, których pełne profile
+   chcesz przekazać. Zaznaczenie pozostaje aktywne po zmianie wyszukiwania.
+2. Przejrzyj wymagane wydarzenia i zaznacz dodatkowe wydarzenia oraz media.
+   Gwiazdka oznacza pliki powiązane z wybranymi osobami.
+3. Zaznacz **kotwice**, czyli osoby potrzebne do połączenia danych z drzewem odbiorcy.
+   Jeśli przekazujesz nowo odkrytych rodziców Jana, wybierz rodziców w pierwszym kroku,
+   a Jana jako kotwicę. W ten sposób nie przekażesz jego notatek ani pozostałych krewnych.
+4. Sprawdź podsumowanie i wybierz **Zapisz jako…**. Plik może ujawnić informacje
+   o innych osobach przez notatki, opisy, treść dokumentów oraz oryginały zdjęć sprzed edycji.
+   Przed przekazaniem sprawdź także same załączniki.
+
+U odbiorcy otwórz właściwe drzewo, wybierz **Aplikuj patch…** i wskaż otrzymany plik.
+Otwarcie patcha z menedżera plików również uruchamia przegląd zmian. Jeśli nie masz
+otwartego drzewa, wskaż dokument docelowy.
+
+Sprawdź każdą propozycję. Przy imiennikach wybierz odpowiednią osobę z listy albo użyj lupy.
+Różne UUID nie wykluczają dopasowania. Brakującą kotwicę możesz wskazać ręcznie lub pominąć
+wraz z zależnymi połączeniami. Dla pełnego profilu możesz również wybrać utworzenie osoby,
+jeśli UUID jest wolny. Zdecyduj, które dane i powiązania przyjąć. Konflikty pozostawiają
+lokalne wartości. Podobne wydarzenie można dodać osobno po sprawdzeniu danych.
+
+**Zastosuj** wprowadza zatwierdzone zmiany do bieżącej sesji. Zapisz dokument zwykłym
+poleceniem **Zapisz**. Anulowanie podglądu nie zmienia drzewa. Ten sam patch można
+zastosować ponownie, aby dołączyć wcześniej pominięte dane.
+
 ## Udostępnianie rodziny w przeglądarce
 
 W menu wybierz **Eksport → Pobierz ZIP**, potwierdź zakres i wskaż plik z rozszerzeniem `.zip`.
