@@ -3,18 +3,14 @@ from html import escape
 
 from ..family import name
 from ..i18n import gettext as tr
+from ..mentions import MENTION, mention_label
 from .gtk import Gdk, GLib, Gtk, Pango
 from .widgets import clear, label
 
 
 QUERY = re.compile(r"(?<![\w@^])([@^])([\w .,'’\-‐‑–—]*)$")
 ESCAPED = re.compile(r"([\\\[\]])")
-MENTION = re.compile(r"([@^])\[((?:\\[\\\[\]]|[^\\\[\]\r\n])+)\]\(gnometree:([0-9a-f]{32})\)")
 LIMIT = 8
-
-
-def mention_label(match):
-    return match[1] + re.sub(r"\\([\\\[\]])", r"\1", match[2])
 
 
 def show_mentions(widget, text, win, *, open_person=None, dismiss=None):

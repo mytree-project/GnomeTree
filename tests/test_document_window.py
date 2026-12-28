@@ -35,6 +35,29 @@ class DocumentWindowTests(unittest.TestCase):
             window.destroy()
         pump()
 
+    def test_download_zip_cancel_and_export(self):
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        window.store.save_person("Jan")
+        target = self.path.with_suffix(".zip")
+        with patch("gnometree.ui.window.choose_file") as chooser:
+            window.lookup_action("download-zip").activate(None)
+            window.save_prompt.emit("response", "cancel")
+            chooser.assert_not_called()
+            window.lookup_action("download-zip").activate(None)
+            window.save_prompt.emit("response", "export")
+            chooser.call_args.kwargs["finished"]()
+            chooser.call_args.args[2](str(target))
+            for _ in range(50):
+                pump()
+                if not window.document_dialog_pending:
+                    break
+        self.assertFalse(window.document_dialog_pending)
+        self.assertTrue(window.document.dirty)
+        with ZipFile(target) as archive:
+            self.assertIn(b"Jan", archive.read("rodzina/index.html"))
+
     def test_save_action_and_close_with_cancel_then_save(self):
         self.app.activate()
         pump()
