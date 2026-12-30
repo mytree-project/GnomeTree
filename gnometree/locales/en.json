@@ -454,7 +454,6 @@
   "Rodzic → dziecko": "Parent → child",
   "Rola": "Role",
   "Rozstrzygnij niejednoznaczne dopasowania.": "Resolve ambiguous matches.",
-  "Sprawdź różnice. Nowe rekordy zostaną dodane po zatwierdzeniu. Zapis dokumentu pozostaje osobną czynnością.": "Review the differences. New records will be added when you confirm. Save the document separately.",
   "Sprzeczne relacje lub powtórzone wydarzenia. Sprawdź dopasowania.": "Conflicting relationships or duplicate events. Check the matches.",
   "Syn": "Son",
   "Tak": "Yes",
@@ -475,5 +474,13 @@
   "Zgodność częściowa": "Partial match",
   "Zmiana wersji obrazu zastąpi także jego oznaczenia.": "Changing the image version will also replace its tags.",
   "Zmieniono rekordy: {count}": "Records changed: {count}",
-  "Zupełnie nowe": "Entirely new"
+  "Zupełnie nowe": "Entirely new",
+  "Moje drzewo": "My tree",
+  "Wynik": "Result",
+  "Drugie drzewo": "Other tree",
+  "Przywróć moje": "Restore my values",
+  "Kopiuj wszystko z pliku": "Copy all from file",
+  "Kopiuj z mojego drzewa": "Copy from my tree",
+  "Kopiuj z drugiego drzewa": "Copy from other tree",
+  "Wynik zaczyna się od danych z Twojego drzewa. Strzałkami wybierz wartości. Nowe rekordy zostaną dodane po zatwierdzeniu.": "The result starts with your tree’s values. Use the arrows to choose which values to keep. New records will be added when you confirm."
 }

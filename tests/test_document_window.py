@@ -77,7 +77,9 @@ class DocumentWindowTests(unittest.TestCase):
         pump()
         self.assertFalse(window.document.dirty)
         self.assertEqual(len(window.store.people()), 2)
-        click(compare(), "Zastosuj zmiany")
+        dialog = compare()
+        click(dialog, "Kopiuj z drugiego drzewa · Notatki")
+        click(dialog, "Zastosuj zmiany")
         window.pending_confirmation.emit("response", "ok")
         pump()
         self.assertEqual(window.store.person(1)["notes"], "Gdańsk")
@@ -106,12 +108,69 @@ class DocumentWindowTests(unittest.TestCase):
             choice = next(w for w in descendants(review.dialog) if isinstance(w, Gtk.DropDown))
             choice.set_selected(3)
             pump()
+            self.assertFalse(review.apply_button.get_sensitive())
+            click(review.dialog, "Kopiuj z drugiego drzewa · Nazwisko")
             self.assertTrue(review.apply_button.get_sensitive())
             review.submit()
             window.pending_confirmation.emit("response", "ok")
             pump()
             self.assertEqual(window.store.person(second)["surname"], "Żak")
             self.assertEqual(window.store.person(jan)["surname"], "")
+        finally:
+            donor.discard()
+
+    def test_comparison_arrows_and_copy_all_are_scoped_to_one_record(self):
+        from gnometree.comparison import Comparison, Tree
+        from gnometree.dates import GeneDate, Point
+        from gnometree.ui.compare import DifferenceGrid, Review
+        from tests.test_desktop import descendants
+
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        pid = window.store.save_person("Jan", "Żak", "Moja notatka", married_surname="Nowak")
+        window.document.save(self.path)
+        donor = self.app.documents.open()
+        try:
+            other = donor.store.save_person("Jan", "Żak", "Ich notatka")
+            donor.store.set_vital(other, "birth", GeneDate("about", Point(1951)), "")
+            review = Review(window, Comparison(Tree(window.store), Tree(donor.store)), "other.gtree")
+            review.open()
+            pump()
+            grids = {g.result.item.kind: g for g in descendants(review.dialog)
+                     if isinstance(g, DifferenceGrid)}
+            person, event = grids["person"], grids["event"]
+            notes = person.outputs["notes"]
+            surname = person.outputs["married_surname"]
+            date = event.outputs["date"]
+            self.assertEqual((surname.get_text(), notes.get_text(), date.get_text()),
+                             ("Nowak", "Moja notatka", "—"))
+            self.assertFalse(review.apply_button.get_sensitive())
+            click(person, "Kopiuj wszystko z pliku")
+            self.assertEqual((surname.get_text(), notes.get_text(), date.get_text()),
+                             ("—", "Ich notatka", "—"))
+            self.assertTrue(notes.has_css_class("changed"))
+            click(person, "Kopiuj z mojego drzewa · Notatki")
+            self.assertEqual((surname.get_text(), notes.get_text()), ("—", "Moja notatka"))
+            self.assertFalse(notes.has_css_class("changed"))
+            click(person, "Przywróć moje")
+            self.assertFalse(review.apply_button.get_sensitive())
+            click(event, "Kopiuj wszystko z pliku")
+            click(person, "Usuń wartość · Notatki")
+            self.assertEqual(notes.get_text(), "—")
+            click(person, "Kopiuj z drugiego drzewa · Notatki")
+            self.assertEqual((surname.get_text(), notes.get_text(), date.get_text()),
+                             ("Nowak", "Ich notatka", "około 1951"))
+            self.assertEqual(window.store.person(pid)["notes"], "Moja notatka")
+            self.assertFalse(window.document.dirty)
+            self.assertEqual(donor.store.person(other)["married_surname"], "")
+            review.submit()
+            window.pending_confirmation.emit("response", "ok")
+            pump()
+            self.assertEqual(window.store.person(pid)["married_surname"], "Nowak")
+            self.assertEqual(window.store.person(pid)["notes"], "Ich notatka")
+            self.assertEqual(window.store.vital(pid, "birth")["year"], 1951)
+            self.assertTrue(window.document.dirty)
         finally:
             donor.discard()
 

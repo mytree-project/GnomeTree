@@ -10,7 +10,7 @@ from ..family import SEX
 from ..i18n import gettext as tr
 from ..mentions import MENTION, mention_label
 from ..merge import BOTH, CLEAR, EMPTY, KEEP, TAKE, Merge
-from .gtk import Adw, GLib, Gtk
+from .gtk import Adw, GLib, Gtk, Pango
 from .widgets import Dialog, ERRORS, box, button, choose_file, clear, combo, confirm, label, section
 
 
@@ -65,12 +65,103 @@ def summary(results):
                         if counts[k] or k in ("person", "event", "place", "media"))
 
 
+class DifferenceGrid(Gtk.Grid):
+    """One record, with fixed-width controls between three equally sized columns."""
+
+    def __init__(self, review, result):
+        super().__init__(column_spacing=8, row_spacing=6, hexpand=True)
+        self.review = review
+        self.result = result
+        self.outputs = {}
+        self.columns = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        titles = (tr("Moje drzewo"), tr("Wynik"), tr("Drugie drzewo"))
+        for column, title in zip((0, 2, 4), titles):
+            self.cell(column, 0, title, heading=True)
+
+        row = 1
+        for field, (old, new) in result.differences.items():
+            caption = tr(FIELDS[field])
+            actions = box(False)
+            field_label = label(caption, "caption-heading", True)
+            field_label.set_hexpand(True)
+            actions.append(field_label)
+            if (field in EMPTY and old != EMPTY[field] and new != EMPTY[field]
+                    and not (field == "description" and result.item.extra.get("type") == "custom")):
+                actions.append(self.control(field, CLEAR, tr("Usuń wartość"), "edit-clear-symbolic"))
+            if field == "region":
+                actions.append(self.control(field, BOTH, tr("Zachowaj oba zestawy"), "list-add-symbolic"))
+            self.attach(actions, 0, row, 5, 1)
+            row += 1
+            if field == "edited_digest":
+                self.attach(label(tr("Zmiana wersji obrazu zastąpi także jego oznaczenia."),
+                                  "warning", True), 0, row, 5, 1)
+                row += 1
+            self.cell(0, row, review.describe(field, old, False))
+            self.attach(self.control(field, KEEP, tr("Kopiuj z mojego drzewa"), "go-next-symbolic"),
+                        1, row, 1, 1)
+            self.outputs[field] = self.cell(2, row, "")
+            self.attach(self.control(field, TAKE, tr("Kopiuj z drugiego drzewa"), "go-previous-symbolic"),
+                        3, row, 1, 1)
+            self.cell(4, row, review.describe(field, new, True))
+            row += 1
+
+        actions = box(False)
+        restore = button(tr("Przywróć moje"), lambda: self.copy_all(KEEP), "flat")
+        restore.set_hexpand(True)
+        restore.set_halign(Gtk.Align.START)
+        actions.append(restore)
+        actions.append(button(tr("Kopiuj wszystko z pliku"), lambda: self.copy_all(TAKE)))
+        self.attach(actions, 0, row, 5, 1)
+        self.refresh()
+
+    def cell(self, column, row, text, *, heading=False):
+        widget = label(text, "heading" if heading else "compare-cell", True)
+        widget.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        widget.set_max_width_chars(1)
+        widget.set_hexpand(True)
+        widget.set_selectable(not heading)
+        if column == 2:
+            widget.add_css_class("accent" if heading else "compare-result")
+        self.columns.add_widget(widget)
+        self.attach(widget, column, row, 1, 1)
+        return widget
+
+    def control(self, field, choice, action, icon):
+        title = action + " · " + tr(FIELDS[field])
+        widget = button(title, lambda: self.copy(field, choice), icon=icon)
+        widget.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        widget.set_valign(Gtk.Align.CENTER)
+        return widget
+
+    def copy(self, field, choice):
+        self.review.merge.choose(self.result, field, choice)
+        self.refresh()
+        self.review.update()
+
+    def copy_all(self, choice):
+        for field in self.outputs:
+            self.review.merge.choose(self.result, field, choice)
+        self.refresh()
+        self.review.update()
+
+    def refresh(self):
+        merge = self.review.merge
+        for field, output in self.outputs.items():
+            choice = merge.choice(self.result, field)
+            value = merge.value(self.result, field)
+            output.set_text(self.review.describe(field, value, choice == TAKE))
+            if choice == KEEP:
+                output.remove_css_class("changed")
+            else:
+                output.add_css_class("changed")
+
+
 class Review(Dialog):
     def __init__(self, win, comparison, filename):
-        super().__init__(win, tr("Porównanie drzew"), width=840, height=800)
+        super().__init__(win, tr("Porównanie drzew"), width=960, height=800)
         self.body.append(label(filename, "title-3", True))
-        self.body.append(label(tr("Sprawdź różnice. Nowe rekordy zostaną dodane po zatwierdzeniu. "
-                                  "Zapis dokumentu pozostaje osobną czynnością."), wrap=True))
+        self.body.append(label(tr("Wynik zaczyna się od danych z Twojego drzewa. Strzałkami wybierz wartości. "
+                                  "Nowe rekordy zostaną dodane po zatwierdzeniu."), wrap=True))
         self.groups = box(spacing=16)
         self.body.append(self.groups)
         self.apply_button = button(tr("Zastosuj zmiany"), self.submit, "suggested-action")
@@ -126,8 +217,8 @@ class Review(Dialog):
                 continue
             if result.match:
                 self.match_row(content, result.match)
-            for field, (old, new) in result.differences.items():
-                self.field_row(content, result, field, old, new)
+            if result.differences:
+                content.append(DifferenceGrid(self, result))
         local = [r for r in results if not r.incoming]
         if local:
             expander = Gtk.Expander(label=tr("Tylko w otwartym drzewie") + f" ({len(local)})")
@@ -161,7 +252,7 @@ class Review(Dialog):
             else:
                 p = comp.local.places[candidate]
                 text = f'{p["name"]} · {p["latitude"]}, {p["longitude"]}'
-            labels.append(f"#{candidate} · {text}")
+            labels.append(text if kind == "person" else f"#{candidate} · {text}")
         current = None if key in comp.unresolved else comp.assignments.get(key, comp.ids[kind][sid])
         dropdown = combo(labels, values.index(current) if current in values else 0)
 
@@ -208,29 +299,6 @@ class Review(Dialog):
         if field in ("show_on_timeline", "is_document"):
             return tr("Tak") if value else tr("Nie")
         return MENTION.sub(mention_label, str(value)) or "—"
-
-    def field_row(self, content, result, field, old, new):
-        content.append(label(tr(FIELDS[field]), "heading"))
-        if field == "edited_digest":
-            content.append(label(tr("Zmiana wersji obrazu zastąpi także jego oznaczenia."), "warning", True))
-        for prefix, value, incoming in ((tr("Otwarte drzewo"), old, False), (tr("Drugi plik"), new, True)):
-            line = label(prefix + " · " + self.describe(field, value, incoming), wrap=True)
-            line.set_selectable(True)
-            content.append(line)
-        choices = [KEEP, TAKE]
-        labels = [tr("Zachowaj lokalne"), tr("Przyjmij z pliku")]
-        if field in EMPTY and new == EMPTY[field]:
-            labels[1] = tr("Usuń wartość")
-        elif field in EMPTY and old != EMPTY[field] and not (
-                field == "description" and result.item.extra.get("type") == "custom"):
-            choices.append(CLEAR)
-            labels.append(tr("Usuń wartość"))
-        if field == "region":
-            choices.append(BOTH)
-            labels.append(tr("Zachowaj oba zestawy"))
-        dropdown = combo(labels, choices.index(self.merge.choice(result, field)))
-        dropdown.connect("notify::selected", lambda w, *_: self.choose(result, field, choices[w.get_selected()]))
-        content.append(dropdown)
 
     def choose(self, result, field, choice):
         self.merge.choose(result, field, choice)

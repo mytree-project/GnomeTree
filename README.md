@@ -117,11 +117,18 @@ Okno **Porównanie drzew** zawiera trzy sekcje z licznikami osób, wydarzeń, mi
 i powiązań. Rozwiń nagłówek, aby zobaczyć listę.
 
 - **Zgodność 100%** jest początkowo zwinięta. Takie rekordy już istnieją.
-- **Zgodność częściowa** jest rozwinięta. Porównaj wartości z obu drzew. Puste pola można
-  uzupełnić, a przy rozbieżności zachować lokalną wartość, przejąć wartość z pliku lub
-  wyczyścić pole, jeżeli jest opcjonalne. Przy kilku kandydatach wybierz dopasowanie
+- **Zgodność częściowa** jest rozwinięta. Przy kilku kandydatach wybierz dopasowanie
   lub **Dodaj osobno**. Zmiana dopasowania przelicza powiązane wyniki.
 - **Zupełnie nowe** jest początkowo zwinięta. Po akceptacji te rekordy zostaną dodane.
+
+W każdym dopasowanym rekordzie z różnicami porównaj trzy kolumny. **Moje drzewo**
+i **Drugie drzewo** są tylko do odczytu. **Wynik** zaczyna od Twoich danych, również
+gdy pole jest puste. Strzałka **←** kopiuje wartość z drugiego drzewa, a **→** przywraca
+Twoją. Zmienione pola są wyróżnione. Możesz też wyczyścić opcjonalną wartość.
+
+**Kopiuj wszystko z pliku** przenosi do wyniku wszystkie różnice bieżącego rekordu,
+w tym puste wartości. **Przywróć moje** cofa wybór dla tego rekordu. Po obu operacjach
+możesz nadal zmieniać pojedyncze pola.
 
 Osoby i wydarzenia są liczone osobno. Na przykład profil Jana może być identyczny,
 a jego data urodzenia wymagać decyzji w wierszu wydarzenia. Dane występujące wyłącznie

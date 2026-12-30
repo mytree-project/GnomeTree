@@ -19,10 +19,6 @@ EMPTY = {
 }
 
 
-def default_choice(field, old, new):
-    return TAKE if field in EMPTY and old == EMPTY[field] else KEEP
-
-
 def install(target, source, digest):
     dest = managed_path(target.root, digest)
     if dest.exists():
@@ -105,8 +101,19 @@ class Merge:
         self.decisions[result.item.kind, result.item.key, field] = choice
 
     def choice(self, result, field):
-        default = KEEP if field == "delete" else default_choice(field, *result.differences[field])
-        return self.decisions.get((result.item.kind, result.item.key, field), default)
+        return self.decisions.get((result.item.kind, result.item.key, field), KEEP)
+
+    def value(self, result, field):
+        """Use the same resolved value for the preview and the final write."""
+        choice = self.choice(result, field)
+        old, new = result.differences[field]
+        if choice == TAKE:
+            return new
+        if choice == CLEAR:
+            return EMPTY[field]
+        if choice == BOTH:
+            return tuple(sorted(set(old) | set(new)))
+        return old
 
     def changes(self):
         for result in self.comparison.results:
@@ -131,14 +138,8 @@ class Merge:
                 yield result, result.item.values.copy()
                 continue
             values = result.old.values.copy()
-            for field, (old, new) in result.differences.items():
-                choice = self.choice(result, field)
-                if choice == TAKE:
-                    values[field] = new
-                elif choice == CLEAR:
-                    values[field] = EMPTY[field]
-                elif choice == BOTH:
-                    values[field] = tuple(sorted(set(old) | set(new)))
+            for field in result.differences:
+                values[field] = self.value(result, field)
             if values != result.old.values:
                 yield result, values
 

@@ -71,8 +71,12 @@ class TreeComparison(unittest.TestCase):
         merge = Merge(comp)
         row = comp.lookup["person", local]
         self.assertEqual(merge.choice(row, "notes"), KEEP)
-        self.assertEqual(merge.choice(row, "married_surname"), TAKE)
+        self.assertEqual(merge.choice(row, "married_surname"), KEEP)
+        self.assertEqual(merge.value(row, "married_surname"), "")
+        merge.choose(row, "married_surname", TAKE)
         merge.choose(row, "notes", TAKE)
+        merge.choose(comp.lookup["event", 1], "place_id", TAKE)
+        merge.choose(comp.lookup["event", 1], "date", TAKE)
         merge.apply(self.a)
         self.assertEqual(self.a.person(local)["notes"], "New")
         self.assertEqual(self.a.person(local)["married_surname"], "Nowak")
@@ -132,7 +136,10 @@ class TreeComparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             Merge(comp).apply(self.a)
         comp = self.compare({("person", pid): second})
-        Merge(comp).apply(self.a)
+        merge = Merge(comp)
+        self.assertFalse(merge.apply(self.a))
+        merge.choose(comp.lookup["person", second], "notes", TAKE)
+        merge.apply(self.a)
         self.assertEqual(self.a.person(second)["notes"], "Found")
         self.assertFalse(self.a.person(first)["notes"])
 
@@ -222,13 +229,15 @@ class TreeComparison(unittest.TestCase):
         Library(self.b).import_file(path)
         comp = self.compare()
         self.assertTrue(any(r.blocked for r in comp.results))
+        merge = Merge(comp)
+        merge.choose(comp.lookup["person", x], "notes", TAKE)
         with patch("gnometree.merge.validate_result", side_effect=ValueError("validation failed")):
             with self.assertRaises(ValueError):
-                Merge(comp).apply(self.a)
+                merge.apply(self.a)
         self.assertFalse(self.target.dirty)
         self.assertFalse(self.a.person(x)["notes"])
         self.assertFalse(list((self.a.root / "media").iterdir()))
-        Merge(comp).apply(self.a)
+        merge.apply(self.a)
         self.assertFalse(self.a.parent_roles(y))
         self.assertEqual(self.a.person(x)["notes"], "test")
 
