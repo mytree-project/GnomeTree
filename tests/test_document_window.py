@@ -35,6 +35,86 @@ class DocumentWindowTests(unittest.TestCase):
             window.destroy()
         pump()
 
+    def test_compare_documents_preview_cancel_and_apply(self):
+        from gnometree.ui.gtk import Gtk
+        from tests.test_desktop import descendants
+
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        window.store.save_person("Jan")
+        window.store.save_person("Anna")
+        window.document.save(self.path)
+        before = self.path.read_bytes()
+        other = self.path.with_name("other.gtree")
+        donor = self.app.documents.open()
+        try:
+            donor.store.save_person("Jan", notes="Gdańsk")
+            donor.store.save_person("Anna")
+            donor.store.save_person("Borys")
+            donor.save(other)
+        finally:
+            donor.discard()
+
+        def compare():
+            with patch("gnometree.ui.compare.choose_file") as chooser:
+                window.lookup_action("compare").activate(None)
+                chooser.call_args.kwargs["finished"]()
+                chooser.call_args.args[2](str(other))
+            for _ in range(60):
+                pump()
+                if not window.document_dialog_pending:
+                    break
+            dialog = window.get_visible_dialog()
+            self.assertEqual(dialog.get_title(), "Porównanie drzew")
+            groups = [w for w in descendants(dialog) if isinstance(w, Gtk.Expander)]
+            self.assertEqual([w.get_expanded() for w in groups], [False, True, False])
+            labels = [w.get_label() for w in descendants(dialog) if isinstance(w, Gtk.Label)]
+            self.assertTrue(any("Gdańsk" in text for text in labels))
+            return dialog
+
+        compare().close()
+        pump()
+        self.assertFalse(window.document.dirty)
+        self.assertEqual(len(window.store.people()), 2)
+        click(compare(), "Zastosuj zmiany")
+        window.pending_confirmation.emit("response", "ok")
+        pump()
+        self.assertEqual(window.store.person(1)["notes"], "Gdańsk")
+        self.assertEqual(len(window.store.people()), 3)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertTrue(window.document.dirty)
+
+    def test_comparison_resolve_ambiguous_match_and_keep_local_only(self):
+        from gnometree.comparison import Comparison, Tree
+        from gnometree.ui.compare import Review
+        from gnometree.ui.gtk import Gtk
+        from tests.test_desktop import descendants
+
+        self.app.activate()
+        pump()
+        window = self.app.get_active_window()
+        jan = window.store.save_person("Jan")
+        second = window.store.save_person("Jan")
+        donor = self.app.documents.open()
+        try:
+            donor.store.save_person("Jan", "Żak")
+            review = Review(window, Comparison(Tree(window.store), Tree(donor.store)), "other.gtree")
+            review.open()
+            pump()
+            self.assertFalse(review.apply_button.get_sensitive())
+            choice = next(w for w in descendants(review.dialog) if isinstance(w, Gtk.DropDown))
+            choice.set_selected(3)
+            pump()
+            self.assertTrue(review.apply_button.get_sensitive())
+            review.submit()
+            window.pending_confirmation.emit("response", "ok")
+            pump()
+            self.assertEqual(window.store.person(second)["surname"], "Żak")
+            self.assertEqual(window.store.person(jan)["surname"], "")
+        finally:
+            donor.discard()
+
     def test_download_zip_cancel_and_export(self):
         self.app.activate()
         pump()

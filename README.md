@@ -107,6 +107,31 @@ W polu **Szukaj miejsca…** wpisz nazwę lub jej fragment. Podpowiedzi obejmuj�
 - Po wybraniu zdjęcia profilowego przesuń okrąg i ustaw powiększenie. Kadr zapisuje się po zatwierdzeniu formularza i jest widoczny w profilu oraz na drzewie.
 - **Odłącz powiązanie** działa na pojedynczym przypisaniu. Odłączając osobę od zdjęcia, usuwasz również jej oznaczenia na tym zdjęciu i jego ewentualne użycie jako zdjęcia profilowego. Usunięcie samego prostokąta zachowuje przypisanie osoby. **Usuń medium** pokazuje liczbę powiązań i wymaga potwierdzenia.
 
+## Nakładanie zmian z innego drzewa
+
+Otwórz drzewo, do którego chcesz wprowadzić zmiany. Wybierz **Nałóż zmiany z pliku…**
+i wskaż drugi, zwykły plik `.gtree`. Program porówna go z bieżącym stanem dokumentu,
+łącznie z niezapisanymi zmianami. Plik, z którego pobierasz informacje, pozostanie bez zmian.
+
+Okno **Porównanie drzew** zawiera trzy sekcje z licznikami osób, wydarzeń, miejsc, mediów
+i powiązań. Rozwiń nagłówek, aby zobaczyć listę.
+
+- **Zgodność 100%** jest początkowo zwinięta. Takie rekordy już istnieją.
+- **Zgodność częściowa** jest rozwinięta. Porównaj wartości z obu drzew. Puste pola można
+  uzupełnić, a przy rozbieżności zachować lokalną wartość, przejąć wartość z pliku lub
+  wyczyścić pole, jeżeli jest opcjonalne. Przy kilku kandydatach wybierz dopasowanie
+  lub **Dodaj osobno**. Zmiana dopasowania przelicza powiązane wyniki.
+- **Zupełnie nowe** jest początkowo zwinięta. Po akceptacji te rekordy zostaną dodane.
+
+Osoby i wydarzenia są liczone osobno. Na przykład profil Jana może być identyczny,
+a jego data urodzenia wymagać decyzji w wierszu wydarzenia. Dane występujące wyłącznie
+w Twoim drzewie są domyślnie zachowane. Aby je usunąć, rozwiń **Tylko w otwartym drzewie**
+i zaznacz konkretne pozycje. Usunięcie rekordu usuwa również jego powiązania.
+Przy różnych edycjach zdjęcia wybór wersji określa także zestaw oznaczeń.
+
+**Anuluj** zamyka porównanie bez zmian. **Zastosuj zmiany** modyfikuje otwarty dokument.
+Sprawdź efekt i użyj **Zapisz** lub **Zapisz jako…**, aby utrwalić wynik.
+
 ## Udostępnianie rodziny w przeglądarce
 
 W menu wybierz **Eksport → Pobierz ZIP**, potwierdź zakres i wskaż plik z rozszerzeniem `.zip`.
