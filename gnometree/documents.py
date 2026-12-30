@@ -338,7 +338,7 @@ class Document:
 
     @property
     def revision(self):
-        return self.store.db, self.store.db.total_changes
+        return self.store.revision
 
     @property
     def dirty(self):

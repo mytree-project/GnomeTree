@@ -81,6 +81,12 @@ class Database:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA trusted_schema=OFF")
         migrate(self.db)
+        self.rolled_back = 0
+
+    @property
+    def revision(self):
+        # SQLite counts successful statements even after rolling back a savepoint.
+        return self.db, self.db.total_changes - self.rolled_back
 
     def close(self):
         if hasattr(self, "db"):
@@ -89,6 +95,7 @@ class Database:
 
     @contextmanager
     def atomic(self):
+        before = self.revision[1]
         savepoint = f"op{len(self.rollback_actions)}"
         self.db.execute(f"SAVEPOINT {savepoint}")
         actions = []
@@ -102,6 +109,7 @@ class Database:
             if self.db.in_transaction:
                 self.db.execute(f"ROLLBACK TO {savepoint}")
                 self.db.execute(f"RELEASE {savepoint}")
+            self.rolled_back = self.db.total_changes - before
             for undo in reversed(actions):
                 undo()
             raise

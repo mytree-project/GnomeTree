@@ -12,6 +12,7 @@ from ..preferences import Preferences
 from ..tree import ANCESTORS, DESCENDANTS, MAX_ROSETTE_DEPTH, Navigation
 from ..web_export import export_zip
 from .calendar import CalendarPage
+from .compare import compare_file
 from .canvas import TreeCanvas, TreeView, ink, rounded
 from .details import Details, EventDetails, PersonDetails
 from .forms import PersonForm
@@ -135,6 +136,7 @@ class Window(Adw.ApplicationWindow):
             actions = [
                 ("new", tr("Nowy dokument"), lambda: app.open_document()),
                 ("open", tr("Otwórz dokument…"), self.open_document),
+                ("compare", tr("Nałóż zmiany z pliku…"), lambda: compare_file(self)),
                 ("save", tr("Zapisz"), self.save_document),
                 ("save-as", tr("Zapisz jako…"), lambda: self.save_document(save_as=True)),
             ]

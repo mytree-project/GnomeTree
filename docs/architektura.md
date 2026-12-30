@@ -127,3 +127,30 @@ obok archiwum, weryfikuje wynik i synchronizuje go przed atomową podmianą.
 UUID i numer rewizji pozostają te same. Błąd lub przerwanie przed podmianą
 pozostawia poprzedni dokument. Dziennik SQLite wymaga ponownego otwarcia
 dokumentu w aplikacji przed uruchomieniem poleceń utrzymania.
+
+## Porównanie dwóch dokumentów
+
+`comparison.read_tree` odtwarza źródło w katalogu tymczasowym przez walidator v1 lub v2
+z pełną kontrolą plików mediów. Wątek GTK odczytuje własny stan sesji. Osobny wątek
+odczytuje drugi plik i oblicza porównanie. Zamknięcie dialogu zwalnia katalog źródłowy.
+Format `.gtree` i schemat bazy pozostają bez zmian.
+
+`Comparison` wyznacza mapy identyfikatorów przed porównaniem wartości. Dla osób i miejsc
+korzysta ze wspólnych kluczy wzmianek, jeśli są dostępne. W niezależnych dokumentach
+porównuje imiona i nazwiska, także po ślubie, oraz porządkuje kandydatów według dat,
+miejsc i rodziny. Kilka wiarygodnych dopasowań wymaga decyzji użytkownika. Media są
+rozpoznawane po skrócie SHA-256 oryginału. Wydarzenia porównuje się po typie,
+uczestnikach i ich rolach oraz danych wydarzenia. Podmiot urodzenia i zgonu lub para
+małżonków pozwalają zestawić różne wersje tego samego wydarzenia. Zmiana dopasowania
+osoby przelicza zależne rekordy. Lokalne numery wierszy nie wyznaczają tożsamości.
+
+Porównanie obejmuje oddzielne wpisy dla relacji, przypisań mediów i zestawów oznaczeń
+danej osoby na danym medium. Dane obecne tylko lokalnie są prezentowane jako osobna
+lista w sekcji częściowej. Bez wspólnej wersji bazowej nie da się ustalić, czy brak
+rekordu w źródle oznacza jego usunięcie. Usuwanie wymaga jawnego wyboru.
+
+`merge.Merge` przechowuje decyzje użytkownika poza bazą. Przed zastosowaniem sprawdza
+rewizję docelowej sesji. Operacje SQL i instalacja plików korzystają z `Database.atomic`.
+Pliki są sprawdzane przed dołączeniem. Wycofanie usuwa nowo zainstalowane obiekty,
+a licznik rewizji pomija instrukcje wycofane, które SQLite uwzględnia w `total_changes`.
+Zakończenie operacji nie wywołuje zapisu dokumentu.
